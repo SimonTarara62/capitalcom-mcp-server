@@ -13,6 +13,9 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - API-surface snapshot test (`tests/test_api_surface_snapshot.py`) and a
   published stability contract (`docs/api-stability.md`) freezing the 42 tools,
   4 resources, and 7 prompts. The surface is now enforced in CI.
+- `RELEASING.md` (maintainer release checklist, including the directory
+  updates) and a rewritten `ROADMAP.md` with the release sequence to 1.0.0.
+- Offline guard tests for version consistency and the CI end-to-end job.
 
 ### Changed
 - CI: the full demo end-to-end job now **fails** when the demo secrets are
