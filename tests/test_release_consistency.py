@@ -1,0 +1,46 @@
+"""Offline guard: every place that states the package version agrees."""
+
+import json
+import re
+from pathlib import Path
+
+import capital_mcp
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def _pyproject_version() -> str:
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    match = re.search(r'^version = "([^"]+)"', text, re.MULTILINE)
+    assert match, "no version in pyproject.toml"
+    return match.group(1)
+
+
+def test_package_version_matches_pyproject():
+    assert capital_mcp.__version__ == _pyproject_version()
+
+
+def test_server_json_versions_match():
+    data = json.loads((ROOT / "server.json").read_text(encoding="utf-8"))
+    version = _pyproject_version()
+    assert data["version"] == version
+    assert [p["version"] for p in data["packages"]] == [version] * len(data["packages"])
+
+
+def test_pinned_examples_match():
+    version = _pyproject_version()
+    files = [ROOT / "README.md", *sorted((ROOT / "wiki").glob("*.md"))]
+    stale = {
+        f"{path.relative_to(ROOT)}: {pin}"
+        for path in files
+        for pin in re.findall(
+            r"capitalcom-mcp==([0-9][0-9A-Za-z.]*)", path.read_text(encoding="utf-8")
+        )
+        if pin.rstrip(".") != version
+    }
+    assert not stale, f"pinned examples not at {version}: {sorted(stale)}"
+
+
+def test_changelog_has_section_for_current_version():
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    assert f"## [{_pyproject_version()}] - " in changelog
