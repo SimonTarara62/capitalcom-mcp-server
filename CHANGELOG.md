@@ -18,6 +18,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - CI: the full demo end-to-end job now **fails** when the demo secrets are
   missing instead of reporting success, also runs in the weekly schedule, and
   is skipped on forks.
+- API stability policy: added a "Before 1.0.0" section — the contract takes
+  full effect at 1.0.0; until then a minor release may change a default, always
+  listed here under **Changed**.
+
+### Known issues
+- A trade preview can be executed more than once until it expires (120 s by
+  default). Do not retry an execute call without checking open positions and
+  orders first. A fix is planned for the next minor release.
 
 ## [0.3.4] - 2026-06-15
 

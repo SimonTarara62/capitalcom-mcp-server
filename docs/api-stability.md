@@ -38,6 +38,21 @@ the live Capital.com API — those reflect the upstream API — nor the exact
 *wording* of human-readable descriptions, which may be refined without a major
 bump.
 
+## Before 1.0.0
+
+The project is still on `0.x`. The guarantees above take **full effect at
+1.0.0**. Until then:
+
+- Tool, resource, prompt and parameter **names** are already held stable and
+  enforced by the snapshot test.
+- A **minor** release (`0.x.0`) may still change a parameter's default or a
+  tool's default behavior. Every such change is listed under **Changed** in
+  [CHANGELOG.md](../CHANGELOG.md).
+- A **patch** release (`0.x.y`) changes behavior only to fix a bug.
+
+If you depend on exact behavior today, pin the exact version — see "Pinning"
+below.
+
 ## How it is enforced
 
 The surface is locked by an automated snapshot
