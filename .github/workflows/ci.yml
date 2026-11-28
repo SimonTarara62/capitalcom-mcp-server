@@ -37,6 +37,11 @@ jobs:
     name: full demo e2e via MCP (all tools)
     needs: test
     runs-on: ubuntu-latest
+    # One demo account: never run two end-to-end jobs at the same time.
+    concurrency:
+      group: demo-e2e
+      cancel-in-progress: false
+    # If the repository is renamed or transferred, update the name below or this job is skipped.
     # Canonical repository only: forks have no demo secrets, so the job is
     # shown there as skipped, never as a false green.
     if: >-

@@ -18,6 +18,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `RELEASING.md` (maintainer release checklist, including the directory
   updates) and a rewritten `ROADMAP.md` with the release sequence to 1.0.0.
 - Offline guard tests for version consistency and the CI end-to-end job.
+- Repository docs and tooling added since 0.3.4: the wiki sources under
+  `wiki/` with `make wiki`, `make wiki-check` and `make wiki-publish`, an
+  extension guide (`docs/extending.md`) and a list of good first issues
+  (`docs/good-first-issues.md`).
 
 ### Changed
 - CI: the full demo end-to-end job now **fails** when the demo secrets are

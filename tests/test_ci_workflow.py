@@ -1,11 +1,22 @@
 """Offline guard on the shape of the CI end-to-end job (text-level, no YAML dependency)."""
 
+import re
 from pathlib import Path
 
 CI = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml").read_text(
     encoding="utf-8"
 )
-E2E = CI.split("\n  e2e:\n", 1)[1]
+
+
+def _e2e_section(text: str) -> str:
+    marker = "\n  e2e:\n"
+    assert marker in text, "the e2e job header ('  e2e:') was not found in ci.yml"
+    rest = text.split(marker, 1)[1]
+    nxt = re.search(r"\n  [A-Za-z0-9_-]+:\n", rest)
+    return rest[: nxt.start()] if nxt else rest
+
+
+E2E = _e2e_section(CI)
 
 
 def test_e2e_never_skips_silently():

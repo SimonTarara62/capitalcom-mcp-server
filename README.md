@@ -296,6 +296,9 @@ their own.
 - Two-phase execution; `confirm=true` required for mutations.
 - Size, open-position, and daily-order caps; `CAP_DRY_RUN=true` blocks all
   executions. A `TIMEOUT` confirmation is ambiguous — reconcile, don't blindly retry.
+- **Known limitation:** a preview can be executed again until it expires
+  (120 s by default), and each execution places another order. Check open
+  positions and orders before retrying an execute call.
 
 ## Development
 ```bash

@@ -83,7 +83,9 @@ Separately from pinning, the tool **surface** itself (names, parameters,
 semantics) is a stable contract within a major version, enforced by an
 automated snapshot test — see [[API Stability]]. Pinning protects against
 *any* change, including additive ones; the stability contract protects you
-even if you don't pin, as long as you stay on the same major version.
+even if you don't pin, as long as you stay on the same major version. Before 1.0.0 a minor release
+may still change a default (see [[API Stability]]), so pin if you depend on
+today's behavior.
 
 ## See also
 

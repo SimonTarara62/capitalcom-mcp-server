@@ -19,10 +19,14 @@ Release does.
 1. `make check` is green on every supported Python.
 2. `make wiki` then `make wiki-check`.
 3. The full demo end-to-end suite is green locally
-   (`CAP_MCP_E2E=1 pytest tests/e2e -m e2e -v`, DEMO account only) and in CI.
+   (`CAP_MCP_E2E=1 pytest tests/e2e -m e2e -v`, DEMO account only) and in CI
+   (the end-to-end job does not run on pull requests: trigger it manually on
+   the release branch with the "Run workflow" button, or check it on `main`
+   after step 7).
 4. Bump the version in `pyproject.toml`, `capital_mcp/__init__.py`,
-   `server.json` (two places) and the pinned examples in `README.md` and
-   `wiki/`. `pytest tests/test_release_consistency.py` lists anything missed.
+   `server.json` (two places), the pinned examples in `README.md` and
+   `wiki/`, and, for a minor or major release, the Supported versions table in
+   `SECURITY.md`. `pytest tests/test_release_consistency.py` lists anything missed.
 5. Move the `## [Unreleased]` entries in `CHANGELOG.md` under
    `## [X.Y.Z] - YYYY-MM-DD` and leave an empty `## [Unreleased]` above it.
 6. Build the wheel (`python -m build`), install it into a fresh virtual
