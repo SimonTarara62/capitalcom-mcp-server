@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 0.3.x   | ✅        |
-| < 0.3   | ❌        |
+| 0.4.x   | ✅        |
+| < 0.4   | ❌        |
 
 ## Reporting a vulnerability
 
@@ -37,6 +37,10 @@ that alters what a tool does ships as a **new tool name** or a documented
 deprecation, and every such change is recorded in [CHANGELOG.md](CHANGELOG.md).
 This protects MCP clients from "rug-pull" surprises where a trusted tool quietly
 starts doing something different.
+
+Until 1.0.0, a minor release may still change a default; every such change is
+listed under **Changed** in the changelog. See "Before 1.0.0" in
+[docs/api-stability.md](docs/api-stability.md).
 
 To pin against any change at all, pin the exact package version (see the
 README's "Pinning for production / real-money use" note).

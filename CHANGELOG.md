@@ -6,6 +6,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-28
+
 ### Added
 - CLI: a `config` command (redacted effective configuration + credential source)
   and a `doctor --login` flag that verifies authentication. `doctor` now prints
@@ -13,6 +15,26 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - API-surface snapshot test (`tests/test_api_surface_snapshot.py`) and a
   published stability contract (`docs/api-stability.md`) freezing the 42 tools,
   4 resources, and 7 prompts. The surface is now enforced in CI.
+- `RELEASING.md` (maintainer release checklist, including the directory
+  updates) and a rewritten `ROADMAP.md` with the release sequence to 1.0.0.
+- Offline guard tests for version consistency and the CI end-to-end job.
+- Repository docs and tooling added since 0.3.4: the wiki sources under
+  `wiki/` with `make wiki`, `make wiki-check` and `make wiki-publish`, an
+  extension guide (`docs/extending.md`) and a list of good first issues
+  (`docs/good-first-issues.md`).
+
+### Changed
+- CI: the full demo end-to-end job now **fails** when the demo secrets are
+  missing instead of reporting success, also runs in the weekly schedule, and
+  is skipped on forks.
+- API stability policy: added a "Before 1.0.0" section — the contract takes
+  full effect at 1.0.0; until then a minor release may change a default, always
+  listed here under **Changed**.
+
+### Known issues
+- A trade preview can be executed more than once until it expires (120 s by
+  default). Do not retry an execute call without checking open positions and
+  orders first. A fix is planned for the next minor release.
 
 ## [0.3.4] - 2026-06-15
 
@@ -83,7 +105,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.1...v0.3.2

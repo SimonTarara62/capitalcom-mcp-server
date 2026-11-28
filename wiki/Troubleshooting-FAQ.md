@@ -75,15 +75,17 @@ actually happened. See "Ambiguous confirmations" in [[Safety Model]].
 `uvx capitalcom-mcp` (no version) always runs the **latest** published
 release — convenient for trying things out, but an upstream update could
 change behavior under you. For production or real-money use, pin the exact
-version in your client config, e.g. `"args": ["capitalcom-mcp==0.3.4"]` (CLI:
-`uvx capitalcom-mcp==0.3.4 run …`). Pin to a version you've reviewed and bump
+version in your client config, e.g. `"args": ["capitalcom-mcp==0.4.0"]` (CLI:
+`uvx capitalcom-mcp==0.4.0 run …`). Pin to a version you've reviewed and bump
 deliberately after reading the CHANGELOG.
 
 Separately from pinning, the tool **surface** itself (names, parameters,
 semantics) is a stable contract within a major version, enforced by an
 automated snapshot test — see [[API Stability]]. Pinning protects against
 *any* change, including additive ones; the stability contract protects you
-even if you don't pin, as long as you stay on the same major version.
+even if you don't pin, as long as you stay on the same major version. Before 1.0.0 a minor release
+may still change a default (see [[API Stability]]), so pin if you depend on
+today's behavior.
 
 ## See also
 

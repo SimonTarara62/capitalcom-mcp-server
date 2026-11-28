@@ -36,6 +36,13 @@ Every trade goes through two distinct tool calls, never one:
    places the previously previewed trade, and requires `confirm=true` in the
    call. Without it, the tool raises `ConfirmRequiredError` and does nothing.
 
+> **Known limitation.** A preview stays valid until it expires (120 seconds by
+> default, `CAP_PREVIEW_CACHE_TTL_S`), and executing the same preview again
+> inside that window places another order. Don't retry an execute call
+> blindly: check `cap_trade_positions_list` or `cap_trade_orders_list` first.
+> The open-position and daily-order limits still apply. A release that makes
+> a preview single-use by default is planned.
+
 The same `confirm=true` requirement applies to every other mutating tool —
 closing a position, cancelling or amending an order, changing account
 preferences, topping up a demo balance, and watchlist writes. There is no

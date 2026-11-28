@@ -26,6 +26,14 @@ prompt arguments. It does not freeze the *values* returned from the live
 Capital.com API (those reflect the upstream API) or the exact wording of
 human-readable descriptions.
 
+## Before 1.0.0
+
+The project is still on `0.x`, and the contract takes full effect at 1.0.0.
+Names are already stable. Until then a minor release (`0.x.0`) may still
+change a default — always listed under **Changed** in the CHANGELOG — and a
+patch release only fixes bugs. Pin an exact version if you depend on today's
+behavior.
+
 ## How it's enforced
 
 The surface is locked by an automated snapshot
@@ -38,7 +46,7 @@ until it's either reverted or deliberately re-frozen with a CHANGELOG entry.
 Version stability is a promise about *major* versions — a `1.x` release can
 still add tools between `1.0` and `1.4`. To pin against **any** change at
 all, including additive ones, pin the exact package version in your client
-config (`capitalcom-mcp==0.3.4`) — see [[Client Setup]].
+config (`capitalcom-mcp==0.4.0`) — see [[Client Setup]].
 
 ## See also
 

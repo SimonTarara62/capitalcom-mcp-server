@@ -9,36 +9,48 @@ This is a community-owned, open-source MCP server for the Capital.com Open API.
 The guiding goals: make it **easy to install**, **safe by default**, and
 **pleasant to contribute to**. Here is where it is heading.
 
+## How versions work
+
+Releases follow [Semantic Versioning](https://semver.org). A **minor** release
+adds capability; a **patch** release fixes bugs or tidies up. Until 1.0.0 a
+minor release may still change a default (always noted in the changelog); from
+1.0.0 the [API stability](docs/api-stability.md) contract applies in full.
+
 ## Now — toward 1.0.0
 
-The 1.0.0 line is about being dependable: a stable, documented tool surface and
-a frictionless install.
+- **0.4 — Catch up.** The `config` and `doctor --login` commands, the frozen,
+  CI-enforced tool surface, and contributor docs. A follow-up patch documents
+  the audit log, adds release provenance and a written threat model.
+- **0.5 — One preview, one order.** A preview is consumed by its first
+  execution, with a setting for what happens on a repeat.
+- **0.6 — Current runtime.** FastMCP 4, Python 3.11–3.14, and read-only /
+  changes-state annotations on every tool so clients can label them.
+- **0.7 — Leaner responses.** Smaller default price history, a compact candle
+  format, a shorter default stream duration, and the account (demo or live)
+  shown on every trade preview and result. The last release that changes a
+  default.
+- **0.8 — Easy install.** A one-click bundle, install links for popular
+  clients, and a `setup --client` helper.
+- **1.0.0 — Freeze.** No new features: the stability contract takes full
+  effect.
 
-- **Frozen tool API.** The 42 tools / 4 resources / 7 prompts are a stable
-  contract, enforced in CI — see [API stability](docs/api-stability.md).
-- **One-step local install.** Packaged bundles and a Homebrew formula so adding
-  the server to a client is copy-paste, no Python toolchain wrangling.
-- **Simpler configuration.** A guided `config` flow, demo/live profiles, and a
-  `doctor` that validates your setup before you connect.
-- **An audit journal.** An optional, redacted local log of every tool call, so
-  agent-driven sessions are reviewable after the fact.
-- **A welcoming on-ramp.** This roadmap, an [extension guide](docs/extending.md),
-  and [good first issues](docs/good-first-issues.md).
+## Next — 1.x (additive only)
 
-## Next — observe & secure (1.1)
+- **Safer trading.** A preview step for amend, close and cancel; optional human
+  approval in the client before a trade executes; a fuller audit log.
+- **Reliable orders.** A reconcile tool for "what happened to my order?" and
+  structured "why was this blocked" errors.
+- **Portfolio and sizing tools.** A one-call portfolio summary and a
+  position-size calculator.
+- **Journal and performance.** Trade-journal and performance reports from your
+  account history.
 
-- **Journaling + reports.** Turn the audit journal into activity, trade-journal,
-  and performance summaries.
-- **Stronger key handling.** OS keychain support and an explicit live-trading
-  guardrail.
-- **Endpoint authentication.** A token for HTTP transport, refusing unprotected
-  non-local binds.
+## Later
 
-## Later — remote & hosted (1.2)
-
-- **Documented remote deployment.** A safe, TLS-fronted template for running the
-  server on your own machine or VPS.
-- **Operational health.** Configurable log levels and a health check.
+- OS keychain support for credentials.
+- A token for HTTP transport, refusing unprotected non-local binds.
+- Demo/live configuration profiles and a Homebrew formula.
+- A documented, TLS-fronted remote deployment and operational health checks.
 
 ## How to influence it
 

@@ -51,14 +51,14 @@ version** so an unexpected update can't change tool behavior under you:
   "mcpServers": {
     "capitalcom": {
       "command": "uvx",
-      "args": ["capitalcom-mcp==0.3.4"],
+      "args": ["capitalcom-mcp==0.4.0"],
       "env": { "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env" }
     }
   }
 }
 ```
 
-The CLI form is `uvx capitalcom-mcp==0.3.4 run …`. Pin to a version you have
+The CLI form is `uvx capitalcom-mcp==0.4.0 run …`. Pin to a version you have
 reviewed, and bump deliberately after reading the [CHANGELOG](CHANGELOG.md).
 
 ## 1. Add your credentials (once)
@@ -296,6 +296,9 @@ their own.
 - Two-phase execution; `confirm=true` required for mutations.
 - Size, open-position, and daily-order caps; `CAP_DRY_RUN=true` blocks all
   executions. A `TIMEOUT` confirmation is ambiguous — reconcile, don't blindly retry.
+- **Known limitation:** a preview can be executed again until it expires
+  (120 s by default), and each execution places another order. Check open
+  positions and orders before retrying an execute call.
 
 ## Development
 ```bash

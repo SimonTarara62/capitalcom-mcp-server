@@ -58,3 +58,4 @@ testing patterns, see [docs/extending.md](docs/extending.md).
 - Keep PRs focused; update `CHANGELOG.md` under `## [Unreleased]`.
 - Ensure `make check` passes and `ruff`/`mypy` are clean.
 - Conventional Commit messages are appreciated (e.g. `feat:`, `fix:`, `docs:`).
+- Maintainers: the release steps live in [RELEASING.md](RELEASING.md).
