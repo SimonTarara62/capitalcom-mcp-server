@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
   schedule:
-    - cron: "0 6 * * 1"   # weekly Mon 06:00 UTC: re-resolve + retest against the latest in-range SDK
+    - cron: "0 6 * * 1"   # weekly Mon 06:00 UTC: re-resolve + retest against the latest in-range SDK, incl. the demo e2e job
   workflow_dispatch:   # allow manually triggering the e2e job
 
 jobs:
@@ -37,9 +37,13 @@ jobs:
     name: full demo e2e via MCP (all tools)
     needs: test
     runs-on: ubuntu-latest
+    # Canonical repository only: forks have no demo secrets, so the job is
+    # shown there as skipped, never as a false green.
     if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      github.repository == 'SimonTarara62/capitalcom-mcp-server' &&
+      (github.event_name == 'workflow_dispatch' ||
+       github.event_name == 'schedule' ||
+       (github.event_name == 'push' && github.ref == 'refs/heads/main'))
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
@@ -55,10 +59,15 @@ jobs:
           CAP_IDENTIFIER: ${{ secrets.CAP_IDENTIFIER }}
           CAP_API_PASSWORD: ${{ secrets.CAP_API_PASSWORD }}
         run: |
-          if [ -z "$CAP_API_KEY" ]; then echo "no demo secrets configured; skipping e2e"; exit 0; fi
+          missing=""
+          for n in CAP_API_KEY CAP_IDENTIFIER CAP_API_PASSWORD; do
+            if [ -z "${!n}" ]; then missing="$missing $n"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::demo secrets missing:$missing - the end-to-end job cannot run. Add them under Settings > Secrets and variables > Actions."
+            exit 1
+          fi
           printf 'CAP_ENV=demo\nCAP_API_KEY=%s\nCAP_IDENTIFIER=%s\nCAP_API_PASSWORD=%s\nCAP_ALLOW_TRADING=true\nCAP_ALLOWED_EPICS=BTCUSD,GOLD\nCAP_WS_ENABLED=true\n' \
             "$CAP_API_KEY" "$CAP_IDENTIFIER" "$CAP_API_PASSWORD" > .env
       - name: Full e2e via MCP (every tool, incl. executions)
-        run: |
-          if [ ! -f .env ]; then echo "no .env; skipping e2e"; exit 0; fi
-          CAP_MCP_E2E=1 pytest tests/e2e -m e2e -v
+        run: CAP_MCP_E2E=1 pytest tests/e2e -m e2e -v

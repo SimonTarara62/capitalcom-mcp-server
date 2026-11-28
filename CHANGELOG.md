@@ -14,6 +14,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   published stability contract (`docs/api-stability.md`) freezing the 42 tools,
   4 resources, and 7 prompts. The surface is now enforced in CI.
 
+### Changed
+- CI: the full demo end-to-end job now **fails** when the demo secrets are
+  missing instead of reporting success, also runs in the weekly schedule, and
+  is skipped on forks.
+
 ## [0.3.4] - 2026-06-15
 
 ### Added
