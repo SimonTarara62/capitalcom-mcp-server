@@ -38,7 +38,7 @@ Release does.
 
 9. PyPI shows the version; `uvx capitalcom-mcp==X.Y.Z doctor` runs in a clean
    shell; the MCP Registry lists it as latest
-   (`https://registry.modelcontextprotocol.io/v0/servers?search=capitalcom`).
+   (`https://registry.modelcontextprotocol.io/v0/servers?search=capitalcom-mcp-server`).
 10. `make wiki-publish` — only now, so the wiki never describes an unreleased
     version.
 11. **Glama (manual):** in the Glama admin page for the server, run
