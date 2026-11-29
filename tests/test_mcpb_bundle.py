@@ -523,3 +523,10 @@ def test_streaming_help_is_accurate():
     text = MANIFEST["user_config"]["cap_ws_enabled"]["description"]
     assert text.startswith("Stream live prices and candles, and watch price alerts; read-only")
     assert "account updates" not in text
+
+
+def test_manifest_documentation_page_exists_and_names_every_field():
+    slug = MANIFEST["documentation"].rsplit("/wiki/", 1)[1]
+    page = (ROOT / "wiki" / f"{slug}.md").read_text(encoding="utf-8")
+    for key, spec in MANIFEST["user_config"].items():
+        assert spec["title"] in page, f"{key}: {spec['title']!r} missing from the wiki page"

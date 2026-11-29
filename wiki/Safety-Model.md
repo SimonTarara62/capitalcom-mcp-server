@@ -86,6 +86,21 @@ These are configured via `CAP_MAX_POSITION_SIZE`, `CAP_MAX_WORKING_ORDER_SIZE`,
 [[Configuration Reference]] for defaults. Exceeding one raises
 `RiskLimitError`.
 
+### Limits per environment (from 0.9.0 with capitalcom-cli 0.8)
+
+If you do not set a limit yourself, the default depends on `CAP_ENV`. A value
+you set always wins.
+
+| Limit | Setting | Demo | Live |
+| --- | --- | --- | --- |
+| Orders per day<!-- SDK-0.8 --> | `CAP_MAX_ORDERS_PER_DAY` | 200 | 20 |
+| Open positions<!-- SDK-0.8 --> | `CAP_MAX_OPEN_POSITIONS` | 10 | 3 |
+| Order size<!-- SDK-0.8 --> | `CAP_MAX_POSITION_SIZE`, `CAP_MAX_WORKING_ORDER_SIZE` | up to 100000 | 1.0 |
+
+On a live account these limits protect real money; raising one raises your
+real-money risk. The Claude Desktop bundle sets them from its form: see
+[[Bundle Settings]].
+
 ## Dry run
 
 Setting `CAP_DRY_RUN=true` blocks **all** executions regardless of the other

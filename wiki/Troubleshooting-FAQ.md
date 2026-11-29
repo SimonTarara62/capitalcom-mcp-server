@@ -29,6 +29,30 @@ uvx capitalcom-mcp config
 
 See [[Installation and Setup]] for the full walkthrough.
 
+## The Claude Desktop extension does not start: `uv` not found
+
+The bundle runs through `uv`, and Claude Desktop does not install it. Install
+`uv` from <https://docs.astral.sh/uv/getting-started/installation/>, then quit
+and reopen Claude Desktop. See [[Bundle Settings]].
+
+## "Daily order limit reached", "Size ... exceeds policy limit", "Open position limit reached"
+
+These are the risk limits doing their job. `Daily order limit reached (20)`:
+wait for 00:00 UTC or raise `CAP_MAX_ORDERS_PER_DAY`. `Size 100.0 exceeds
+policy limit 1.0`: send a smaller size or raise `CAP_MAX_POSITION_SIZE` /
+`CAP_MAX_WORKING_ORDER_SIZE`. `Open position limit reached (3/3)`: close a
+position or raise `CAP_MAX_OPEN_POSITIONS`. In the Claude Desktop bundle, use
+the matching form fields instead. On a live account, raising a limit raises
+your real-money risk. Defaults and exact messages: [[Bundle Settings]],
+[[Safety Model]].
+
+## "WebSocket streaming is disabled"
+
+`WebSocket streaming is disabled. Set CAP_WS_ENABLED=true to enable.` Turn
+streaming on: `CAP_WS_ENABLED=true` on the command line, or the **Live
+streaming** field in the bundle form (on by default there). See
+[[Bundle Settings]].
+
 ## `spawn uvx ENOENT`
 
 A desktop client started from the dock or Start menu may not have

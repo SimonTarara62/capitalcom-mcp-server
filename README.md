@@ -54,8 +54,11 @@ and open it in Claude Desktop (Settings → Extensions also works). Fill in the
 form: API key, identifier and API password, the environment (`demo` or
 `live`; **live is real money**, start with `demo`), and optionally trading.
 Trading is off by default and needs **Allowed EPICs** to be set. The bundle
-needs `uv` on your machine if Claude Desktop does not provide it (not yet
-confirmed either way). It uses only the values you enter in the form and never
+needs `uv` installed on your machine (Claude Desktop does not provide it; see the
+[official install page](https://docs.astral.sh/uv/getting-started/installation/)).
+Every field, the limits and what each refusal means are on the
+[Bundle Settings wiki page](https://github.com/SimonTarara62/capitalcom-mcp-server/wiki/Bundle-Settings).
+It uses only the values you enter in the form and never
 reads any `.env` file, so steps 1 and 2 do not apply to it.
 The bundle is provided as a convenience and is not part of the stability promise; its format is still experimental upstream.
 
