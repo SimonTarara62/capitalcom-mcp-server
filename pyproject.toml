@@ -5,13 +5,13 @@ description = "Unofficial Model Context Protocol server for the Capital.com Open
 authors = [{name = "Simon Tarara"}]
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "Apache-2.0"}
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 keywords = ["mcp", "model-context-protocol", "capital.com", "trading", "fastmcp", "llm", "finance"]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
     "Intended Audience :: Financial and Insurance Industry",
-    "License :: OSI Approved :: Apache Software License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
@@ -45,7 +45,7 @@ Issues = "https://github.com/SimonTarara62/capitalcom-mcp-server/issues"
 Changelog = "https://github.com/SimonTarara62/capitalcom-mcp-server/blob/main/CHANGELOG.md"
 
 [build-system]
-requires = ["setuptools>=68.0", "wheel"]
+requires = ["setuptools>=77.0", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools]

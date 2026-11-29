@@ -14,6 +14,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Changed
 - `RELEASING.md`: the Glama steps now reflect its automatic release on every
   GitHub Release (update the pinned version first; no manual build).
+- Packaging: licence metadata now uses the SPDX form (PEP 639). No change to
+  the licence itself.
 
 ## [0.4.0] - 2026-11-28
 
