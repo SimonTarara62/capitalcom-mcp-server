@@ -8,6 +8,13 @@ import pytest
 from capital_mcp import cli
 
 
+@pytest.fixture(autouse=True)
+def _isolated_default_env(monkeypatch, tmp_path_factory):
+    """Never read the real home: default path -> a missing file; restore CAP_ENV_FILE afterwards."""
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", tmp_path_factory.mktemp("home") / "absent.env")
+    monkeypatch.delenv("CAP_ENV_FILE", raising=False)
+
+
 def _fake_cfg(**over):
     base = {
         "cap_env": SimpleNamespace(value="demo"),
@@ -281,7 +288,7 @@ def test_setup_always_points_at_default_env_file(monkeypatch, tmp_path, capsys):
     out = capsys.readouterr().out
     default = str(tmp_path / "absent" / ".env")
     assert default in out
-    assert f"this entry reads {default}; run `capitalcom-mcp init` to create it." in out
+    assert f"this entry reads {default}; run `uvx capitalcom-mcp init` to create it." in out
 
 
 def test_setup_missing_custom_env_file_names_init_path(monkeypatch, tmp_path, capsys):
@@ -289,7 +296,7 @@ def test_setup_missing_custom_env_file_names_init_path(monkeypatch, tmp_path, ca
     custom = tmp_path / "mine" / ".env"
     cli.main(["setup", "--client", "cursor", "--env-file", str(custom)])
     out = capsys.readouterr().out
-    assert f"run `capitalcom-mcp init --path {custom}` to create it." in out
+    assert f"run `uvx capitalcom-mcp init --path {custom}` to create it." in out
 
 
 def test_setup_default_env_found_message(monkeypatch, tmp_path, capsys):
@@ -445,8 +452,9 @@ def test_setup_link_prints_link_for_envless_entry(client, monkeypatch, tmp_path,
     )
     decoded = client_setup.decode_link(link)
     assert decoded == (entry if client == "cursor" else {"name": "capitalcom", **entry})
-    assert "CAP_ENV_FILE" in out  # the explanation line
-    assert "--write --force" in out
+    assert "--write --force" not in out
+    assert "credentials are read from the `init` file by default" in out
+    assert "uvx capitalcom-mcp init" in out
 
 
 @pytest.mark.parametrize("client", ["claude-desktop", "claude-code"])
@@ -454,3 +462,133 @@ def test_setup_link_rejected_for_other_clients(client, capsys):
     rc = cli.main(["setup", "--client", client, "--link"])
     assert rc == 2
     assert "--link" in capsys.readouterr().err
+
+
+# ---- default credentials file ---------------------------------------------
+
+
+def _write_fake_env(path):
+    cli.write_env_file(path, env="demo", api_key="kk-key", identifier="id@example.com", api_password="pw-x")
+
+
+def _fresh_sdk_config(monkeypatch):
+    from capital_cli.core import config as core_config
+
+    monkeypatch.setattr(core_config, "_config", None)
+    for k in ("CAP_API_KEY", "CAP_IDENTIFIER", "CAP_API_PASSWORD", "CAP_API_KEY_CMD",
+              "CAP_IDENTIFIER_CMD", "CAP_API_PASSWORD_CMD"):
+        monkeypatch.delenv(k, raising=False)
+
+
+def test_default_env_applied_when_nothing_else_set(monkeypatch, tmp_path):
+    default = tmp_path / "cfg" / ".env"
+    _write_fake_env(default)
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", default)
+    monkeypatch.chdir(tmp_path)
+    cli._apply_default_env_file()
+    assert os.environ["CAP_ENV_FILE"] == str(default)
+
+
+def test_default_env_not_set_when_file_missing(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", tmp_path / "nope.env")
+    monkeypatch.chdir(tmp_path)
+    cli._apply_default_env_file()
+    assert "CAP_ENV_FILE" not in os.environ
+
+
+def test_explicit_cap_env_file_wins(monkeypatch, tmp_path):
+    default = tmp_path / "default.env"
+    _write_fake_env(default)
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", default)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CAP_ENV_FILE", "/explicit/.env")
+    cli._apply_default_env_file()
+    assert os.environ["CAP_ENV_FILE"] == "/explicit/.env"
+
+
+def test_empty_file_in_cap_env_file_is_left_alone(monkeypatch, tmp_path):
+    """The MCPB bundle sets CAP_ENV_FILE to an empty file; the init file must not replace it."""
+    default = tmp_path / "default.env"
+    _write_fake_env(default)
+    empty = tmp_path / "empty.env"
+    empty.write_text("")
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", default)
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setenv("CAP_ENV_FILE", str(empty))
+    cli._apply_default_env_file()
+    assert os.environ["CAP_ENV_FILE"] == str(empty)
+
+
+def test_local_dotenv_wins_over_default(monkeypatch, tmp_path):
+    default = tmp_path / "default.env"
+    _write_fake_env(default)
+    work = tmp_path / "work"
+    work.mkdir()
+    (work / ".env").write_text("CAP_ENV=demo\n")
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", default)
+    monkeypatch.chdir(work)
+    cli._apply_default_env_file()
+    assert "CAP_ENV_FILE" not in os.environ
+
+
+@pytest.mark.parametrize("argv", [["doctor"], ["config"]])
+def test_doctor_and_config_find_the_init_file(argv, monkeypatch, tmp_path, capsys):
+    default = tmp_path / "cfg" / ".env"
+    _write_fake_env(default)
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", default)
+    monkeypatch.chdir(tmp_path)
+    _fresh_sdk_config(monkeypatch)
+    assert cli.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "kk-key" not in out and "pw-x" not in out
+
+
+def test_doctor_login_applies_default_env(monkeypatch, tmp_path):
+    default = tmp_path / ".env.init"
+    _write_fake_env(default)
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", default)
+    monkeypatch.chdir(tmp_path)
+    _fresh_sdk_config(monkeypatch)
+    seen = {}
+    monkeypatch.setattr(cli, "_try_login", lambda: seen.setdefault("env", os.environ.get("CAP_ENV_FILE")) and {})
+    assert cli.main(["doctor", "--login"]) == 0
+    assert seen["env"] == str(default)
+
+
+def test_run_applies_the_same_resolution(monkeypatch):
+    calls = []
+    monkeypatch.setattr(cli, "_apply_default_env_file", lambda: calls.append(1))
+    import capital_mcp.server as server
+
+    monkeypatch.setattr(server.mcp, "run", lambda **k: None)
+    cli.main(["run", "--transport", "stdio"])
+    assert calls == [1]
+
+
+def test_version_flag(capsys):
+    from capital_mcp import __version__
+
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["--version"])
+    assert exc.value.code == 0
+    assert capsys.readouterr().out.strip() == f"capitalcom-mcp {__version__}"
+
+
+def test_setup_write_prints_credentials_line(monkeypatch, tmp_path, capsys):
+    env = tmp_path / "init.env"
+    env.write_text("x=1\n")
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", env)
+    target = tmp_path / "mcp.json"
+    assert cli.main(["setup", "--client", "cursor", "--write", "--config-path", str(target)]) == 0
+    assert f"this entry reads {env} (found)." in capsys.readouterr().out
+    target.unlink()
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", tmp_path / "missing.env")
+    assert cli.main(["setup", "--client", "cursor", "--write", "--config-path", str(target)]) == 0
+    assert "run `uvx capitalcom-mcp init` to create it." in capsys.readouterr().out
+
+
+def test_vscode_link_hint_names_user_profile(capsys):
+    cli.main(["setup", "--client", "vscode", "--link"])
+    out = capsys.readouterr().out
+    assert "VS Code user profile" in out
+    assert "credentials are read from the `init` file by default" in out

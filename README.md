@@ -27,31 +27,41 @@ Windsurf · ChatGPT — any MCP client.
 
 ## Install
 
-Pick the route that fits your client:
+Commands in this README are written `uvx capitalcom-mcp <subcommand> …`. After
+`pipx install capitalcom-mcp` or `pip install capitalcom-mcp` you can drop the
+`uvx ` prefix. `uvx` needs no clone and no install: it runs the package in an
+isolated environment and reuses it from its cache on later runs. Run
+`uvx capitalcom-mcp@latest …` to refresh to the newest release, or pin a
+version (see [Pinning](#pinning-for-production--real-money-use)).
 
-- **Claude Desktop:** the `.mcpb` bundle from the latest GitHub Release (below).
-- **Cursor or VS Code:** the one-click link in [step 2](#2-add-the-server-to-your-client).
-- **Any client:** `capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode>`
-  prints the config for you (add `--write` to save it).
+```bash
+uvx capitalcom-mcp --version     # smoke test
+```
 
-**Claude Desktop (bundle, new in 0.8.0).** Download `capitalcom-mcp-v0.8.0.mcpb`
+The first run is three steps, in this order:
+
+1. [Add your credentials](#1-add-your-credentials-once): `uvx capitalcom-mcp init`
+2. [Check them](#2-check-them): `uvx capitalcom-mcp doctor`
+3. [Add the server to your client](#3-add-the-server-to-your-client):
+   `uvx capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode> --write`,
+   or a one-click link (Cursor, VS Code), or the bundle (Claude Desktop).
+
+### Claude Desktop bundle
+
+**New in 0.8.0.** Download `capitalcom-mcp-v0.8.0.mcpb`
 from the [latest GitHub Release](https://github.com/SimonTarara62/capitalcom-mcp-server/releases/latest)
 and open it in Claude Desktop (Settings → Extensions also works). Fill in the
 form: API key, identifier and API password, the environment (`demo` or
 `live`; **live is real money**, start with `demo`), and optionally trading.
 Trading is off by default and needs **Allowed EPICs** to be set. The bundle
 needs `uv` on your machine if Claude Desktop does not provide it (not yet
-confirmed either way). It is new in this release, and it never reads a `.env`
-file: it uses only the values you enter in the client.
+confirmed either way). It uses only the values you enter in the form and never
+reads any `.env` file, so steps 1 and 2 do not apply to it.
 
-No clone required — `uvx` runs it in an isolated, throwaway environment and
-always fetches the latest tested release:
+### Command line (`uvx`, `pipx`)
 
-```bash
-uvx capitalcom-mcp --help        # smoke test
-```
-
-Or install a persistent command with pipx:
+No clone required. Install a persistent command with pipx if you prefer it
+to `uvx`:
 
 ```bash
 pipx install capitalcom-mcp
@@ -59,9 +69,10 @@ pipx install capitalcom-mcp
 
 ### Pinning for production / real-money use
 
-`uvx capitalcom-mcp` always runs the **latest** published release. That is fine
-for trying it out, but for production or real-money use, **pin the exact
-version** so an unexpected update can't change tool behavior under you:
+`uvx capitalcom-mcp` without a version reuses whatever release is in its cache
+(and fetches the newest one the first time). That is fine for trying it out,
+but for production or real-money use, **pin the exact version** so an
+unexpected update can't change tool behavior under you:
 
 ```json
 {
@@ -77,44 +88,55 @@ version** so an unexpected update can't change tool behavior under you:
 
 The CLI form is `uvx capitalcom-mcp==0.8.0 run …`. Pin to a version you have
 reviewed, and bump deliberately after reading the [CHANGELOG](CHANGELOG.md).
+`setup` generates this same entry, pinned to the version you have installed.
 
 ## 1. Add your credentials (once)
 
 Get an API key in the Capital.com app: **Settings → API integrations** (make a
-**demo** key first). Then run the wizard — it writes a `0600` file and tells
-you to run `capitalcom-mcp setup --client` next:
+**demo** key first). Then run the wizard:
 
 ```bash
 uvx capitalcom-mcp init
 ```
 
-This writes `~/.config/capital-mcp/.env`. Verify any time (no secrets printed):
-
-```bash
-uvx capitalcom-mcp doctor
-```
-
-Inspect the full effective configuration (redacted, offline) or confirm your
-credentials actually authenticate:
-
-```bash
-uvx capitalcom-mcp config          # effective settings + credential source
-uvx capitalcom-mcp doctor --login  # verify authentication against the API
-```
+It writes `~/.config/capital-mcp/.env` (owner-only, mode `0600`). The CLI looks
+for credentials in this order: `CAP_ENV_FILE`, then `./.env` in the working
+directory, then this `init` file, then the SDK's own
+`~/.config/capital-cli/.env`.
 
 Prefer a secret manager? Set `CAP_API_KEY_CMD` / `CAP_IDENTIFIER_CMD` /
 `CAP_API_PASSWORD_CMD` to a command that prints the secret (e.g.
 `op read op://vault/...`, `pass ...`). The secret is fetched at launch and never
 written to disk or to your client config.
 
-## 2. Add the server to your client
+## 2. Check them
 
-Every client uses the same `command`/`args`/`env` shape. Pasting
-`"CAP_ENV_FILE": "<path from init>"` keeps secrets out of the client file; or
-put `CAP_API_KEY`/`CAP_IDENTIFIER`/`CAP_API_PASSWORD` directly in `env`.
+```bash
+uvx capitalcom-mcp doctor
+```
 
-**One click.** Cursor: paste this link into your browser's address bar; Cursor
-opens its install prompt.
+It finds the file `init` wrote without any extra variable and prints the
+configuration with secrets redacted. Two more checks:
+
+```bash
+uvx capitalcom-mcp config          # effective settings + credential source (offline)
+uvx capitalcom-mcp doctor --login  # verify authentication against the API
+```
+
+## 3. Add the server to your client
+
+Pick one of these:
+
+- **`setup --write`:** `uvx capitalcom-mcp setup --client <claude-desktop|cursor|vscode> --write`
+  writes the whole entry for you. For Claude Code, run
+  `uvx capitalcom-mcp setup --client claude-code` (no `--write`) and execute
+  the command it prints.
+- **One click** (Cursor, VS Code): the entry the link adds reads the `init`
+  file by default, so it finds your credentials.
+- **The bundle** (Claude Desktop): see [above](#claude-desktop-bundle).
+
+Cursor: paste this link into your browser's address bar; Cursor opens its
+install prompt.
 
 ```text
 cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC44LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
@@ -123,12 +145,18 @@ cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW
 VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.8.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D).
 
 The links add the (unofficial) server entry only, pinned to this release, and
-carry no credentials. Run `capitalcom-mcp init` first (it creates the
-credentials file), then `capitalcom-mcp setup --client cursor --write --force`
-(or `vscode`) to point the added entry at it, or set `CAP_ENV_FILE` in the
-entry yourself. The simplest route is
-`capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode> --write`,
-which writes the whole entry for you.
+carry no credentials.
+
+**VS Code:** the link installs the server into your VS Code **user profile**,
+while `uvx capitalcom-mcp setup --client vscode --write` writes the workspace
+file `.vscode/mcp.json` of the folder you run it in. Use one or the other, not
+both.
+
+The snippets below are the manual form of the same entry. `setup` generates it
+pinned to the installed version (`capitalcom-mcp==0.8.0`), which is recommended
+for real-money use (see [Pinning](#pinning-for-production--real-money-use)).
+Pasting `"CAP_ENV_FILE": "<path from init>"` keeps secrets out of the client
+file; or put `CAP_API_KEY`/`CAP_IDENTIFIER`/`CAP_API_PASSWORD` directly in `env`.
 
 ### Claude Desktop
 `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) /
@@ -213,7 +241,7 @@ Run with streamable-HTTP instead of stdio:
 
 ```bash
 CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \
-  capitalcom-mcp run --transport http --host 127.0.0.1 --port 8000
+  uvx capitalcom-mcp run --transport http --host 127.0.0.1 --port 8000
 # endpoint: http://127.0.0.1:8000/mcp (a reverse proxy on the same machine
 # forwards public HTTPS traffic to it)
 ```

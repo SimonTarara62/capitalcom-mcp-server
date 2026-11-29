@@ -38,6 +38,21 @@ def _prompt_secret(label: str) -> str:
     return getpass.getpass(f"{label}: ").strip()
 
 
+def _apply_default_env_file() -> None:
+    """Make the file written by `init` the default credentials file for this CLI.
+
+    Precedence: CAP_ENV_FILE, then ./.env in the working directory, then the `init` file,
+    then the SDK's own ~/.config/capital-cli/.env. Only sets CAP_ENV_FILE when nothing
+    higher is present, so an explicit value (including the MCPB bundle's) is never touched.
+    """
+    if os.environ.get("CAP_ENV_FILE"):
+        return
+    if (Path.cwd() / ".env").exists():
+        return
+    if DEFAULT_ENV_PATH.is_file():
+        os.environ["CAP_ENV_FILE"] = str(DEFAULT_ENV_PATH)
+
+
 def _load_config():
     """Build the SDK config from env/.env/_CMD (raises on missing creds)."""
     from capital_cli.sdk import CapitalComConfig
@@ -69,6 +84,7 @@ def _try_login() -> dict:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    _apply_default_env_file()
     from capital_mcp.server import mcp
 
     transport = args.transport or os.environ.get("CAP_MCP_TRANSPORT") or "stdio"
@@ -93,11 +109,12 @@ def _redact(value: str | None) -> str:
 def cmd_doctor(args: argparse.Namespace) -> int:
     from capital_cli.core.errors import ConfigMissingError
 
+    _apply_default_env_file()
     try:
         cfg = _load_config()
     except ConfigMissingError as exc:
         print(f"x No credentials configured: {exc}")
-        print("  Fix: run `capitalcom-mcp init` to write a 0600 .env, or set")
+        print("  Fix: run `uvx capitalcom-mcp init` to write a 0600 .env, or set")
         print("       CAP_ENV_FILE / CAP_API_KEY / CAP_IDENTIFIER / CAP_API_PASSWORD")
         print("       (or the CAP_*_CMD secret-exec variants).")
         return 1
@@ -163,11 +180,12 @@ def _print_config_view(cfg) -> None:
 def cmd_config(args: argparse.Namespace) -> int:
     from capital_cli.core.errors import ConfigMissingError
 
+    _apply_default_env_file()
     try:
         cfg = _load_config()
     except ConfigMissingError as exc:
         print(f"x No credentials configured: {exc}")
-        print("  Run `capitalcom-mcp init` (or set CAP_ENV_FILE / CAP_*_CMD), then re-run `config`.")
+        print("  Run `uvx capitalcom-mcp init` (or set CAP_ENV_FILE / CAP_*_CMD), then re-run `config`.")
         return 1
     except Exception as exc:  # noqa: BLE001
         print(f"x Configuration error: {exc}")
@@ -217,8 +235,9 @@ def cmd_init(args: argparse.Namespace) -> int:
         target, env=env, api_key=api_key, identifier=identifier, api_password=api_password
     )
     print(f"\nWrote {written} (mode 0600)")
-    print("\nNext, add the server to your MCP client (no secrets go into the client file):")
-    print("  capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode>")
+    print("\nNext, check it, then add the server to your MCP client (no secrets go into the client file):")
+    print("  uvx capitalcom-mcp doctor")
+    print("  uvx capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode>")
     if target != DEFAULT_ENV_PATH:
         print(f"  (add --env-file {written} since you chose a custom path)")
     return 0
@@ -242,12 +261,24 @@ def _print_install_links(client: str, args: argparse.Namespace) -> int:
         print(client_setup.cursor_link(entry))
     else:
         print(client_setup.vscode_link(entry, web=True))
+    where = "your VS Code user profile" if client == "vscode" else "Cursor"
     print(
-        "\nThe link adds the server entry only. To point it at your credentials file, "
-        f"run `capitalcom-mcp setup --client {client} --write --force` "
-        "(or set CAP_ENV_FILE in the entry yourself), then run `capitalcom-mcp init`."
+        f"\nThe link adds the server to {where}; credentials are read from the `init` file "
+        "by default. If you have not created it yet, run `uvx capitalcom-mcp init` first."
     )
     return 0
+
+
+def _print_credentials_line(env_path: Path, args: argparse.Namespace) -> None:
+    if env_path.is_file():
+        print(f"\nCredentials: this entry reads {env_path} (found).")
+    else:
+        init_cmd = (
+            "uvx capitalcom-mcp init"
+            if args.env_file is None
+            else f"uvx capitalcom-mcp init --path {shlex.quote(str(env_path))}"
+        )
+        print(f"\nCredentials: this entry reads {env_path}; run `{init_cmd}` to create it.")
 
 
 def cmd_setup(args: argparse.Namespace) -> int:
@@ -257,7 +288,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
     if client == "claude-code" and args.write:
         print(
             "Claude Code is configured with a command, not a file: run "
-            "`capitalcom-mcp setup --client claude-code` (without --write) "
+            "`uvx capitalcom-mcp setup --client claude-code` (without --write) "
             "and execute the command it prints.",
             file=sys.stderr,
         )
@@ -294,6 +325,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         if backup:
             print(f"Backup of the previous file: {backup}")
         print("Restart the client to load it.")
+        _print_credentials_line(env_path, args)
         return 0
     if client == "claude-code":
         print("Run this command to add the server to Claude Code:\n")
@@ -315,15 +347,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
         else:
             print(f"Create {path} with this content (or use --write):\n")
             print(document)
-    if env_path.is_file():
-        print(f"\nCredentials: this entry reads {env_path} (found).")
-    else:
-        init_cmd = (
-            "capitalcom-mcp init"
-            if args.env_file is None
-            else f"capitalcom-mcp init --path {shlex.quote(str(env_path))}"
-        )
-        print(f"\nCredentials: this entry reads {env_path}; run `{init_cmd}` to create it.")
+    _print_credentials_line(env_path, args)
     return 0
 
 
@@ -332,6 +356,9 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="capitalcom-mcp", description="Capital.com MCP server")
+    from capital_mcp import __version__
+
+    parser.add_argument("--version", action="version", version=f"capitalcom-mcp {__version__}")
     sub = parser.add_subparsers(dest="command")
 
     p_run = sub.add_parser("run", help="start the server")

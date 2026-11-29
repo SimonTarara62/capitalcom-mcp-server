@@ -26,11 +26,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   use each tool, the alternative, side effects). No tool, parameter or
   behaviour changed. The tool list a client loads is larger: about 50,000
   characters instead of about 28,000.
+- `capitalcom-mcp --version` prints the installed version.
 - `pydantic>=2.0` is now a declared dependency (it was only a transitive one).
 
 ### Changed
 - `capitalcom-mcp init` now points to `capitalcom-mcp setup --client` instead of
   printing a JSON snippet.
+
+### Fixed
+- `run`, `doctor` and `config` now find the credentials file that `init`
+  writes without `CAP_ENV_FILE`. Precedence: `CAP_ENV_FILE`, then `./.env` in
+  the working directory, then the `init` file, then the SDK's
+  `~/.config/capital-cli/.env`. A client entry without an `env` block (such as
+  the install links add) therefore finds the credentials after `init`.
+- `setup --write` prints the same credentials line as print mode.
 
 ### Security
 - The bundle ignores every ambient `.env` file and `CAP_*_CMD` variable and

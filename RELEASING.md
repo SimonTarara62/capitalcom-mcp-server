@@ -51,6 +51,14 @@ Release does.
     (`https://registry.modelcontextprotocol.io/v0/servers?search=capitalcom-mcp-server`).
 11. The GitHub Release has the `capitalcom-mcp-vX.Y.Z.mcpb` asset (the
     `release-bundle` job).
+    **If the bundle is missing:** in Actions open the publish run and choose
+    "Re-run failed jobs" (this works for `pack-bundle` and `release-bundle`).
+    If the tag's manifest version is wrong, pack locally from a fixed commit
+    with `npx -y @anthropic-ai/mcpb@2.1.2 pack mcpb capitalcom-mcp-vX.Y.Z.mcpb`
+    and attach it with
+    `gh release upload vX.Y.Z capitalcom-mcp-vX.Y.Z.mcpb --clobber`. The PyPI
+    job cannot be re-run once its files are uploaded: a version can be
+    published only once.
 12. `make wiki-publish` — only now, so the wiki never describes an unreleased
     version.
 13. **Glama, after publishing the GitHub Release:** open the Glama admin page,
