@@ -15,6 +15,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   columns `t`, `o`, `h`, `l`, `c`, `v` with mid prices, `full` returns the
   previous response. The default response for GOLD is about 3,500 characters
   instead of about 59,000.
+- `format` is an enum in the `cap_market_prices` tool schema; an invalid
+  `format` is refused with `INVALID_REQUEST`.
 - An `account` marker (`{environment, account_id}`) on the results of
   `cap_trade_preview_position`, `cap_trade_preview_working_order`,
   `cap_trade_execute_position` and `cap_trade_execute_working_order`, so the
@@ -31,8 +33,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   default (was 300). For the previous length pass `duration_s` explicitly (up to
   600).
 - The `cap_stream_*` tools refuse a `duration_s` outside 1 to 600 seconds with
-  `INVALID_DURATION`, returned as data; the value is no longer clamped. The three
+  `INVALID_DURATION`, returned as data (0.6.0 accepted any value). The three
   monitoring prompts say when a requested duration was limited to 10 minutes.
+- **Default change:** the three monitoring prompts default to 1 minute instead of
+  5 and refuse a non-positive or non-finite duration; a requested duration above
+  10 minutes is limited to 10 and the prompt says so.
 - The `CONFIRM_REQUIRED` message now tells the caller to pass `confirm=true`.
 
 

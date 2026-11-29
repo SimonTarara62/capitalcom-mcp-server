@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
 from capital_cli.core.errors import CapitalCLIError, ErrorCode
 from capital_cli.core.models import (
@@ -53,7 +54,9 @@ WHAT YOU CAN DO
   cap_session_switch_account (change the active account).
 - Watchlists: cap_watchlists_list/get/create/add_market/remove_market/delete.
 - Positions/orders (read): cap_trade_positions_list/get, cap_trade_orders_list.
-- Live data (WebSocket; needs CAP_WS_ENABLED): cap_stream_prices (ticks),
+- cap_market_prices returns 50 compact candles by default (format="full" for
+  the bid/ask candles).
+- Live data (WebSocket; needs CAP_WS_ENABLED; streams default to 30 s, max 600 s): cap_stream_prices (ticks),
   cap_stream_candles (OHLC bars), cap_stream_alerts (price-level crossings),
   cap_stream_portfolio (open-position ticks).
 
@@ -245,7 +248,7 @@ async def cap_market_prices(
     max: int = 50,
     from_date: str | None = None,
     to_date: str | None = None,
-    format: str = "compact",  # noqa: A002 - public parameter name
+    format: Literal["compact", "full"] = "compact",  # noqa: A002 - public parameter name
 ) -> dict[str, Any]:
     """Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY.
 
@@ -254,7 +257,7 @@ async def cap_market_prices(
     format="full" returns the broker's complete bid/ask candles.
     """
     if format not in _PRICE_FORMATS:
-        raise ToolError(f"Invalid format {format!r}: use 'compact' or 'full'.")
+        raise ToolError(f"INVALID_REQUEST: format must be 'compact' or 'full' (got {format!r}).")
     app = get_app()
     await app.session.ensure_logged_in()
     raw = await app.markets.prices(
@@ -1452,7 +1455,7 @@ async def position_review() -> str:
 _NON_POSITIVE_DURATION = (
     "# Duration needed\n\n"
     "duration_minutes must be a positive number (maximum 10 minutes). "
-    "Call this prompt again with a duration such as `duration_minutes=5.0`.\n\n---\n"
+    "Call this prompt again with a duration such as `duration_minutes=1.0`.\n\n---\n"
     "_Capital.com MCP — demo account recommended; this is not financial advice._"
 )
 
@@ -1460,6 +1463,8 @@ _NON_POSITIVE_DURATION = (
 def _limit_minutes(requested: float) -> tuple[float, str]:
     """Limit a prompt's duration to the stream maximum; the notice says when it did."""
     limit = MAX_STREAM_DURATION_S / 60
+    if not math.isfinite(requested) or requested < 1 / 60:
+        return 0.0, ""  # callers answer with the "positive duration needed" message
     if requested > limit:
         return limit, (
             f"> Requested {requested:g} minutes exceeds the {limit:g}-minute stream maximum; "
@@ -1471,7 +1476,7 @@ def _limit_minutes(requested: float) -> tuple[float, str]:
 @mcp.prompt()
 async def live_price_monitor(
     epics: list[str] | None = None,
-    duration_minutes: float = 5.0,
+    duration_minutes: float = 1.0,
     threshold_percent: float = 1.0,
 ) -> str:
     """
@@ -1482,7 +1487,7 @@ async def live_price_monitor(
 
     Args:
         epics: List of market EPICs to monitor (leave empty to search/select, max 40)
-        duration_minutes: How long to monitor (default: 5 minutes, max: 10 minutes)
+        duration_minutes: How long to monitor (default: 1 minute, max: 10 minutes)
         threshold_percent: Alert when price moves > this % (default: 1.0%)
 
     Workflow:
@@ -1584,7 +1589,7 @@ async def live_price_monitor(
 @mcp.prompt()
 async def real_time_alerts(
     alert_config: dict[str, float] | None = None,
-    duration_minutes: float = 5.0,
+    duration_minutes: float = 1.0,
     auto_stop: bool = True,
 ) -> str:
     """
@@ -1595,7 +1600,7 @@ async def real_time_alerts(
 
     Args:
         alert_config: Alert levels per EPIC (e.g., {"GOLD": 2050.0, "SILVER": 28.5})
-        duration_minutes: Maximum monitoring duration (default: 5 minutes)
+        duration_minutes: Maximum monitoring duration (default: 1 minute)
         auto_stop: Stop monitoring after first alert? (default: true)
 
     Workflow:
@@ -1724,7 +1729,7 @@ async def real_time_alerts(
 
 @mcp.prompt()
 async def live_portfolio_monitor(
-    duration_minutes: float = 5.0,
+    duration_minutes: float = 1.0,
     alert_pnl_threshold: float = 100.0,
 ) -> str:
     """
@@ -1734,7 +1739,7 @@ async def live_portfolio_monitor(
     Get instant alerts when total P&L crosses thresholds.
 
     Args:
-        duration_minutes: Monitoring duration (default: 5 minutes, max: 10 minutes)
+        duration_minutes: Monitoring duration (default: 1 minute, max: 10 minutes)
         alert_pnl_threshold: Alert when total P&L exceeds this amount (default: $100)
 
     Workflow:

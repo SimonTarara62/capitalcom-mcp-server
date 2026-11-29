@@ -363,6 +363,10 @@
           },
           "format": {
             "default": "compact",
+            "enum": [
+              "compact",
+              "full"
+            ],
             "type": "string"
           },
           "from_date": {

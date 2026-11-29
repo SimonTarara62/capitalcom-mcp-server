@@ -101,9 +101,17 @@ async def test_monitor_prompts_no_notice_at_limit(client, name, args):
 
 
 @pytest.mark.parametrize(("name", "args"), MONITOR_PROMPTS)
-@pytest.mark.parametrize("minutes", [0, -3])
+@pytest.mark.parametrize("minutes", [0, -3, "nan", "inf", "-inf", 0.01])
 async def test_monitor_prompts_reject_non_positive_duration(client, name, args, minutes):
     text = await _render(client, name, args, minutes)
     assert "positive" in text
     assert "duration_s:" not in text
     assert FOOTER in text
+
+
+@pytest.mark.parametrize(("name", "args"), MONITOR_PROMPTS)
+async def test_monitor_prompts_default_to_one_minute(client, name, args):
+    result = await client.get_prompt(name, {k: json.dumps(v) for k, v in args.items()})
+    text = result.messages[0].content.text
+    assert "duration_s: 60" in text
+    assert "5 minutes" not in text

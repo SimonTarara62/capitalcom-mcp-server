@@ -54,12 +54,30 @@ async def test_market_prices_bad_format_is_tool_error_before_broker_call(client,
 
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_market_prices", {"epic": "GOLD", "format": "tiny"})
+    # Either rejection path (schema enum or our own check) must name both values.
     assert "compact" in str(exc.value)
     assert "full" in str(exc.value)
     fake_app.markets.prices.assert_not_awaited()
+
+
+async def test_market_prices_format_is_enum_in_schema(client):
+    tools = {t.name: t for t in await client.list_tools()}
+    prop = tools["cap_market_prices"].input_schema["properties"]["format"]
+    assert prop["enum"] == ["compact", "full"]
 
 
 async def test_market_sentiment_wraps_single_id(client, fake_app):
     fake_app.markets.sentiment.return_value = {"longPositionPercentage": 60}
     await client.call_tool("cap_market_sentiment", {"market_id": "GOLD"})
     fake_app.markets.sentiment.assert_awaited_once_with(["GOLD"])
+
+
+async def test_market_prices_own_format_check_names_code_and_values(fake_app):
+    from fastmcp.exceptions import ToolError
+
+    from capital_mcp import server
+
+    expected = r"^INVALID_REQUEST: format must be 'compact' or 'full' \(got 'tiny'\)\.$"
+    with pytest.raises(ToolError, match=expected):
+        await server.cap_market_prices(epic="GOLD", format="tiny")
+    fake_app.markets.prices.assert_not_awaited()

@@ -38,11 +38,31 @@ def test_compact_shape():
     }
 
 
-def test_compact_rounds_to_5_decimals():
+def test_compact_strips_float_noise_but_keeps_precision():
     raw = {"prices": [_candle("t", 1.0, 1.0, 1.0, 1.0)]}
     raw["prices"][0]["openPrice"] = {"bid": 1.123456, "ask": 1.123461}
     out = compact_candles(raw, epic="EURUSD", resolution="HOUR")
-    assert out["candles"][0][1] == 1.12346
+    assert out["candles"][0][1] == 1.1234585
+    raw["prices"][0]["openPrice"] = {"bid": 0.1, "ask": 0.2}
+    assert compact_candles(raw, epic="X", resolution="HOUR")["candles"][0][1] == 0.15
+
+
+def test_compact_keeps_low_priced_instruments_distinct():
+    raw = {
+        "prices": [
+            {
+                "snapshotTimeUTC": "t",
+                "openPrice": {"bid": 0.00001234, "ask": 0.00001240},
+                "highPrice": {"bid": 0.00001250, "ask": 0.00001256},
+                "lowPrice": {"bid": 0.00001200, "ask": 0.00001206},
+                "closePrice": {"bid": 0.00001220, "ask": 0.00001226},
+                "lastTradedVolume": 1,
+            }
+        ]
+    }
+    row = compact_candles(raw, epic="X", resolution="HOUR")["candles"][0]
+    assert len(set(row[1:5])) == 4
+    assert row[1] == 0.00001237
 
 
 def test_compact_one_side_missing_uses_the_other():

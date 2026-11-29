@@ -18,7 +18,7 @@ def _mid(side: Any) -> float | None:
     values = [float(x) for x in (side.get("bid"), side.get("ask")) if x is not None]
     if not values:
         return None
-    return round(sum(values) / len(values), 5)
+    return round(sum(values) / len(values), 10)
 
 
 def compact_candles(raw: dict[str, Any], *, epic: str, resolution: str) -> dict[str, Any]:
@@ -45,7 +45,7 @@ def compact_candles(raw: dict[str, Any], *, epic: str, resolution: str) -> dict[
 
 
 def invalid_duration(duration_s: float) -> dict[str, Any] | None:
-    """Error dict when duration_s is outside (0, MAX_STREAM_DURATION_S], else None."""
+    """Error dict when duration_s is outside [1, MAX_STREAM_DURATION_S], else None."""
     if math.isfinite(duration_s) and 1 <= duration_s <= MAX_STREAM_DURATION_S:
         return None
     return {
