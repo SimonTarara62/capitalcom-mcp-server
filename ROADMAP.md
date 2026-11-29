@@ -23,7 +23,7 @@ minor release may still change a default (always noted in the changelog); from
   the audit log, adds release provenance and a written threat model.
 - **0.5 — One preview, one order.** ✅ shipped. A preview is consumed by its first
   execution, with a setting for what happens on a repeat.
-- **0.6 — Current runtime.** FastMCP 4, Python 3.11–3.14, and read-only /
+- **0.6 — Current runtime.** ✅ shipped. FastMCP 4, Python 3.11–3.14, and read-only /
   changes-state annotations on every tool so clients can label them.
 - **0.7 — Leaner responses.** Smaller default price history, a compact candle
   format, a shorter default stream duration, and the account (demo or live)

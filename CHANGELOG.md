@@ -6,6 +6,19 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-29
+
+### Added
+- A title and annotations (read-only, destructive, idempotent and open-world
+  hints) on all 42 tools, so clients can label them and ask before a tool that
+  changes state. The Tools Reference shows whether each tool changes state.
+
+### Changed
+- Requires FastMCP 4 (`fastmcp>=4.2,<5`). The tool names, parameters and
+  schemas are unchanged.
+- Requires Python 3.11 or newer (3.10 is no longer supported). Tested on
+  Python 3.11 to 3.14.
+
 ## [0.5.0] - 2026-11-29
 
 ### Added
@@ -141,7 +154,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.4...v0.4.0
