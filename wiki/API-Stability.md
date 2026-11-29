@@ -46,7 +46,7 @@ until it's either reverted or deliberately re-frozen with a CHANGELOG entry.
 Version stability is a promise about *major* versions — a `1.x` release can
 still add tools between `1.0` and `1.4`. To pin against **any** change at
 all, including additive ones, pin the exact package version in your client
-config (`capitalcom-mcp==0.4.0`) — see [[Client Setup]].
+config (`capitalcom-mcp==0.4.1`) — see [[Client Setup]].
 
 ## See also
 
