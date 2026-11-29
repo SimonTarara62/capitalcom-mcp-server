@@ -64,10 +64,15 @@ The surface is locked by an automated snapshot
 accidental change to a tool schema, resource URI, or prompt argument fails CI
 until it's either reverted or deliberately re-frozen with a CHANGELOG entry.
 
-Error codes and the command line are guarded by two **superset** snapshots
-(`test_error_codes_are_a_superset_of_the_snapshot` and
-`test_cli_surface_is_a_superset_of_the_snapshot`): additions are allowed, a
-removal or rename fails CI and needs a major version.
+Error codes, the command line and the `CAP_*` setting names are guarded by
+three **superset** snapshots
+(`test_error_codes_are_a_superset_of_the_snapshot`,
+`test_cli_surface_is_a_superset_of_the_snapshot` and
+`test_settings_are_a_superset_of_the_snapshot`): additions are allowed, a
+removal or rename fails CI and needs a major version. The credentials lookup
+order is pinned by the resolver tests in `tests/test_cli.py`
+(for example `test_explicit_cap_env_file_wins` and
+`test_local_dotenv_wins_over_default`).
 
 Tool titles and annotations (read-only, destructive, idempotent and open-world hints) are part of the snapshot; they describe the tool and may be corrected in a minor release.
 

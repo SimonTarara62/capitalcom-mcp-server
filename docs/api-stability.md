@@ -101,11 +101,20 @@ removal or rename fails CI and needs a major version.
 - `tests/test_cli_surface_snapshot.py::test_cli_surface_is_a_superset_of_the_snapshot`
   (`tests/snapshots/cli_surface.json`)
 
-`make snapshot` regenerates them, only ever adding entries. The `CAP_*` names
-are listed in the generated
-[Configuration Reference](../wiki/Configuration-Reference.md), which CI keeps
-in step with the code (`make wiki-check`). The credentials lookup order is a
-documented promise without a dedicated snapshot.
+The `CAP_*` setting names are guarded by a third superset snapshot:
+`tests/test_settings_snapshot.py::test_settings_are_a_superset_of_the_snapshot`
+(`tests/snapshots/settings.json`); the generated
+[Configuration Reference](../wiki/Configuration-Reference.md) lists them.
+`make snapshot` regenerates all three, only ever adding entries.
+
+The credentials lookup order is pinned by the resolver tests in
+`tests/test_cli.py`: `test_default_env_applied_when_nothing_else_set`,
+`test_default_env_not_set_when_file_missing`,
+`test_explicit_cap_env_file_wins`,
+`test_empty_file_in_cap_env_file_is_left_alone`,
+`test_local_dotenv_wins_over_default`,
+`test_doctor_and_config_find_the_init_file` and
+`test_run_applies_the_same_resolution`.
 
 Tool titles and annotations (read-only, destructive, idempotent and open-world hints) are part of the snapshot; they describe the tool and may be corrected in a minor release.
 

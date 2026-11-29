@@ -200,7 +200,11 @@ def _config_page() -> str:
         "secret-exec helpers). Names below are the env-var form.", "",
         "| Env var | Type | Default | Description |", "| --- | --- | --- | --- |",
     ]
-    for name, field in CapitalComConfig.model_fields.items():
+    from capital_mcp.settings_names import sdk_setting_names
+
+    for env_name in sdk_setting_names():
+        name = env_name.lower()
+        field = CapitalComConfig.model_fields[name]
         ann = _type_name(field.annotation)
         desc = (field.description or "").strip() or "—"
         if name == "cap_preview_reuse":

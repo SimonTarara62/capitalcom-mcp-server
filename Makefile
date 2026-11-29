@@ -26,8 +26,8 @@ e2e:
 
 check: lint typecheck test
 
-snapshot: ## regenerate the frozen goldens (API surface; the error-code and CLI goldens only ever gain entries)
-	UPDATE_SNAPSHOT=1 pytest tests/test_api_surface_snapshot.py tests/test_error_code_snapshot.py tests/test_cli_surface_snapshot.py -q
+snapshot: ## regenerate the frozen goldens (API surface; the error-code, CLI and settings goldens only ever gain entries)
+	UPDATE_SNAPSHOT=1 pytest tests/test_api_surface_snapshot.py tests/test_error_code_snapshot.py tests/test_cli_surface_snapshot.py tests/test_settings_snapshot.py -q
 
 wiki: ## regenerate the wiki reference pages into wiki/
 	python3 scripts/gen_wiki.py
