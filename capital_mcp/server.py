@@ -37,6 +37,8 @@ from .shaping import (
     invalid_duration,
     position_deal_id,
     require_changes,
+    require_positive_size,
+    short_repr,
     upper_case,
     with_account,
 )
@@ -104,26 +106,32 @@ mcp = FastMCP(
 _CONFIRM_REQUIRED_MESSAGE = "Explicit confirmation required: call the tool again with confirm=true."
 
 
-def _error_code(exc: BaseException) -> str | None:
-    """The SDK error code of `exc`, or None when it is not an SDK error."""
-    return exc.code if isinstance(exc, CapitalCLIError) else None
+def _error_code(exc: BaseException) -> str:
+    """The SDK error code of `exc`; INTERNAL_ERROR when it is not an SDK error."""
+    return exc.code if isinstance(exc, CapitalCLIError) else "INTERNAL_ERROR"
 
 
-def _invalid_arguments(exc: BaseException) -> str | None:
-    """A short text for a schema-validation failure of the tool arguments, else None.
+def _invalid_arguments(exc: BaseException, arguments: dict[str, Any] | None) -> str | None:
+    """A short text for FastMCP's own argument-validation failure, else None.
 
     FastMCP reports pydantic's multi-line text without a code; clients need the code
     and, for enums, the valid values (e.g. "direction must be BUY or SELL (got 'LONG').").
+    Only the validation of the call itself matches (its pydantic title is ``call[tool]``):
+    a ValidationError raised inside a tool body stays an ordinary tool error.
     """
     cause = exc if isinstance(exc, ValidationError) else exc.__cause__
-    if not isinstance(cause, ValidationError):
+    if not isinstance(cause, ValidationError) or not cause.title.startswith("call["):
         return None
+    sent = arguments or {}
     parts = []
     for err in cause.errors():
         name = ".".join(str(p) for p in err["loc"]) or "arguments"
+        shown = sent[err["loc"][0]] if err["loc"] and err["loc"][0] in sent else err["input"]
         expected = (err.get("ctx") or {}).get("expected")
         if err["type"] == "literal_error" and expected:
-            parts.append(f"{name} must be {expected.replace(chr(39), '')} (got {err['input']!r}).")
+            parts.append(f"{name} must be {expected.replace(chr(39), '')} (got {short_repr(shown)}).")
+        elif name == "size":
+            parts.append("size must be a positive number.")
         else:
             parts.append(f"{name}: {err['msg']}.")
     return " ".join(parts)
@@ -140,7 +148,7 @@ class _SdkErrorCodes(Middleware):
         try:
             return await call_next(context)
         except Exception as exc:
-            invalid = _invalid_arguments(exc)
+            invalid = _invalid_arguments(exc, getattr(context.message, "arguments", None))
             if invalid is not None:
                 raise ToolError(f"INVALID_REQUEST: {invalid}") from exc
             sdk = exc if isinstance(exc, CapitalCLIError) else exc.__cause__
@@ -814,6 +822,7 @@ async def cap_trade_preview_position(
     order book. If all_checks_passed is true, pass preview_id to cap_trade_execute_position; by default
     a preview can be executed once and expires after about 2 minutes. For a pending
     order use cap_trade_preview_working_order. The result names the account (demo/live)."""
+    require_positive_size(size)
     app = get_app()
     await app.session.ensure_logged_in()
     request = PreviewPositionRequest(
@@ -856,6 +865,7 @@ async def cap_trade_preview_working_order(
     Nothing is sent to the broker's order book. If all_checks_passed is true, pass preview_id to
     cap_trade_execute_working_order; by default a preview can be executed once and expires after
     about 2 minutes. The result names the account (demo/live)."""
+    require_positive_size(size)
     app = get_app()
     await app.session.ensure_logged_in()
     request = PreviewWorkingOrderRequest(
@@ -894,11 +904,11 @@ async def cap_trade_execute_position(
 ) -> dict[str, Any]:
     """Place a real market order on the configured account (demo or live) from a passing
     cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
-    preview whose checks passed (that is where the EPIC allowlist applies) and room under the
-    open-position limit; dry-run mode blocks it. A preview executes once by default; preview
-    again to trade again. A TIMEOUT confirmation is ambiguous: check cap_trade_positions_list
-    before retrying. Returns dealReference, the confirmation, position_deal_id (the position's
-    id; confirmation.dealId is the order id) and the account marker."""
+    passing preview (that is where the EPIC allowlist applies) and room under the open-position
+    limit; dry-run mode blocks it. A preview executes once by default. A TIMEOUT confirmation
+    is ambiguous: check cap_trade_positions_list before retrying. Returns dealReference, the confirmation and the account marker.
+    position_deal_id is present only when the order opened a new position; otherwise use
+    cap_trade_positions_list."""
     app = get_app()
     await app.session.ensure_logged_in()
     result = await app.trading.execute_position(
@@ -1193,12 +1203,12 @@ async def cap_stream_prices(
     duration_s: StreamDuration = DEFAULT_STREAM_DURATION_S,
     update_interval_s: Annotated[
         float,
-        Field(description="Minimum seconds between kept ticks (default 1); ticks arriving sooner are dropped."),
+        Field(description="Minimum seconds between kept ticks of the same EPIC (default 1); ticks arriving sooner are dropped."),
     ] = 1.0,
 ) -> dict[str, Any]:
     """Stream live bid/offer ticks for up to 40 EPICs over a WebSocket and return them when the
     stream ends. Holds the call open for duration_s seconds (default 30, max 600; make several
-    calls for longer), keeps at most one tick per update_interval_s and returns the last 100.
+    calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
     Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s. For one
     current price use cap_market_get. Read-only; errors come back in the result."""
     if (bad := invalid_duration(duration_s)) is not None:
@@ -1251,13 +1261,13 @@ async def cap_stream_candles(
     duration_s: StreamDuration = DEFAULT_STREAM_DURATION_S,
     update_interval_s: Annotated[
         float,
-        Field(description="Minimum seconds between kept bars (default 1); bars arriving sooner are dropped."),
+        Field(description="Minimum seconds between kept bars of the same EPIC and resolution (default 1); bars arriving sooner are dropped."),
     ] = 1.0,
 ) -> dict[str, Any]:
     """Stream live OHLC bars for up to 40 EPICs at one or more resolutions over a WebSocket and
     return them when the stream ends. Holds the call open for duration_s seconds (default 30,
-    max 600; make several calls for longer), keeps at most one bar per update_interval_s and
-    returns the last 100. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed
+    max 600; make several calls for longer), keeps at most one bar per EPIC and resolution per update_interval_s
+    and returns the last 100. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed
     duration_s. For historical candles use cap_market_prices. Read-only; errors come back in
     the result."""
     if (bad := invalid_duration(duration_s)) is not None:
@@ -1277,15 +1287,17 @@ async def cap_stream_candles(
     app = get_app()
     await app.session.ensure_logged_in()
     bars: list[dict[str, Any]] = []
-    last = datetime.now(UTC)
+    started = datetime.now(UTC)
+    last_by_key: dict[tuple[str, str | None], datetime] = {}  # one clock per EPIC and resolution
     try:
         async for bar in app.stream.candles(
             epics, resolutions, bar_type=bar_type, duration=duration_s
         ):
             now = datetime.now(UTC)
-            if (now - last).total_seconds() >= update_interval_s:
+            key = (bar.epic, getattr(bar, "resolution", None))
+            if (now - last_by_key.get(key, started)).total_seconds() >= update_interval_s:
                 bars.append(bar.model_dump())
-                last = now
+                last_by_key[key] = now
         return {
             "status": "completed",
             "epics_monitored": epics,
@@ -2475,6 +2487,8 @@ async def search(
     that require a tool named search with this result shape, and runs the same broker lookup as
     cap_market_search, which returns the full market records and takes more options.
     Read-only."""
+    if not query.strip():
+        raise ToolError("INVALID_REQUEST: query is required.")
     app = get_app()
     await app.session.ensure_logged_in()
     data = await app.markets.search(query, limit=20)

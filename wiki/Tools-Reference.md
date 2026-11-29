@@ -300,8 +300,8 @@ come back in the result.
 
 Stream live OHLC bars for up to 40 EPICs at one or more resolutions over a WebSocket and
 return them when the stream ends. Holds the call open for duration_s seconds (default 30,
-max 600; make several calls for longer), keeps at most one bar per update_interval_s and
-returns the last 100. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed
+max 600; make several calls for longer), keeps at most one bar per EPIC and resolution per update_interval_s
+and returns the last 100. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed
 duration_s. For historical candles use cap_market_prices. Read-only; errors come back in
 the result.
 
@@ -311,7 +311,7 @@ the result.
 | `resolutions` | array | **yes** | — | Bar sizes to subscribe to, e.g. ["MINUTE", "MINUTE_5", "HOUR"]; at least one. |
 | `bar_type` | string | no | `'classic'` | classic (default) or heikin-ashi. |
 | `duration_s` | number | no | `30.0` | How long to stream, in seconds: 1 to 600 (default 30). |
-| `update_interval_s` | number | no | `1.0` | Minimum seconds between kept bars (default 1); bars arriving sooner are dropped. |
+| `update_interval_s` | number | no | `1.0` | Minimum seconds between kept bars of the same EPIC and resolution (default 1); bars arriving sooner are dropped. |
 
 ### `cap_stream_portfolio`
 
@@ -335,7 +335,7 @@ Read-only.
 
 Stream live bid/offer ticks for up to 40 EPICs over a WebSocket and return them when the
 stream ends. Holds the call open for duration_s seconds (default 30, max 600; make several
-calls for longer), keeps at most one tick per update_interval_s and returns the last 100.
+calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
 Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s. For one
 current price use cap_market_get. Read-only; errors come back in the result.
 
@@ -343,7 +343,7 @@ current price use cap_market_get. Read-only; errors come back in the result.
 | --- | --- | --- | --- | --- |
 | `epics` | array | **yes** | — | 1 to 40 instrument identifiers (EPICs) from cap_market_search, e.g. ["GOLD"]. |
 | `duration_s` | number | no | `30.0` | How long to stream, in seconds: 1 to 600 (default 30). |
-| `update_interval_s` | number | no | `1.0` | Minimum seconds between kept ticks (default 1); ticks arriving sooner are dropped. |
+| `update_interval_s` | number | no | `1.0` | Minimum seconds between kept ticks of the same EPIC (default 1); ticks arriving sooner are dropped. |
 
 
 ## Trading
@@ -383,11 +383,11 @@ use cap_trade_confirm_get. Read-only.
 
 Place a real market order on the configured account (demo or live) from a passing
 cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
-preview whose checks passed (that is where the EPIC allowlist applies) and room under the
-open-position limit; dry-run mode blocks it. A preview executes once by default; preview
-again to trade again. A TIMEOUT confirmation is ambiguous: check cap_trade_positions_list
-before retrying. Returns dealReference, the confirmation, position_deal_id (the position's
-id; confirmation.dealId is the order id) and the account marker.
+passing preview (that is where the EPIC allowlist applies) and room under the open-position
+limit; dry-run mode blocks it. A preview executes once by default. A TIMEOUT confirmation
+is ambiguous: check cap_trade_positions_list before retrying. Returns dealReference, the confirmation and the account marker.
+position_deal_id is present only when the order opened a new position; otherwise use
+cap_trade_positions_list.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

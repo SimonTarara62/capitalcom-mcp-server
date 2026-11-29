@@ -666,7 +666,7 @@
           },
           "update_interval_s": {
             "default": 1.0,
-            "description": "Minimum seconds between kept bars (default 1); bars arriving sooner are dropped.",
+            "description": "Minimum seconds between kept bars of the same EPIC and resolution (default 1); bars arriving sooner are dropped.",
             "type": "number"
           }
         },
@@ -727,7 +727,7 @@
           },
           "update_interval_s": {
             "default": 1.0,
-            "description": "Minimum seconds between kept ticks (default 1); ticks arriving sooner are dropped.",
+            "description": "Minimum seconds between kept ticks of the same EPIC (default 1); ticks arriving sooner are dropped.",
             "type": "number"
           }
         },

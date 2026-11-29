@@ -80,20 +80,36 @@ def require_changes(fields: dict[str, Any], *, tool: str) -> None:
 
 
 def position_deal_id(result: dict[str, Any]) -> str | None:
-    """The position id of an executed market order: confirmation.affectedDeals[0].dealId.
+    """The id of the position a market order OPENED, else None.
 
     ``confirmation.dealId`` is the ORDER id, which cap_trade_positions_get does not
-    accept. None when there is no confirmation (wait_for_confirm=false, TIMEOUT) or it
-    names no affected deal.
+    accept. An id is returned only for an ACCEPTED confirmation (``dealStatus``), taken
+    from the first affected deal whose own ``status`` is OPENED. An order that only
+    reduced or closed an existing position (hedging off), a rejected one, a missing
+    confirmation (wait_for_confirm=false, TIMEOUT) or a deal without a status gives None.
     """
     confirmation = result.get("confirmation")
-    if not isinstance(confirmation, dict):
+    if not isinstance(confirmation, dict) or confirmation.get("dealStatus") != "ACCEPTED":
         return None
     affected = confirmation.get("affectedDeals")
-    if not isinstance(affected, list) or not affected or not isinstance(affected[0], dict):
+    if not isinstance(affected, list):
         return None
-    deal_id = affected[0].get("dealId")
-    return str(deal_id) if deal_id else None
+    for deal in affected:
+        if isinstance(deal, dict) and deal.get("status") == "OPENED" and deal.get("dealId"):
+            return str(deal["dealId"])
+    return None
+
+
+def short_repr(value: Any, limit: int = 40) -> str:
+    """repr(value), cut to ``limit`` characters with an ellipsis."""
+    text = repr(value)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def require_positive_size(size: float) -> None:
+    """Refuse locally a size that is not a finite number above zero."""
+    if not (math.isfinite(size) and size > 0):
+        raise ToolError("INVALID_REQUEST: size must be a positive number.")
 
 
 def upper_case(value: Any) -> Any:

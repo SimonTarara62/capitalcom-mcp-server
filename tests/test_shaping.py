@@ -172,11 +172,9 @@ def test_max_alert_results():
     assert MAX_ALERT_RESULTS == 100
 
 
-def test_position_deal_id_is_the_first_affected_deal():
+def test_position_deal_id_is_none_without_a_usable_confirmation():
     from capital_mcp.shaping import position_deal_id
 
-    ok = {"confirmation": {"dealId": "O", "affectedDeals": [{"dealId": "P"}, {"dealId": "Q"}]}}
-    assert position_deal_id(ok) == "P"
     for bad in (
         {},
         {"confirmation": {"status": "TIMEOUT"}},
@@ -185,3 +183,16 @@ def test_position_deal_id_is_the_first_affected_deal():
         {"confirmation": "x"},
     ):
         assert position_deal_id(bad) is None
+
+
+def test_position_deal_id_needs_accepted_and_an_opened_deal():
+    from capital_mcp.shaping import position_deal_id
+
+    def conf(deal_status, deals):
+        return {"confirmation": {"dealStatus": deal_status, "affectedDeals": deals}}
+
+    assert position_deal_id(conf("ACCEPTED", [{"dealId": "Y", "status": "OPENED"}])) == "Y"
+    assert position_deal_id(conf("REJECTED", [{"dealId": "Y", "status": "OPENED"}])) is None
+    assert position_deal_id(conf(None, [{"dealId": "Y", "status": "OPENED"}])) is None
+    assert position_deal_id(conf("ACCEPTED", [{"dealId": "Y", "status": "FULLY_CLOSED"}])) is None
+    assert position_deal_id(conf("ACCEPTED", [{"dealId": "Y"}])) is None

@@ -180,7 +180,7 @@ async def test_stream_error_carries_sdk_code(client, fake_app, tool, args, metho
 
 
 @pytest.mark.parametrize(("tool", "args", "method"), _STREAM_CALLS)
-async def test_stream_error_code_is_none_for_other_exceptions(
+async def test_stream_error_code_is_internal_error_for_other_exceptions(
     client, fake_app, tool, args, method
 ):
     setattr(fake_app.stream, method, _failing(RuntimeError("boom")))
@@ -189,8 +189,7 @@ async def test_stream_error_code_is_none_for_other_exceptions(
             return_value={"positions": [{"market": {"epic": "GOLD"}}]}
         )
     result = await client.call_tool(tool, args)
-    assert "code" in result.data
-    assert result.data["code"] is None
+    assert result.data["code"] == "INTERNAL_ERROR"
     assert result.data["message"] == "boom"
 
 
@@ -232,3 +231,41 @@ async def test_stream_alerts_truncated_boundary(client, fake_app, n, flag):
     assert len(result.data["triggered_alerts"]) == 100
     assert result.data["alerts_triggered"] == n
     assert result.data["truncated"] is flag
+
+
+async def test_stream_candles_throttles_per_epic_and_resolution(client, fake_app):
+    import asyncio
+
+    def _bar(epic, res):
+        return SimpleNamespace(
+            epic=epic, resolution=res,
+            model_dump=lambda: {"epic": epic, "resolution": res},
+        )
+
+    async def bars():
+        await asyncio.sleep(0.08)
+        yield _bar("GOLD", "MINUTE")
+        yield _bar("SILVER", "MINUTE")
+        yield _bar("GOLD", "HOUR")
+        yield _bar("GOLD", "MINUTE")  # same key again inside the interval: dropped
+
+    fake_app.stream.candles = lambda epics, resolutions, bar_type="classic", duration=300.0: bars()
+    result = await client.call_tool(
+        "cap_stream_candles",
+        {
+            "epics": ["GOLD", "SILVER"], "resolutions": ["MINUTE", "HOUR"],
+            "duration_s": 1.0, "update_interval_s": 0.05,
+        },
+    )
+    kept = {(b["epic"], b["resolution"]) for b in result.data["bars"]}
+    assert kept == {("GOLD", "MINUTE"), ("SILVER", "MINUTE"), ("GOLD", "HOUR")}
+    assert result.data["bars_received"] == 3
+
+
+async def test_stream_descriptions_say_per_epic(client):
+    tools = {t.name: t for t in await client.list_tools()}
+    for name in ("cap_stream_prices", "cap_stream_candles"):
+        text = tools[name].description + tools[name].input_schema["properties"][
+            "update_interval_s"
+        ]["description"]
+        assert "per EPIC" in text, name

@@ -421,6 +421,7 @@ async def test_execute_position_reports_the_position_id_not_the_order_id(client,
         "dealReference": "o_1",
         "confirmation": {
             "status": "ACCEPTED",
+            "dealStatus": "ACCEPTED",
             "dealId": "ORDER-ID",
             "affectedDeals": [{"dealId": "POSITION-ID", "status": "OPENED"}],
         },
@@ -439,6 +440,30 @@ async def test_execute_position_reports_the_position_id_not_the_order_id(client,
         {"dealReference": "o_1", "confirmation": {"status": "TIMEOUT", "message": "t"}},
         {"dealReference": "o_1", "confirmation": {"status": "ACCEPTED", "dealId": "ORDER-ID"}},
         {"dealReference": "o_1", "confirmation": {"status": "ACCEPTED", "affectedDeals": []}},
+        # REJECTED with a listed deal
+        {
+            "dealReference": "o_1",
+            "confirmation": {
+                "status": "REJECTED", "dealStatus": "REJECTED",
+                "affectedDeals": [{"dealId": "X", "status": "OPENED"}],
+            },
+        },
+        # an opposite order that only closed an existing position
+        {
+            "dealReference": "o_1",
+            "confirmation": {
+                "status": "ACCEPTED", "dealStatus": "ACCEPTED",
+                "affectedDeals": [{"dealId": "X", "status": "FULLY_CLOSED"}],
+            },
+        },
+        # an affected deal without its own status: when unsure, omit
+        {
+            "dealReference": "o_1",
+            "confirmation": {
+                "status": "ACCEPTED", "dealStatus": "ACCEPTED",
+                "affectedDeals": [{"dealId": "X"}],
+            },
+        },
     ],
 )
 async def test_execute_position_omits_position_id_without_a_confirmed_deal(
@@ -449,3 +474,90 @@ async def test_execute_position_omits_position_id_without_a_confirmed_deal(
         await client.call_tool("cap_trade_execute_position", {"preview_id": "p", "confirm": True})
     ).data
     assert "position_deal_id" not in data
+
+
+async def test_position_id_is_the_opened_deal_after_a_partial_close(client, fake_app):
+    fake_app.trading.execute_position.return_value = {
+        "dealReference": "o_1",
+        "confirmation": {
+            "status": "ACCEPTED", "dealStatus": "ACCEPTED", "dealId": "ORDER-ID",
+            "affectedDeals": [
+                {"dealId": "X", "status": "PARTIALLY_CLOSED"},
+                {"dealId": "Y", "status": "OPENED"},
+            ],
+        },
+    }
+    data = (
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "p", "confirm": True})
+    ).data
+    assert data["position_deal_id"] == "Y"
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "called", "other"),
+    [
+        ("cap_trade_preview_position", {"epic": "G", "direction": "LONG", "size": 1},
+         "preview_position", "preview_working_order"),
+        ("cap_trade_preview_working_order",
+         {"epic": "G", "direction": "BUY", "type": "MARKET", "level": 1.0, "size": 1},
+         "preview_working_order", "preview_position"),
+        ("cap_trade_preview_working_order",
+         {"epic": "G", "direction": "UP", "type": "LIMIT", "level": 1.0, "size": 1},
+         "preview_working_order", "preview_position"),
+    ],
+)
+async def test_bad_enum_calls_no_service_method(client, fake_app, tool, args, called, other):
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError):
+        await client.call_tool(tool, args)
+    getattr(fake_app.trading, called).assert_not_awaited()
+    getattr(fake_app.trading, other).assert_not_awaited()
+
+
+async def test_bad_value_echo_is_as_sent_and_truncated(client):
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool(
+            "cap_trade_preview_position", {"epic": "G", "direction": "long", "size": 1}
+        )
+    assert str(exc.value) == "INVALID_REQUEST: direction must be BUY or SELL (got 'long')."
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool(
+            "cap_trade_preview_position", {"epic": "G", "direction": "x" * 200, "size": 1}
+        )
+    assert "x" * 200 not in str(exc.value)
+    assert "…" in str(exc.value)
+    assert len(str(exc.value)) < 120
+
+
+async def test_validation_error_inside_a_tool_body_is_not_rewritten(client, fake_app):
+    from fastmcp.exceptions import ToolError
+    from pydantic import TypeAdapter, ValidationError
+
+    def boom(*a, **kw):
+        try:
+            TypeAdapter(int).validate_python("x")
+        except ValidationError as e:
+            raise e
+
+    fake_app.trading.close_position.side_effect = boom
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_trade_positions_close", {"deal_id": "d", "confirm": True})
+    assert not str(exc.value).startswith("INVALID_REQUEST")
+
+
+@pytest.mark.parametrize("size", [0, -1, float("nan"), float("inf")])
+@pytest.mark.parametrize("tool", ["cap_trade_preview_position", "cap_trade_preview_working_order"])
+async def test_non_positive_or_non_finite_size_is_refused(client, fake_app, tool, size):
+    from fastmcp.exceptions import ToolError
+
+    args = {"epic": "G", "direction": "BUY", "size": size}
+    if tool == "cap_trade_preview_working_order":
+        args |= {"type": "LIMIT", "level": 1.0}
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool(tool, args)
+    assert str(exc.value) == "INVALID_REQUEST: size must be a positive number."
+    fake_app.trading.preview_position.assert_not_awaited()
+    fake_app.trading.preview_working_order.assert_not_awaited()
