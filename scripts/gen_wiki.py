@@ -53,8 +53,9 @@ _CODE_MEANINGS = {
     "PREVIEW_EXPIRED": "The preview is older than its lifetime (`CAP_PREVIEW_CACHE_TTL_S`); create a new one.",
     "PREVIEW_CHECKS_FAILED": "The preview's safety checks did not all pass (for example the size limit or the allowlist), so it cannot be executed.",
     "PREVIEW_ALREADY_USED": "The preview was already executed; create a new preview to trade again.",
-    "INVALID_REQUEST": "Reserved by the SDK for arguments that fail validation.",
+    "INVALID_REQUEST": "Arguments failed validation and the call was refused locally, before anything was sent to the broker (for example an amendment with nothing to change).",
     "NOT_FOUND": "Reserved by the SDK for a requested item that does not exist.",
+    "INVALID_DURATION": "A `cap_stream_*` tool was asked for a `duration_s` outside the allowed range; returned as data with this `code`, before any stream is opened.",
     "INTERNAL_ERROR": "An unexpected local error, for example the shared SDK state file is locked by another process.",
 }
 
@@ -229,10 +230,12 @@ def _errors_page() -> str:
     ]
     for name in sorted(seen):
         out.append(f"| `{name}` | {_cell(seen[name] or '—')} |")
-    codes = [v for k, v in vars(errmod.ErrorCode).items() if k.isupper()]
+    from capital_mcp.error_codes import all_error_codes
+
+    codes = all_error_codes()
     missing = [c for c in codes if not _CODE_MEANINGS.get(c)]
     if missing:
-        raise SystemExit(f"gen_wiki: no meaning for SDK error code(s): {', '.join(missing)}")
+        raise SystemExit(f"gen_wiki: no meaning for error code(s): {', '.join(missing)}")
     out += [
         "",
         "## Error codes",

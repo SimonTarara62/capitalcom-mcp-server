@@ -26,6 +26,29 @@ prompt arguments. It does not freeze the *values* returned from the live
 Capital.com API (those reflect the upstream API) or the exact wording of
 human-readable descriptions.
 
+## Also covered
+
+- **Error codes.** A code a client can receive is not renamed or removed within
+  a major version; new codes may be added. Message text may change, so match on
+  the code (see [[Error Reference]]).
+- **Settings.** The `CAP_*` environment variable names and their meaning.
+  `CAP_REQUIRE_EXPLICIT_CONFIRM=false` stays available; it removes the
+  `confirm=true` requirement for **every** state-changing tool and is at your
+  own risk.
+- **Command line.** The subcommands and options of `run`, `init`, `doctor`,
+  `config` and `setup`, including that `setup --client vscode` targets the
+  workspace file `.vscode/mcp.json`.
+- **Credentials lookup order.** `CAP_ENV_FILE`, then `./.env` in the working
+  directory, then the file `capitalcom-mcp init` writes
+  (`~/.config/capital-mcp/.env`), then the SDK default
+  (`~/.config/capital-cli/.env`).
+
+## Not covered
+
+- **The MCPB bundle.** Its format is experimental upstream; it is provided as a
+  convenience and may change or be withdrawn in a minor release.
+- **Data returned by the broker**, and the **wording of descriptions**.
+
 ## Before 1.0.0
 
 The project is still on `0.x`, and the contract takes full effect at 1.0.0.
@@ -40,6 +63,11 @@ The surface is locked by an automated snapshot
 (`tests/snapshots/api_surface.json`) checked in the offline test suite. Any
 accidental change to a tool schema, resource URI, or prompt argument fails CI
 until it's either reverted or deliberately re-frozen with a CHANGELOG entry.
+
+Error codes and the command line are guarded by two **superset** snapshots
+(`test_error_codes_are_a_superset_of_the_snapshot` and
+`test_cli_surface_is_a_superset_of_the_snapshot`): additions are allowed, a
+removal or rename fails CI and needs a major version.
 
 Tool titles and annotations (read-only, destructive, idempotent and open-world hints) are part of the snapshot; they describe the tool and may be corrected in a minor release.
 

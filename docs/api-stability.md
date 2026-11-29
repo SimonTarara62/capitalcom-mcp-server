@@ -38,6 +38,35 @@ the live Capital.com API — those reflect the upstream API — nor the exact
 *wording* of human-readable descriptions, which may be refined without a major
 bump.
 
+## Also covered
+
+Beyond the tool surface, these are held stable within a major version:
+
+- **Error codes.** A code a client can receive (`TRADING_DISABLED`,
+  `PREVIEW_EXPIRED`, `INVALID_REQUEST`, and the rest of the
+  [Error Reference](../wiki/Error-Reference.md)) is not renamed or removed. New
+  codes may be added. Message text may change, so match on the code.
+- **Settings.** The names of the `CAP_*` environment variables and what each
+  one means. `CAP_REQUIRE_EXPLICIT_CONFIRM=false` stays available; it removes
+  the `confirm=true` requirement for **every** state-changing tool and is at
+  your own risk.
+- **Command line.** The subcommand names and options of `run`, `init`,
+  `doctor`, `config` and `setup`, the `--client` choices of `setup`, and the
+  fact that `setup --client vscode` targets the workspace file
+  `.vscode/mcp.json`.
+- **Credentials lookup order.** `CAP_ENV_FILE`, then `./.env` in the working
+  directory, then the file `capitalcom-mcp init` writes
+  (`~/.config/capital-mcp/.env`), then the SDK default
+  (`~/.config/capital-cli/.env`).
+
+## Not covered
+
+- **The MCPB bundle.** Its format is still experimental upstream. It is
+  provided as a convenience and may change or be withdrawn in a minor release.
+- **Data returned by the broker.** Values and shapes come from Capital.com.
+- **Description wording.** Tool and parameter descriptions may be improved in
+  any release.
+
 ## Before 1.0.0
 
 The project is still on `0.x`. The guarantees above take **full effect at
@@ -62,6 +91,21 @@ The surface is locked by an automated snapshot
 `tests/test_api_surface_snapshot.py`) that runs in the offline test suite. Any
 accidental change to a tool schema, resource URI, or prompt argument **fails
 CI** until either reverted or explicitly re-frozen with a CHANGELOG entry.
+
+Error codes and the command line are guarded by two **superset** snapshots,
+which differ from the exact-match API snapshot: additions are allowed, but a
+removal or rename fails CI and needs a major version.
+
+- `tests/test_error_code_snapshot.py::test_error_codes_are_a_superset_of_the_snapshot`
+  (`tests/snapshots/error_codes.json`)
+- `tests/test_cli_surface_snapshot.py::test_cli_surface_is_a_superset_of_the_snapshot`
+  (`tests/snapshots/cli_surface.json`)
+
+`make snapshot` regenerates them, only ever adding entries. The `CAP_*` names
+are listed in the generated
+[Configuration Reference](../wiki/Configuration-Reference.md), which CI keeps
+in step with the code (`make wiki-check`). The credentials lookup order is a
+documented promise without a dedicated snapshot.
 
 Tool titles and annotations (read-only, destructive, idempotent and open-world hints) are part of the snapshot; they describe the tool and may be corrected in a minor release.
 

@@ -5,6 +5,8 @@
 
 ## Supported versions
 
+The latest minor release line receives fixes.
+
 | Version | Supported |
 | ------- | --------- |
 | 0.8.x   | ✅        |

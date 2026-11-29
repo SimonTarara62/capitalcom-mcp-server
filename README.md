@@ -57,6 +57,7 @@ Trading is off by default and needs **Allowed EPICs** to be set. The bundle
 needs `uv` on your machine if Claude Desktop does not provide it (not yet
 confirmed either way). It uses only the values you enter in the form and never
 reads any `.env` file, so steps 1 and 2 do not apply to it.
+The bundle is provided as a convenience and is not part of the stability promise; its format is still experimental upstream.
 
 ### Command line (`uvx`, `pipx`)
 
