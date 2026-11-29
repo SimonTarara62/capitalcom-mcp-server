@@ -4,6 +4,7 @@ A real SDK RiskEngine and StateStore (a temp state file) hold the previews; the 
 service stays the fake's AsyncMock, so "nothing sent" means that mock was never awaited.
 """
 
+import asyncio
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -283,3 +284,51 @@ async def test_refusals_carry_the_bundle_hint_and_live_warning(client, fake_app,
         'In the Claude Desktop extension, change "Allowed EPICs" in the extension\'s settings. '
         "This is a real-money account."
     )
+
+
+def _slow_placer(engine, *, fail_first=False):
+    """A fake SDK execute that awaits the network before counting the order, as the SDK does."""
+    today = datetime.now(UTC).date().isoformat()
+    calls = {"n": 0}
+
+    async def placed(*_args, **_kwargs):
+        calls["n"] += 1
+        await asyncio.sleep(0.01)
+        if fail_first and calls["n"] == 1:
+            raise RuntimeError("network down")
+        engine.state.increment_order_count(today)
+        return {"dealReference": f"o_{calls['n']}"}
+
+    return placed
+
+
+@pytest.mark.parametrize("kinds", [(False, False, False), (True, True, True), (False, True, False)])
+async def test_parallel_executes_cannot_pass_the_daily_limit(client, fake_app, kinds):
+    """Re-test: three parallel executes against a daily limit of 2 all got through."""
+    fake_app.risk_engine = engine = _engine(cap_max_orders_per_day=2)
+    ids = [_store(engine, working_order=kind) for kind in kinds]
+    placer = _slow_placer(engine)
+    fake_app.trading.execute_position.side_effect = placer
+    fake_app.trading.execute_working_order.side_effect = placer
+    results = await asyncio.gather(
+        *(_call(client, kind, pid) for kind, pid in zip(kinds, ids, strict=True)),
+        return_exceptions=True,
+    )
+    refused = [r for r in results if isinstance(r, Exception)]
+    assert len(refused) == 1
+    assert isinstance(refused[0], ToolError)
+    assert str(refused[0]).startswith(
+        "RISK_LIMIT: Daily order limit reached (2/2 today, resets at 00:00 UTC)."
+    )
+    trading = fake_app.trading
+    assert trading.execute_position.await_count + trading.execute_working_order.await_count == 2
+
+
+async def test_a_failing_execute_releases_the_lock(client, fake_app):
+    fake_app.risk_engine = engine = _engine(cap_max_orders_per_day=2)
+    ids = [_store(engine) for _ in range(2)]
+    fake_app.trading.execute_position.side_effect = _slow_placer(engine, fail_first=True)
+    with pytest.raises(ToolError):
+        await _call(client, False, ids[0])
+    result = await asyncio.wait_for(_call(client, False, ids[1]), timeout=2)
+    assert result.data["dealReference"] == "o_2"

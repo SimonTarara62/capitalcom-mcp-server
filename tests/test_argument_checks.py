@@ -105,14 +105,27 @@ async def test_prices_max_outside_the_range_is_refused(client, fake_app, max_):
 
 @pytest.mark.parametrize("name", ["from_date", "to_date"])
 @pytest.mark.parametrize(
-    "value", ["2026-11-29", "2026-11-29T10:00", "2026-11-29T10:00:00Z", "2026-11-29 10:00:00",
-              "2026-11-29T10:00:00.000", "yesterday", ""],
+    "value", ["2026-11-29", "2026-11-29T10:00", "2026-11-29 10:00:00", "2026-11-29T10:00:00.",
+              "2026-11-29T10:00:00ZZ", "2026-11-29T10:00:00+00:00", "2026-11-29T10:00:00Z.000",
+              "yesterday", ""],
 )  # fmt: skip
 async def test_prices_dates_must_have_the_broker_form(client, fake_app, name, value):
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_market_prices", {"epic": "GOLD", name: value})
     assert str(exc.value) == f"INVALID_REQUEST: {name} must look like 2026-11-29T10:00:00 (UTC)."
     fake_app.markets.prices.assert_not_awaited()
+
+
+@pytest.mark.parametrize(
+    "value", ["2026-11-29T10:00:00Z", "2026-11-29T10:00:00.000", "2026-11-29T10:00:00.123456Z"]
+)
+async def test_prices_dates_drop_a_trailing_z_and_fractional_seconds(client, fake_app, value):
+    fake_app.markets.prices.return_value = {"prices": []}
+    await client.call_tool("cap_market_prices", {"epic": "GOLD", "from_date": value, "to_date": value})
+    fake_app.markets.prices.assert_awaited_once_with(
+        "GOLD", resolution="MINUTE_15", max_candles=50,
+        from_date="2026-11-29T10:00:00", to_date="2026-11-29T10:00:00",
+    )  # fmt: skip
 
 
 async def test_prices_valid_arguments_pass_through(client, fake_app):

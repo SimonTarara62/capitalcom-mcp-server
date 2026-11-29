@@ -391,3 +391,29 @@ async def test_pinned_account_hint_ignores_a_setting_named_in_the_requested_id(
         await client.call_tool("cap_session_switch_account", {"account_id": "CAP_MAX_ORDERS_PER_DAY"})
     assert "Max orders per day" not in str(exc.value)
     assert FORM.format("Default account ID") in str(exc.value)
+
+
+@pytest.mark.parametrize(("env", "money"), [(None, False), ("demo", False), (" Demo ", False),
+                                            ("live", True), ("LIVE", True)])  # fmt: skip
+async def test_app_that_cannot_be_built_reads_the_environment_from_cap_env(
+    client, monkeypatch, env, money
+):
+    """CONFIG_INVALID while building the app: a demo user is not told it is real money."""
+    from capital_cli.core.errors import ConfigError
+    from fastmcp.exceptions import ToolError
+
+    from capital_mcp import server
+
+    def broken():
+        raise ConfigError(EMPTY_EPICS)
+
+    monkeypatch.setattr(server, "get_app", broken)
+    monkeypatch.setenv(BUNDLE_MARKER, "1")
+    if env is None:
+        monkeypatch.delenv("CAP_ENV", raising=False)
+    else:
+        monkeypatch.setenv("CAP_ENV", env)
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "p", "confirm": True})
+    expected = _expected(EMPTY_EPICS, (True, money), ["Allow trading", "Allowed EPICs"], True)
+    assert str(exc.value) == f"CONFIG_INVALID: {expected}"

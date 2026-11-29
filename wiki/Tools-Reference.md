@@ -179,8 +179,8 @@ cap_market_get for the current price. Read-only.
 | `epic` | string | **yes** | — | Instrument identifier (EPIC) from cap_market_search, e.g. GOLD. |
 | `resolution` | string | no | `'MINUTE_15'` | Candle size: MINUTE, MINUTE_5, MINUTE_15, MINUTE_30, HOUR, HOUR_4, DAY or WEEK (default MINUTE_15). |
 | `max` | integer | no | `50` | Maximum number of candles: 1 to 1000 (default 50). |
-| `from_date` | string | no | `None` | Start of the period, UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00. |
-| `to_date` | string | no | `None` | End of the period, UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00. |
+| `from_date` | string | no | `None` | Start of the period, UTC, YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00 (a trailing Z and fractional seconds are dropped; a bare date is refused). |
+| `to_date` | string | no | `None` | End of the period, UTC, YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00 (a trailing Z and fractional seconds are dropped; a bare date is refused). |
 | `format` | string | no | `'compact'` | compact (default): mid-price columns t,o,h,l,c,v; full: the broker's complete bid/ask candles. |
 
 ### `cap_market_search`
@@ -492,9 +492,9 @@ the result names the account.
 | --- | --- | --- | --- | --- |
 | `deal_id` | string | **yes** | — | Deal id of an open position, from cap_trade_positions_list. |
 | `stop_level` | number | no | `None` | New stop-loss price level. Alternative to stop_distance. |
-| `stop_distance` | number | no | `None` | New stop-loss distance in price units, from the reference price the broker uses (a test saw the open level). Alternative to stop_level. |
+| `stop_distance` | number | no | `None` | New stop-loss distance in price units, measured from the reference price the broker uses for the position (its opening level in our checks). Alternative to stop_level. |
 | `profit_level` | number | no | `None` | New take-profit price level. Alternative to profit_distance. |
-| `profit_distance` | number | no | `None` | New take-profit distance in price units, from the reference price the broker uses (a test saw the open level). Alternative to profit_level. |
+| `profit_distance` | number | no | `None` | New take-profit distance in price units, measured from the reference price the broker uses for the position (its opening level in our checks). Alternative to profit_level. |
 | `guaranteed_stop` | boolean | no | `None` | true switches to a guaranteed stop, false to a normal one; omit to leave unchanged. |
 | `trailing_stop` | boolean | no | `None` | true makes the stop trailing (give stop_distance), false turns trailing off; omit to leave unchanged. |
 | `remove_stop` | boolean | no | `False` | true removes the stop-loss; cannot be combined with a new stop_level or stop_distance, nor with guaranteed_stop or trailing_stop. |

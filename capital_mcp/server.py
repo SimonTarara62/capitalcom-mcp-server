@@ -5,6 +5,7 @@ SDK; this module only maps MCP tools/resources/prompts onto SDK calls.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import math
@@ -50,8 +51,11 @@ from .shaping import (
 
 _PRICE_FORMATS = ("compact", "full")
 _MAX_CANDLES = 1000
-# The only date form the broker's price history accepts (a bare date is refused).
-_BROKER_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}", re.ASCII)
+# The only date form the broker's price history accepts (a bare date is refused). A trailing
+# Z and fractional seconds are accepted and dropped: group 1 is what the broker is sent.
+_BROKER_DATE = re.compile(
+    r"([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]+)?Z?", re.ASCII
+)
 
 logger = logging.getLogger(__name__)
 
@@ -124,8 +128,10 @@ def _hinted(message: str, *, scan: str | None = None) -> str:
         return message
     try:
         environment = get_app().config.cap_env.value
-    except Exception:  # noqa: BLE001 - unknown environment: warn as for live
-        environment = "live"
+    except Exception:  # noqa: BLE001 - no app (e.g. CONFIG_INVALID): read the setting itself
+        # Only a value other than demo counts as live, so a demo user is not told it is real
+        # money; an unreadable value still warns as for live.
+        environment = os.environ.get("CAP_ENV", "demo").strip().lower()
     return setting_hint(
         message,
         in_bundle=os.environ.get(BUNDLE_MARKER) == "1",
@@ -311,7 +317,10 @@ WatchlistId = Annotated[str, Field(description="Watchlist id from cap_watchlists
 StreamDuration = Annotated[
     float, Field(description="How long to stream, in seconds: 1 to 600 (default 30).")
 ]
-_ISO_DATE = "UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00."
+_ISO_DATE = (
+    "UTC, YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00 (a trailing Z and fractional seconds "
+    "are dropped; a bare date is refused)."
+)
 FromDate = Annotated[str | None, Field(description=f"Start of the period, {_ISO_DATE}")]
 ToDate = Annotated[str | None, Field(description=f"End of the period, {_ISO_DATE}")]
 _UTC_DATE = "ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
@@ -649,9 +658,14 @@ async def cap_market_prices(
         raise ToolError(f"INVALID_REQUEST: format must be 'compact' or 'full' (got {format!r}).")
     if not 1 <= max <= _MAX_CANDLES:
         raise ToolError(f"INVALID_REQUEST: max must be between 1 and {_MAX_CANDLES}.")
-    for name, value in (("from_date", from_date), ("to_date", to_date)):
-        if value is not None and not _BROKER_DATE.fullmatch(value):
+    dates: dict[str, str | None] = {"from_date": from_date, "to_date": to_date}
+    for name, value in dates.items():
+        if value is None:
+            continue
+        if (match := _BROKER_DATE.fullmatch(value)) is None:
             raise ToolError(f"INVALID_REQUEST: {name} must look like 2026-11-29T10:00:00 (UTC).")
+        dates[name] = match.group(1)
+    from_date, to_date = dates["from_date"], dates["to_date"]
     app = get_app()
     await app.session.ensure_logged_in()
     raw = await app.markets.prices(
@@ -1139,6 +1153,24 @@ def _recheck_preview_limits(app: Any, preview_id: str, *, confirm: bool, working
         )
 
 
+_EXECUTE_LOCK: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
+
+
+def _execute_lock() -> asyncio.Lock:
+    """The one lock that serialises executes in this process, made for the running loop.
+
+    The SDK counts an order only after its network calls, so two executes re-checked side by
+    side would both see room under the daily limit. Holding this lock across the re-check and
+    the SDK execute (through the confirmation wait) makes them run one at a time. Positions and
+    working orders share it. Separate server processes are not coordinated.
+    """
+    global _EXECUTE_LOCK
+    loop = asyncio.get_running_loop()
+    if _EXECUTE_LOCK is None or _EXECUTE_LOCK[0] is not loop:
+        _EXECUTE_LOCK = (loop, asyncio.Lock())
+    return _EXECUTE_LOCK[1]
+
+
 @mcp.tool(title="Execute previewed position", annotations=_DESTRUCTIVE)
 async def cap_trade_execute_position(
     preview_id: Annotated[
@@ -1157,10 +1189,11 @@ async def cap_trade_execute_position(
     the confirmation, the account and position_deal_id when a position opened."""
     app = get_app()
     await app.session.ensure_logged_in()
-    _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=False)
-    result = await app.trading.execute_position(
-        preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
-    )
+    async with _execute_lock():
+        _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=False)
+        result = await app.trading.execute_position(
+            preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        )
     if (deal_id := position_deal_id(result)) is not None and "position_deal_id" not in result:
         result = {**result, "position_deal_id": deal_id}
     return _marked(result, placed=True)
@@ -1184,10 +1217,11 @@ async def cap_trade_execute_working_order(
     dealReference, the confirmation and the account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
-    _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=True)
-    result = await app.trading.execute_working_order(
-        preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
-    )
+    async with _execute_lock():
+        _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=True)
+        result = await app.trading.execute_working_order(
+            preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        )
     return _marked(result, placed=True)
 
 
@@ -1246,8 +1280,9 @@ async def cap_trade_positions_amend(
         float | None,
         Field(
             description=(
-                "New stop-loss distance in price units, from the reference price the broker uses "
-                "(a test saw the open level). Alternative to stop_level."
+                "New stop-loss distance in price units, measured from the reference price the "
+                "broker uses for the position (its opening level in our checks). Alternative to "
+                "stop_level."
             )
         ),
     ] = None,
@@ -1258,8 +1293,9 @@ async def cap_trade_positions_amend(
         float | None,
         Field(
             description=(
-                "New take-profit distance in price units, from the reference price the broker "
-                "uses (a test saw the open level). Alternative to profit_level."
+                "New take-profit distance in price units, measured from the reference price the "
+                "broker uses for the position (its opening level in our checks). Alternative to "
+                "profit_level."
             )
         ),
     ] = None,

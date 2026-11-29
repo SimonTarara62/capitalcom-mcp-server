@@ -353,8 +353,9 @@ def test_real_values_are_kept_and_live_needs_the_exact_word(ambient, monkeypatch
     cfg = _prepared_config(values, monkeypatch)
     assert cfg.cap_env == config.CapEnv.LIVE
     assert (cfg.cap_api_key, cfg.cap_identifier, cfg.cap_api_password) == ("k", "me", "p")
-    with pytest.raises(config.ConfigError):
-        _prepared_config({**values, "CAP_ENV": "production"}, monkeypatch)
+    # Not demo or live: a form problem naming the field, on demo with everything off.
+    _assert_safe_mode(_prepared_config({**values, "CAP_ENV": "production"}, monkeypatch))
+    assert os.environ[ERROR] == '"Environment" must be demo or live.'
 
 
 def test_manifest_wording_warns_about_live_and_trading_gate():
@@ -604,6 +605,57 @@ def test_symlinked_state_directory_is_refused(ambient, monkeypatch, tmp_path):
     _assert_safe_mode(_prepared_config(BLANK, monkeypatch))
     assert "symbolic link" in os.environ[ERROR]
     assert not list(target.iterdir())
+    _assert_folder_advice()
+
+
+FOLDER_ADVICE = "Fix the folder, then restart the extension."
+
+
+def _assert_folder_advice():
+    """A state-folder problem is not fixed in the form: the advice says to fix the folder."""
+    from capital_mcp.shaping import bundle_error
+
+    assert os.environ[ERROR].endswith(FOLDER_ADVICE)
+    message = bundle_error()
+    assert message == os.environ[ERROR]
+    assert "Change it in the extension's settings" not in message
+
+
+def test_state_directory_failure_advises_fixing_the_folder(ambient, monkeypatch, tmp_path):
+    (tmp_path / "home" / ".config").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "home" / ".config").chmod(0o500)
+    try:
+        _prepared_config(BLANK, monkeypatch)
+    finally:
+        (tmp_path / "home" / ".config").chmod(0o700)
+    assert os.environ[ERROR].startswith("Cannot create the bundle state directory")
+    _assert_folder_advice()
+
+
+ENV_PROBLEM = '"Environment" must be demo or live.'
+
+
+@pytest.mark.parametrize("typo", ["lvie", "production", "demo live", "réel"])
+def test_environment_typo_starts_safe_on_demo_and_names_the_field(ambient, monkeypatch, capsys, typo):
+    values = {**BLANK, "CAP_ENV": typo, "CAP_ALLOW_TRADING": "true", "CAP_ALLOWED_EPICS": "ALL",
+              "CAP_MAX_ORDERS_PER_DAY": "5"}  # fmt: skip
+    _assert_safe_mode(_prepared_config(values, monkeypatch))  # demo, trading off
+    assert os.environ["CAP_ENV"] == "demo"
+    assert os.environ[ERROR] == ENV_PROBLEM
+    assert capsys.readouterr().err.strip() == ENV_PROBLEM
+    from capital_mcp.shaping import bundle_error
+
+    assert bundle_error() == (
+        f"{ENV_PROBLEM} Change it in the extension's settings, then restart the extension."
+    )
+
+
+@pytest.mark.parametrize(("value", "env"), [(" LIVE ", config.CapEnv.LIVE), ("Demo", config.CapEnv.DEMO),
+                                            ("", config.CapEnv.DEMO)])  # fmt: skip
+def test_environment_is_trimmed_and_case_insensitive(ambient, monkeypatch, value, env):
+    cfg = _prepared_config({**BLANK, "CAP_ENV": value}, monkeypatch)
+    assert cfg.cap_env == env
+    assert ERROR not in os.environ
 
 
 def test_limit_help_texts_warn_about_live_risk():

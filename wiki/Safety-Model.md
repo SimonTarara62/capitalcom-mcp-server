@@ -69,7 +69,9 @@ The daily-order limit, the size limits and the EPIC allowlist are checked when
 a preview is created **and again when it is executed**, against the settings
 in force at that moment: previews made in advance cannot add up past the daily
 limit, and a preview made before you narrowed a setting is refused at execute
-(`RISK_LIMIT` or `EPIC_NOT_ALLOWED`, nothing sent). The open-position limit is
+(`RISK_LIMIT` or `EPIC_NOT_ALLOWED`, nothing sent). Executes run one at a time
+within a server process, so parallel calls cannot pass the daily limit either;
+two server processes sharing one state file are not coordinated. The open-position limit is
 checked when a position is executed. A repeat after the first order filled the
 open-position cap returns `RISK_LIMIT`, not `PREVIEW_ALREADY_USED`. Errors from broker-backed tools reach the client as
 `<CODE>: <message>`; the `cap_stream_*` tools return errors as data (with `error`, `code`

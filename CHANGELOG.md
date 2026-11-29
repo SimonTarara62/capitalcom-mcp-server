@@ -86,32 +86,40 @@ installed on your machine, because Claude Desktop uses it to start the server.
   before anything is sent. A preview made in advance, or before a restart with
   tighter settings, is refused with `EPIC_NOT_ALLOWED` or `RISK_LIMIT` (for
   example `Daily order limit reached (2/2 today, …)`) instead of being placed.
-  Every refusal the SDK gave before (`TRADING_DISABLED`, `DRY_RUN_ENABLED`,
+  The refusals the SDK gave before (`TRADING_DISABLED`, `DRY_RUN_ENABLED`,
   `CONFIRM_REQUIRED`, `PREVIEW_EXPIRED`, `PREVIEW_ALREADY_USED`,
-  `PREVIEW_ACCOUNT_MISMATCH`, …) still comes first, unchanged. A stored preview
-  that cannot be read is refused (`RISK_LIMIT: this preview cannot be re-checked
-  …`).
+  `PREVIEW_ACCOUNT_MISMATCH`, …) still come first, unchanged, except the
+  open-position limit, which is checked after these. A stored preview that
+  cannot be read is refused (`RISK_LIMIT: this preview cannot be re-checked
+  …`). Executes are processed one at a time within a server process, so
+  parallel calls cannot pass the daily limit. Two separate server processes
+  sharing one state file are not coordinated.
 - **A working-order amend no longer silently removes a distance-based stop or
   take-profit.** If the order holds its stop (or take-profit) as a distance and
   the amend does not mention that side, it is refused with `INVALID_REQUEST`
   and nothing is sent: pass `stop_distance` / `profit_distance` again, or
   `remove_stop` / `remove_profit`.
 - **A problem in the bundle form is reported by every tool** instead of a
-  disconnect. A value that does not parse, **Allow trading** on with **Allowed
-  EPICs** empty, or an unusable state folder no longer stops the server (the
-  client showed only "Connection closed"). The server starts with trading and
-  streaming off, and every tool answers `CONFIG_INVALID: <the problem> Change it
-  in the extension's settings, then restart the extension.`; the resources
-  return the same text as data. Nothing is sent to Capital.com in that mode.
+  disconnect. A value that does not parse, an **Environment** other than `demo`
+  or `live` (`"Environment" must be demo or live.`), **Allow trading** on with
+  **Allowed EPICs** empty, or an unusable state folder no longer stops the
+  server (the client showed only "Connection closed"). The server starts with
+  trading and streaming off (on demo when the environment is not valid), and
+  every tool answers `CONFIG_INVALID: <the problem> Change it in the extension's
+  settings, then restart the extension.` (for the state folder: `Fix the
+  folder, then restart the extension.`); the resources return the same text as
+  data. Nothing is sent to Capital.com in that mode.
 - **More messages name the bundle form field**: trading off ("Allow trading"),
   a market outside the allowlist ("Allowed EPICs"), the account pin ("Default
-  account ID") and an invalid configuration. On live, "Allow trading" and
-  "Allowed EPICs" also say it is a real-money account.
+  account ID") and an invalid configuration that names a setting. On live,
+  "Allow trading" and "Allowed EPICs" also say it is a real-money account.
 - **Stricter arguments.** `cap_stream_alerts` refuses an alert without a
   positive `level` or with a `direction` other than `ABOVE` / `BELOW` (case does
   not matter); `"UP"` used to run silently with no triggers. `cap_market_prices`
   refuses `max` outside 1–1000 and a `from_date` / `to_date` that is not
-  `YYYY-MM-DDTHH:MM:SS` (UTC). The history tools refuse a `last_period` below 1.
+  `YYYY-MM-DDTHH:MM:SS` (UTC; a trailing `Z` and fractional seconds are accepted
+  and dropped, a bare date is refused). The history tools refuse a `last_period`
+  below 1.
   All with `INVALID_REQUEST`, before any broker call.
 - **EPICs are upper-cased.** Every `epic` / `epics` argument is upper-cased
   before use: `btcusd` used to pass the allowlist and then fail at the broker.

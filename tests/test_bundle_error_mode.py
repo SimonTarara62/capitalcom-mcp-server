@@ -118,6 +118,12 @@ def test_the_message_ends_with_what_to_do():
     )
 
 
+def test_a_problem_carrying_its_own_advice_gets_no_form_advice():
+    problem = "The bundle state directory /x is a symbolic link; refusing it. " \
+        "Fix the folder, then restart the extension."
+    assert bundle_error({BUNDLE_MARKER: "1", BUNDLE_ERROR: problem}) == problem
+
+
 async def test_outside_error_mode_tools_run_as_before(client, fake_app):
     fake_app.trading.list_positions.return_value = {"positions": []}
     assert (await client.call_tool("cap_trade_positions_list", {})).data == {"positions": []}

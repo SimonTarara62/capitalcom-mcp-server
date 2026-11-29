@@ -77,6 +77,8 @@ BUNDLE_MARKER = "CAPITALCOM_MCP_BUNDLE"
 # Set by the bundle's start script, next to the marker, when its install form has a problem.
 BUNDLE_ERROR = "CAPITALCOM_MCP_BUNDLE_ERROR"
 _BUNDLE_ERROR_ADVICE = "Change it in the extension's settings, then restart the extension."
+# A problem the form cannot fix (the state folder) carries its own advice, ending like this.
+_OWN_ADVICE_END = "then restart the extension."
 
 
 def bundle_error(env: Any = None) -> str | None:
@@ -84,11 +86,14 @@ def bundle_error(env: Any = None) -> str | None:
 
     Only in the bundle (marker "1", which only its start script sets together with the
     problem): outside it the variable is ignored, so this mode is never entered by accident.
+    The form advice is added unless the start script's text already ends with its own.
     """
     env = os.environ if env is None else env
     problem = (env.get(BUNDLE_ERROR) or "").strip()
     if env.get(BUNDLE_MARKER) != "1" or not problem:
         return None
+    if problem.endswith(_OWN_ADVICE_END):
+        return problem
     text = problem if problem.endswith((".", "!", "?")) else problem + "."
     return f"{text} {_BUNDLE_ERROR_ADVICE}"
 

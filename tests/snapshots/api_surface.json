@@ -397,7 +397,7 @@
               }
             ],
             "default": null,
-            "description": "Start of the period, UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00."
+            "description": "Start of the period, UTC, YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00 (a trailing Z and fractional seconds are dropped; a bare date is refused)."
           },
           "max": {
             "default": 50,
@@ -419,7 +419,7 @@
               }
             ],
             "default": null,
-            "description": "End of the period, UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00."
+            "description": "End of the period, UTC, YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00 (a trailing Z and fractional seconds are dropped; a bare date is refused)."
           }
         },
         "required": [
@@ -1077,7 +1077,7 @@
               }
             ],
             "default": null,
-            "description": "New take-profit distance in price units, from the reference price the broker uses (a test saw the open level). Alternative to profit_level."
+            "description": "New take-profit distance in price units, measured from the reference price the broker uses for the position (its opening level in our checks). Alternative to profit_level."
           },
           "profit_level": {
             "anyOf": [
@@ -1111,7 +1111,7 @@
               }
             ],
             "default": null,
-            "description": "New stop-loss distance in price units, from the reference price the broker uses (a test saw the open level). Alternative to stop_level."
+            "description": "New stop-loss distance in price units, measured from the reference price the broker uses for the position (its opening level in our checks). Alternative to stop_level."
           },
           "stop_level": {
             "anyOf": [
