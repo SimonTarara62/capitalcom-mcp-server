@@ -45,6 +45,7 @@ def fake_app():
             max_orders_per_day=20,
             require_explicit_confirm=True,
             dry_run=False,
+            preview_reuse="block",
         ),
     )
     return app

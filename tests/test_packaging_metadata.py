@@ -20,3 +20,7 @@ def test_no_legacy_license_classifier():
 
 def test_build_backend_supports_pep_639():
     assert 'requires = ["setuptools>=77.0"' in PYPROJECT
+
+
+def test_sdk_pin():
+    assert '"capitalcom-cli>=0.7,<0.8"' in PYPROJECT

@@ -15,6 +15,7 @@ def _fake_cfg(**over):
         "cap_allowed_epics": "",
         "cap_ws_enabled": False,
         "cap_dry_run": False,
+        "cap_preview_reuse": SimpleNamespace(value="block"),
         "cap_max_position_size": 1.0,
         "cap_max_working_order_size": 1.0,
         "cap_max_open_positions": 3,
@@ -150,3 +151,55 @@ def test_config_source_detects_cmd(monkeypatch, capsys):
     assert rc == 0
     assert "secret-exec" in out
     assert "CAP_API_KEY_CMD" in out
+
+
+def test_config_prints_preview_reuse(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli, "_load_config", lambda: _fake_cfg(cap_preview_reuse=SimpleNamespace(value="block"))
+    )
+    assert cli.cmd_config(cli.build_parser().parse_args(["config"])) == 0
+    out = capsys.readouterr().out
+    assert "  CAP_PREVIEW_REUSE      = block" in out
+
+
+def _real_config_env(monkeypatch, tmp_path):
+    """Make _load_config build a fresh SDK Config from env only (no cached/global .env)."""
+    import capital_cli.core.config as core_config
+
+    monkeypatch.setattr(core_config, "_config", None)
+    monkeypatch.setenv("CAP_ENV_FILE", str(tmp_path / "absent.env"))
+    monkeypatch.setenv("CAP_API_KEY", "k")
+    monkeypatch.setenv("CAP_IDENTIFIER", "i@example.com")
+    monkeypatch.setenv("CAP_API_PASSWORD", "p")
+
+
+def test_config_preview_reuse_from_env(monkeypatch, tmp_path, capsys):
+    _real_config_env(monkeypatch, tmp_path)
+    monkeypatch.delenv("CAP_PREVIEW_REUSE", raising=False)
+    assert cli.cmd_config(cli.build_parser().parse_args(["config"])) == 0
+    assert "CAP_PREVIEW_REUSE      = block" in capsys.readouterr().out
+    monkeypatch.setattr("capital_cli.core.config._config", None)
+    monkeypatch.setenv("CAP_PREVIEW_REUSE", "allow")
+    assert cli.cmd_config(cli.build_parser().parse_args(["config"])) == 0
+    assert "CAP_PREVIEW_REUSE      = allow" in capsys.readouterr().out
+
+
+def test_config_rejects_invalid_preview_reuse(monkeypatch, tmp_path, capsys):
+    _real_config_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("CAP_PREVIEW_REUSE", "sometimes")
+    rc = cli.cmd_config(cli.build_parser().parse_args(["config"]))
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "CAP_PREVIEW_REUSE" in out
+    assert "Traceback" not in out
+
+
+def test_doctor_shows_preview_reuse(monkeypatch, capsys):
+    monkeypatch.setattr(
+        cli, "_load_config", lambda: _fake_cfg(cap_preview_reuse=SimpleNamespace(value="block"))
+    )
+    rc = cli.cmd_doctor(cli.build_parser().parse_args(["doctor"]))
+    assert rc == 0
+    out = capsys.readouterr().out
+    assert "preview_reuse" in out
+    assert "block" in out

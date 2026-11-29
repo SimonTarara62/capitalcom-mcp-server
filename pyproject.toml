@@ -22,7 +22,7 @@ classifiers = [
 
 dependencies = [
     "fastmcp>=3.0,<4",
-    "capitalcom-cli>=0.6,<0.7",
+    "capitalcom-cli>=0.7,<0.8",
 ]
 
 [project.optional-dependencies]
