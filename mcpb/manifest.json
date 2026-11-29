@@ -64,7 +64,7 @@
     "cap_allow_trading": {
       "type": "boolean",
       "title": "Allow trading",
-      "description": "Off by default. Trading stays off until this is on AND Allowed EPICs is set; the server refuses to start if this is on with Allowed EPICs empty.",
+      "description": "Off by default. Trading stays off until this is on AND Allowed EPICs is set; if this is on with Allowed EPICs empty, trading stays off and every tool reports it.",
       "default": false
     },
     "cap_allowed_epics": {
@@ -100,7 +100,7 @@
     "cap_default_account_id": {
       "type": "string",
       "title": "Default account ID",
-      "description": "(advanced) Capital.com account ID to use when a tool is not given one. Leave empty to use your account's own default.",
+      "description": "(advanced) Capital.com account ID to use when a tool is not given one. Leave empty to keep whichever account is currently active.",
       "default": ""
     }
   }

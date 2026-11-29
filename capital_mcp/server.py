@@ -35,6 +35,7 @@ from .shaping import (
     DEFAULT_STREAM_DURATION_S,
     MAX_ALERT_RESULTS,
     MAX_STREAM_DURATION_S,
+    bundle_error,
     compact_candles,
     invalid_duration,
     named_settings,
@@ -205,10 +206,14 @@ class _SdkErrorCodes(Middleware):
     """Put the SDK's machine-readable error code in front of the message.
 
     FastMCP reports only str(exc) to the client, which drops the SDK's `code`
-    (e.g. PREVIEW_ALREADY_USED); agents key their recovery on that code.
+    (e.g. PREVIEW_ALREADY_USED); agents key their recovery on that code. A bundle form
+    problem (see shaping.bundle_error) refuses every call before the tool runs.
     """
 
     async def on_call_tool(self, context, call_next):
+        if (problem := bundle_error()) is not None:
+            # The bundle's install form has a problem: nothing runs, every call reports it.
+            raise ToolError(f"CONFIG_INVALID: {problem}")
         try:
             return await call_next(context)
         except Exception as exc:
@@ -1781,9 +1786,17 @@ async def cap_stream_portfolio(
 # ============================================================
 
 
+def _bundle_problem() -> dict[str, Any] | None:
+    """What a resource returns instead of its data while the bundle reports a form problem."""
+    problem = bundle_error()
+    return None if problem is None else {"error": "CONFIG_INVALID", "message": problem}
+
+
 @mcp.resource("cap://status")
 async def cap_status_resource() -> dict[str, Any]:
     """Server + session status snapshot."""
+    if (problem := _bundle_problem()) is not None:
+        return problem
     app = get_app()
     status = app.session.get_status()
     policy = app.risk_policy
@@ -1824,6 +1837,8 @@ _LIMIT_NAMES = ("max_position_size", "max_working_order_size", "max_open_positio
 @mcp.resource("cap://risk-policy")
 async def cap_risk_policy_resource() -> dict[str, Any]:
     """Active risk-management policy: limits with their source, today's order count, streaming."""
+    if (problem := _bundle_problem()) is not None:
+        return problem
     app = get_app()
     policy = app.risk_policy
     now = datetime.now(UTC)
@@ -1859,6 +1874,8 @@ async def cap_risk_policy_resource() -> dict[str, Any]:
 @mcp.resource("cap://allowed-epics")
 async def cap_allowed_epics_resource() -> dict[str, Any]:
     """Trading allowlist."""
+    if (problem := _bundle_problem()) is not None:
+        return problem
     policy = get_app().risk_policy
     epics = list(policy.allowed_epics)
     has_wildcard = "ALL" in epics
@@ -1873,6 +1890,8 @@ async def cap_allowed_epics_resource() -> dict[str, Any]:
 @mcp.resource("cap://market-cache/{epic}")
 async def cap_market_cache_resource(epic: str) -> dict[str, Any]:
     """Live market details for an EPIC (no real cache)."""
+    if (problem := _bundle_problem()) is not None:
+        return problem
     app = get_app()
     await app.session.ensure_logged_in()
     data = await app.markets.get(epic)

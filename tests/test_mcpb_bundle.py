@@ -116,6 +116,23 @@ def _assert_safe_defaults(cfg):
         assert "planted" not in field
 
 
+ERROR = "CAPITALCOM_MCP_BUNDLE_ERROR"
+
+
+def _assert_safe_mode(cfg, env=config.CapEnv.DEMO):
+    """A form problem: the form's environment, everything else off, nothing read from outside."""
+    assert cfg.cap_env == env
+    assert cfg.cap_allow_trading is False
+    assert cfg.allowed_epics_list == []
+    assert cfg.cap_ws_enabled is False
+    assert cfg.effective_limits == _defaults(env)  # no limit set
+    assert cfg.cap_default_account_id in (None, "")
+    assert (cfg.cap_api_key, cfg.cap_identifier, cfg.cap_api_password) == ("", "", "")
+    assert os.environ["CAPITALCOM_MCP_BUNDLE"] == "1"
+    state = os.environ["CAPCTL_STATE_FILE"]
+    assert "capital-cli" not in state and not Path(state).exists()
+
+
 def _defaults(env):
     """The SDK's own default for each limit on `env`, every one reported as a default."""
     return {
@@ -286,10 +303,34 @@ def test_ambient_env_file_variable_is_replaced(ambient, monkeypatch, tmp_path):
     _assert_safe_defaults(_prepared_config({**BLANK, "CAP_ENV_FILE": str(other)}, monkeypatch))
 
 
-def test_trading_on_with_empty_epics_fails_closed(ambient, monkeypatch):
-    values = {**BLANK, "CAP_ENV": "demo", "CAP_ALLOW_TRADING": "true"}
-    with pytest.raises(config.ConfigError, match="CAP_ALLOWED_EPICS is empty"):
-        _prepared_config(values, monkeypatch)
+EMPTY_EPICS = (
+    '"Allow trading" is on but "Allowed EPICs" is empty. Add the markets you want to trade, or ALL.'
+)
+
+
+@pytest.mark.parametrize("epics", ["", "  ", " , ", "${user_config.cap_allowed_epics}"])
+def test_trading_on_with_empty_epics_starts_safe_and_reports_it(ambient, monkeypatch, capsys, epics):
+    values = {**BLANK, "CAP_ENV": "demo", "CAP_ALLOW_TRADING": "true", "CAP_ALLOWED_EPICS": epics}
+    _assert_safe_mode(_prepared_config(values, monkeypatch))
+    assert os.environ[ERROR] == EMPTY_EPICS
+    assert EMPTY_EPICS in capsys.readouterr().err
+
+
+def test_a_form_problem_keeps_the_live_environment_and_turns_everything_off(ambient, monkeypatch):
+    values = {**BLANK, "CAP_ENV": "live", "CAP_ALLOW_TRADING": "true", "CAP_ALLOWED_EPICS": "ALL",
+              "CAP_API_KEY": "k", "CAP_IDENTIFIER": "me", "CAP_API_PASSWORD": "p",
+              "CAP_DEFAULT_ACCOUNT_ID": "A1", "CAP_MAX_OPEN_POSITIONS": "5",
+              "CAP_MAX_ORDERS_PER_DAY": "abc"}  # fmt: skip
+    _assert_safe_mode(_prepared_config(values, monkeypatch), env=config.CapEnv.LIVE)
+    assert os.environ[ERROR] == 'Bundle setting "Max orders per day" must be a positive whole number.'
+    for name in LIMIT_VARS:
+        assert name not in os.environ, name
+
+
+def test_an_inherited_bundle_error_is_cleared_on_a_good_form(ambient, monkeypatch):
+    monkeypatch.setenv(ERROR, "planted problem")
+    _assert_safe_defaults(_prepared_config(BLANK, monkeypatch))
+    assert ERROR not in os.environ
 
 
 def test_trading_on_with_listed_epics_is_scoped_to_them(ambient, monkeypatch):
@@ -490,31 +531,31 @@ def test_fractional_size_is_accepted(ambient, monkeypatch):
      ("CAP_MCPB_MAX_ORDER_SIZE", "cap_max_order_size")],
 )  # fmt: skip
 @pytest.mark.parametrize("bad", ["0", "-1", "abc", "1e400", "nan", "inf", "1_0", "0x10"])
-def test_bad_numbers_stop_the_server_naming_the_field(ambient, monkeypatch, name, key, bad):
-    with pytest.raises(SystemExit) as exc:
-        _prepared_config({**BLANK, name: bad}, monkeypatch)
+def test_bad_numbers_start_safe_and_name_the_field(ambient, monkeypatch, capsys, name, key, bad):
+    _assert_safe_mode(_prepared_config({**BLANK, name: bad}, monkeypatch))
     title = MANIFEST["user_config"][key]["title"]
     kind = "number" if key == "cap_max_order_size" else "whole number"
-    assert str(exc.value) == f'Bundle setting "{title}" must be a positive {kind}.'
-    assert bad not in str(exc.value) or bad in ("0", "-1")  # the raw value is never echoed
+    assert os.environ[ERROR] == f'Bundle setting "{title}" must be a positive {kind}.'
+    assert bad not in os.environ[ERROR] or bad in ("0", "-1")  # the raw value is never echoed
+    assert capsys.readouterr().err.strip() == os.environ[ERROR]  # also in the client's log
 
 
 @pytest.mark.parametrize("bad", ["2.5", "1e3"])
 def test_counts_must_be_whole_numbers(ambient, monkeypatch, bad):
-    with pytest.raises(SystemExit, match="Max orders per day"):
-        _prepared_config({**BLANK, "CAP_MAX_ORDERS_PER_DAY": bad}, monkeypatch)
+    _assert_safe_mode(_prepared_config({**BLANK, "CAP_MAX_ORDERS_PER_DAY": bad}, monkeypatch))
+    assert "Max orders per day" in os.environ[ERROR]
 
 
 def test_non_ascii_digits_are_rejected(ambient, monkeypatch):
     for name in ("CAP_MAX_ORDERS_PER_DAY", "CAP_MCPB_MAX_ORDER_SIZE"):
-        with pytest.raises(SystemExit, match="Bundle setting"):
-            _prepared_config({**BLANK, name: "\u0661\u0662\u0663"}, monkeypatch)
+        _assert_safe_mode(_prepared_config({**BLANK, name: "\u0661\u0662\u0663"}, monkeypatch))
+        assert os.environ[ERROR].startswith("Bundle setting")
 
 
-def test_secret_in_a_limit_field_is_not_echoed(ambient, monkeypatch):
-    with pytest.raises(SystemExit) as exc:
-        _prepared_config({**BLANK, "CAP_MAX_OPEN_POSITIONS": "s3cretpasteD"}, monkeypatch)
-    assert "s3cretpasteD" not in str(exc.value)
+def test_secret_in_a_limit_field_is_not_echoed(ambient, monkeypatch, capsys):
+    _prepared_config({**BLANK, "CAP_MAX_OPEN_POSITIONS": "s3cretpasteD"}, monkeypatch)
+    assert "s3cretpasteD" not in os.environ[ERROR]
+    assert "s3cretpasteD" not in capsys.readouterr().err
 
 
 AMBIENT_SDK = {
@@ -542,16 +583,16 @@ def test_form_keys_absent_never_fall_back_to_ambient_sdk_names(ambient, monkeypa
     assert "CAP_API_KEY_CMD" not in os.environ
 
 
-def test_state_directory_failure_stops_cleanly(ambient, monkeypatch, tmp_path, capsys):
+def test_state_directory_failure_starts_safe_and_reports_it(ambient, monkeypatch, tmp_path, capsys):
     (tmp_path / "home" / ".config").mkdir(parents=True, exist_ok=True)
     (tmp_path / "home" / ".config").chmod(0o500)
     try:
-        with pytest.raises(SystemExit) as exc:
-            _prepared_config(BLANK, monkeypatch)
+        cfg = _prepared_config({**BLANK, "CAP_ALLOW_TRADING": "true", "CAP_ALLOWED_EPICS": "ALL"}, monkeypatch)
     finally:
         (tmp_path / "home" / ".config").chmod(0o700)
-    assert str(tmp_path / "home" / ".config" / "capital-mcp") in str(exc.value)
-    assert capsys.readouterr().out == ""
+    _assert_safe_mode(cfg)
+    assert str(tmp_path / "home" / ".config" / "capital-mcp") in os.environ[ERROR]
+    assert capsys.readouterr().out == ""  # stdout is the MCP channel
 
 
 def test_symlinked_state_directory_is_refused(ambient, monkeypatch, tmp_path):
@@ -560,8 +601,8 @@ def test_symlinked_state_directory_is_refused(ambient, monkeypatch, tmp_path):
     link = tmp_path / "home" / ".config" / "capital-mcp"
     link.parent.mkdir(parents=True, exist_ok=True)
     link.symlink_to(target)
-    with pytest.raises(SystemExit, match="symbolic link"):
-        _prepared_config(BLANK, monkeypatch)
+    _assert_safe_mode(_prepared_config(BLANK, monkeypatch))
+    assert "symbolic link" in os.environ[ERROR]
     assert not list(target.iterdir())
 
 

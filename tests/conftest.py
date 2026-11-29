@@ -30,8 +30,9 @@ def _isolated_sdk_state(request, tmp_path_factory):
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("CAPCTL_STATE_FILE", str(state))
         # The bundle entry script sets this marker; record it so it is undone after the test.
-        mp.setenv("CAPITALCOM_MCP_BUNDLE", "")
-        mp.delenv("CAPITALCOM_MCP_BUNDLE")
+        for name in ("CAPITALCOM_MCP_BUNDLE", "CAPITALCOM_MCP_BUNDLE_ERROR"):
+            mp.setenv(name, "")
+            mp.delenv(name)
         reset_state_store()
         yield
     reset_state_store()
