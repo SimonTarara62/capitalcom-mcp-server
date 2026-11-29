@@ -85,8 +85,20 @@ def ambient(tmp_path, monkeypatch):
     config.reset_config()
 
 
+def _carrier(name: str) -> str:
+    """The bundle-only name a form value travels under (the SDK names are never form carriers)."""
+    if name == "CAP_MCPB_MAX_ORDER_SIZE":
+        return name
+    return "CAP_MCPB_" + name[len("CAP_") :]
+
+
+FORM_SDK_NAMES = {n for n in ENV_NAMES if n != "CAP_MCPB_MAX_ORDER_SIZE"}
+
+
 def _prepared_config(values: dict[str, str], monkeypatch):
-    for name, value in {"CAP_ENV_FILE": "", **values}.items():
+    """Send the form values under their carrier names; other names stay ambient."""
+    carried = {(_carrier(n) if n in FORM_SDK_NAMES else n): v for n, v in values.items()}
+    for name, value in {"CAP_ENV_FILE": "", **carried}.items():
         monkeypatch.setenv(name, value)  # monkeypatch restores everything the script changes
     _load_server().prepare_environment()
     config.reset_config()
@@ -173,7 +185,8 @@ def test_user_config_entries_are_documented_and_secrets_masked():
 
 def test_env_maps_every_variable_to_an_existing_user_config_entry():
     env = MANIFEST["server"]["mcp_config"]["env"]
-    assert env == {name: f"${{user_config.{key}}}" for name, key in ENV_NAMES.items()}
+    assert env == {_carrier(name): f"${{user_config.{key}}}" for name, key in ENV_NAMES.items()}
+    assert not set(env) & {"CAP_ENV", "CAP_API_KEY", "CAP_ALLOW_TRADING", "CAP_WS_ENABLED"}
     referenced = set(re.findall(r"\$\{user_config\.([a-z_]+)\}", json.dumps(env)))
     assert referenced <= set(MANIFEST["user_config"])
 
@@ -349,6 +362,7 @@ def test_ambient_cap_variables_are_scrubbed(ambient, monkeypatch, tmp_path):
         "CAP_API_KEY", "CAP_IDENTIFIER", "CAP_API_PASSWORD", "CAP_ENV", "CAP_ALLOW_TRADING",
         "CAP_ALLOWED_EPICS", "CAP_WS_ENABLED", "CAP_ENV_FILE", "CAPCTL_STATE_FILE",
     }  # fmt: skip
+    assert not [n for n in os.environ if n.startswith("CAP_MCPB_")]
     left = {n for n in os.environ if n.startswith(("CAP_", "CAPCTL_"))}
     assert left == ours
     assert os.environ["CAP_WS_ENABLED"] == "true"
@@ -428,10 +442,84 @@ def test_bad_numbers_stop_the_server_naming_the_field(ambient, monkeypatch, name
     with pytest.raises(SystemExit) as exc:
         _prepared_config({**BLANK, name: bad}, monkeypatch)
     title = MANIFEST["user_config"][key]["title"]
-    assert str(exc.value) == f"Bundle setting \"{title}\" must be a positive number (got '{bad}')."
+    kind = "number" if key == "cap_max_order_size" else "whole number"
+    assert str(exc.value) == f'Bundle setting "{title}" must be a positive {kind}.'
+    assert bad not in str(exc.value) or bad in ("0", "-1")  # the raw value is never echoed
 
 
 @pytest.mark.parametrize("bad", ["2.5", "1e3"])
 def test_counts_must_be_whole_numbers(ambient, monkeypatch, bad):
     with pytest.raises(SystemExit, match="Max orders per day"):
         _prepared_config({**BLANK, "CAP_MAX_ORDERS_PER_DAY": bad}, monkeypatch)
+
+
+def test_non_ascii_digits_are_rejected(ambient, monkeypatch):
+    for name in ("CAP_MAX_ORDERS_PER_DAY", "CAP_MCPB_MAX_ORDER_SIZE"):
+        with pytest.raises(SystemExit, match="Bundle setting"):
+            _prepared_config({**BLANK, name: "\u0661\u0662\u0663"}, monkeypatch)
+
+
+def test_secret_in_a_limit_field_is_not_echoed(ambient, monkeypatch):
+    with pytest.raises(SystemExit) as exc:
+        _prepared_config({**BLANK, "CAP_MAX_OPEN_POSITIONS": "s3cretpasteD"}, monkeypatch)
+    assert "s3cretpasteD" not in str(exc.value)
+
+
+AMBIENT_SDK = {
+    "CAP_ENV": "live", "CAP_ALLOW_TRADING": "true", "CAP_ALLOWED_EPICS": "ALL",
+    "CAP_MAX_ORDERS_PER_DAY": "999999", "CAP_MAX_OPEN_POSITIONS": "999999",
+    "CAP_MAX_POSITION_SIZE": "1e9", "CAP_MAX_WORKING_ORDER_SIZE": "1e9",
+    "CAP_DEFAULT_ACCOUNT_ID": "X", "CAP_WS_ENABLED": "false", "CAP_API_KEY": "ambient-key",
+    "CAP_IDENTIFIER": "ambient@example.invalid", "CAP_API_PASSWORD": "ambient-password",
+    "CAP_API_KEY_CMD": "echo ambient",
+}  # fmt: skip
+
+
+def test_form_keys_absent_never_fall_back_to_ambient_sdk_names(ambient, monkeypatch):
+    for name, value in AMBIENT_SDK.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("CAP_ENV_FILE", "")
+    _load_server().prepare_environment()  # no CAP_MCPB_* carrier at all
+    config.reset_config()
+    cfg = config.get_config()
+    _assert_safe_defaults(cfg)
+    assert (cfg.cap_api_key, cfg.cap_identifier, cfg.cap_api_password) == ("", "", "")
+    assert os.environ["CAP_WS_ENABLED"] == "true"
+    for name in LIMIT_VARS:
+        assert name not in os.environ, name
+    assert "CAP_API_KEY_CMD" not in os.environ
+
+
+def test_state_directory_failure_stops_cleanly(ambient, monkeypatch, tmp_path, capsys):
+    (tmp_path / "home" / ".config").mkdir(parents=True, exist_ok=True)
+    (tmp_path / "home" / ".config").chmod(0o500)
+    try:
+        with pytest.raises(SystemExit) as exc:
+            _prepared_config(BLANK, monkeypatch)
+    finally:
+        (tmp_path / "home" / ".config").chmod(0o700)
+    assert str(tmp_path / "home" / ".config" / "capital-mcp") in str(exc.value)
+    assert capsys.readouterr().out == ""
+
+
+def test_symlinked_state_directory_is_refused(ambient, monkeypatch, tmp_path):
+    target = tmp_path / "elsewhere"
+    target.mkdir()
+    link = tmp_path / "home" / ".config" / "capital-mcp"
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(target)
+    with pytest.raises(SystemExit, match="symbolic link"):
+        _prepared_config(BLANK, monkeypatch)
+    assert not list(target.iterdir())
+
+
+def test_limit_help_texts_warn_about_live_risk():
+    for key in LIMIT_KEYS:
+        text = MANIFEST["user_config"][key]["description"]
+        assert "LIVE" in text and "real-money" in text, key
+
+
+def test_streaming_help_is_accurate():
+    text = MANIFEST["user_config"]["cap_ws_enabled"]["description"]
+    assert text.startswith("Stream live prices and candles, and watch price alerts; read-only")
+    assert "account updates" not in text

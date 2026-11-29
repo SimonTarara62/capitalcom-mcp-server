@@ -1,13 +1,14 @@
 """MCPB entry point: make the environment safe and self-contained, then run the stdio server.
 
-The bundle takes its settings only from the client's own prompt. Safety variables are never
-deleted (a missing value would let the SDK fall back to ./.env or ~/.config/capital-cli/.env);
-they are set to safe values, and CAP_ENV_FILE points at an empty file so no ambient env file
-is read. Credential helper commands (CAP_*_CMD) are removed for the same reason.
-
-Every other CAP_* / CAPCTL_* variable is removed too: after preparation the environment holds only
-what the bundle itself sets from its form. The SDK state file is the bundle's own private file,
-never the SDK default shared with other tools in the user's home directory.
+The bundle takes its settings only from the client's own install form. The form values arrive
+under bundle-only names (CAP_MCPB_*), which no other tool uses. prepare_environment reads only
+those names, then discards EVERY CAP_* / CAPCTL_* variable (the carriers included), so anything
+found under an SDK name on entry is ambient by definition and is never used, even when the
+client leaves a form key out. It then sets the SDK names from the parsed form values: safety
+variables always get a safe value (never deleted: a missing value would let the SDK fall back to
+./.env or ~/.config/capital-cli/.env), CAP_ENV_FILE points at an empty file so no ambient env
+file is read, and credential helper commands (CAP_*_CMD) are gone with the rest. The SDK state
+file is the bundle's own private file, never the SDK default shared with other tools.
 """
 
 import atexit
@@ -20,12 +21,13 @@ from pathlib import Path
 
 _TEMP_PREFIX = "capitalcom-mcp-bundle-"
 _FORM_VARIABLES = (
-    "CAP_API_KEY", "CAP_IDENTIFIER", "CAP_API_PASSWORD", "CAP_ENV", "CAP_ALLOW_TRADING",
-    "CAP_ALLOWED_EPICS", "CAP_WS_ENABLED", "CAP_MAX_ORDERS_PER_DAY", "CAP_MCPB_MAX_ORDER_SIZE",
-    "CAP_MAX_OPEN_POSITIONS", "CAP_DEFAULT_ACCOUNT_ID",
+    "CAP_MCPB_API_KEY", "CAP_MCPB_IDENTIFIER", "CAP_MCPB_API_PASSWORD", "CAP_MCPB_ENV",
+    "CAP_MCPB_ALLOW_TRADING", "CAP_MCPB_ALLOWED_EPICS", "CAP_MCPB_WS_ENABLED",
+    "CAP_MCPB_MAX_ORDERS_PER_DAY", "CAP_MCPB_MAX_ORDER_SIZE", "CAP_MCPB_MAX_OPEN_POSITIONS",
+    "CAP_MCPB_DEFAULT_ACCOUNT_ID",
 )  # fmt: skip
-_WHOLE = re.compile(r"[0-9]+")
-_DECIMAL = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
+_WHOLE = re.compile(r"[0-9]+", re.ASCII)
+_DECIMAL = re.compile(r"(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?", re.ASCII)
 
 
 def _blank(value: str | None) -> bool:
@@ -47,12 +49,15 @@ def _positive(value: str, title: str, whole: bool) -> str:
     except (ValueError, OverflowError):
         ok = False
     if not ok:
-        raise SystemExit(f"Bundle setting \"{title}\" must be a positive number (got '{text}').")
+        kind = "whole number" if whole else "number"  # the raw value is never echoed
+        raise SystemExit(f'Bundle setting "{title}" must be a positive {kind}.')
     return text
 
 
 def _state_file() -> str:
     directory = Path.home() / ".config" / "capital-mcp"
+    if directory.is_symlink():
+        raise SystemExit(f"The bundle state directory {directory} is a symbolic link; refusing it.")
     try:
         directory.mkdir(mode=0o700, parents=True, exist_ok=True)
         directory.chmod(0o700)
@@ -76,28 +81,29 @@ def _remove_stale_temp_files(max_age_s: float = 86400) -> None:
 
 
 def prepare_environment(env=os.environ) -> None:
-    """Fill every bundle setting with a safe value and cut the SDK off from ambient env files."""
+    """Fill every bundle setting with a safe value and cut the SDK off from ambient settings."""
     form = {name: env.get(name) for name in _FORM_VARIABLES}
     for name in [n for n in env if n.startswith(("CAP_", "CAPCTL_"))]:
         del env[name]  # only what the bundle sets below may remain
-    for name in ("CAP_API_KEY", "CAP_IDENTIFIER", "CAP_API_PASSWORD"):
-        env[name] = _text(form, name, "")
-    env["CAP_ENV"] = _text(form, "CAP_ENV", "demo").lower()
-    trading = _text(form, "CAP_ALLOW_TRADING", "").lower() == "true"  # anything else stays off
+    for name in ("API_KEY", "IDENTIFIER", "API_PASSWORD"):
+        env["CAP_" + name] = _text(form, "CAP_MCPB_" + name, "")
+    env["CAP_ENV"] = _text(form, "CAP_MCPB_ENV", "demo").lower()
+    trading = _text(form, "CAP_MCPB_ALLOW_TRADING", "").lower() == "true"  # else stays off
     env["CAP_ALLOW_TRADING"] = "true" if trading else "false"
-    env["CAP_ALLOWED_EPICS"] = _text(form, "CAP_ALLOWED_EPICS", "")
-    env["CAP_WS_ENABLED"] = "false" if _text(form, "CAP_WS_ENABLED", "") == "false" else "true"
+    env["CAP_ALLOWED_EPICS"] = _text(form, "CAP_MCPB_ALLOWED_EPICS", "")
+    streaming_off = _text(form, "CAP_MCPB_WS_ENABLED", "") == "false"
+    env["CAP_WS_ENABLED"] = "false" if streaming_off else "true"
     for name, title, whole in (
-        ("CAP_MAX_ORDERS_PER_DAY", "Max orders per day", True),
-        ("CAP_MAX_OPEN_POSITIONS", "Max open positions", True),
+        ("MAX_ORDERS_PER_DAY", "Max orders per day", True),
+        ("MAX_OPEN_POSITIONS", "Max open positions", True),
     ):
-        if not _blank(form[name]):
-            env[name] = _positive(form[name], title, whole)
+        if not _blank(form["CAP_MCPB_" + name]):
+            env["CAP_" + name] = _positive(form["CAP_MCPB_" + name], title, whole)
     if not _blank(form["CAP_MCPB_MAX_ORDER_SIZE"]):
         size = _positive(form["CAP_MCPB_MAX_ORDER_SIZE"], "Max order size", False)
         env["CAP_MAX_POSITION_SIZE"] = env["CAP_MAX_WORKING_ORDER_SIZE"] = size
-    if not _blank(form["CAP_DEFAULT_ACCOUNT_ID"]):
-        env["CAP_DEFAULT_ACCOUNT_ID"] = form["CAP_DEFAULT_ACCOUNT_ID"].strip()
+    if not _blank(form["CAP_MCPB_DEFAULT_ACCOUNT_ID"]):
+        env["CAP_DEFAULT_ACCOUNT_ID"] = form["CAP_MCPB_DEFAULT_ACCOUNT_ID"].strip()
     env["CAPCTL_STATE_FILE"] = _state_file()
     _remove_stale_temp_files()
     handle, empty_env_file = tempfile.mkstemp(prefix=_TEMP_PREFIX, suffix=".env")
