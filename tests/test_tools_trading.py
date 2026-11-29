@@ -316,3 +316,20 @@ async def test_amend_position_sends_false_flag(client, fake_app, flag):
     fake_app.trading.amend_position.assert_awaited_once_with(
         "d1", body={key: False}, confirm=True, wait=True, timeout_s=15.0
     )
+
+
+async def test_preview_without_created_at_reports_zero(client, fake_app):
+    stub = _preview_stub()
+
+    async def bare(req):
+        p = await stub(req)
+        del p.created_at
+        return p
+
+    fake_app.trading.preview_position = bare
+    data = (
+        await client.call_tool(
+            "cap_trade_preview_position", {"epic": "GOLD", "direction": "buy", "size": 1}
+        )
+    ).data
+    assert data["expires_in_seconds"] == 0

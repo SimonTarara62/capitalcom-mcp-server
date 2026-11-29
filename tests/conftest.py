@@ -36,7 +36,8 @@ def fake_app():
         watchlists=AsyncMock(),
         trading=AsyncMock(),
         stream=MagicMock(),  # iterators set per-test
-        config=SimpleNamespace(cap_env=SimpleNamespace(value="demo"), cap_ws_enabled=False, cap_preview_cache_ttl_s=120),
+        config=SimpleNamespace(cap_env=SimpleNamespace(value="demo"), cap_ws_enabled=False, cap_preview_cache_ttl_s=120,
+                               cap_default_account_id=None),
         risk_policy=SimpleNamespace(
             allow_trading=False,
             allowed_epics=["GOLD", "SILVER"],

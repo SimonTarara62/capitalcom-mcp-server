@@ -217,8 +217,9 @@ Read-only.
 Log in to Capital.com with the credentials configured on the server, or confirm that the
 current session is still valid. Rarely needed: the other tools log in on demand. With
 account_id the session always ends on that account, whether it is a new login or a reused
-session (cap_session_switch_account does the same switch alone). Returns the broker's login
-response plus active_account_id.
+session (cap_session_switch_account does the same switch alone). Refused when the server is
+pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker's login response
+plus active_account_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -262,9 +263,9 @@ _No parameters._
 
 Make another account on the same login the active one for all following calls (balances,
 positions and trades then refer to it). Find ids with cap_account_list; cap_session_login
-applies an account only at login time. If the server sets CAP_DEFAULT_ACCOUNT_ID, the next
-tool call switches back to that account. Returns the broker response plus
-active_account_id.
+with account_id ends on the same account. Refused when the server is pinned to a different
+account by CAP_DEFAULT_ACCOUNT_ID, since the next call would switch back. Returns the broker
+response plus active_account_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -416,9 +417,9 @@ dealReference, the confirmation and the account marker.
 
 Change a working order that has not triggered yet: its trigger level, expiry and/or
 attached stop-loss and take-profit. Changes a real working order. Pass at least one
-field to change (none is refused with INVALID_REQUEST); only those are sent to the broker. There is no preview step and no allowlist
-or size check; confirm=true and enabled trading are still required (dry-run mode blocks it).
-For an open position use cap_trade_positions_amend.
+field to change (none is refused with INVALID_REQUEST); only those are sent to the broker.
+There is no preview step and no allowlist or size check; confirm=true and enabled trading
+are still required (dry-run mode blocks it). For an open position use cap_trade_positions_amend.
 Check the result with cap_trade_orders_list.
 
 | Parameter | Type | Required | Default | Description |
@@ -466,9 +467,10 @@ _No parameters._
 **Amend position** · Changes state (destructive)
 
 Change the stop-loss and/or take-profit of an open position on the configured account.
-Changes a real position. Pass at least one field to change (none is refused with INVALID_REQUEST); only those are sent to the
-broker. There is no preview step and no allowlist or size check; confirm=true and enabled
-trading are still required (dry-run mode blocks it). For a pending order use cap_trade_orders_amend. Check the result with
+Changes a real position. Pass at least one field to change (none is refused with
+INVALID_REQUEST); only those are sent to the broker. There is no preview step and no
+allowlist or size check; confirm=true and enabled trading are still required (dry-run mode
+blocks it). For a pending order use cap_trade_orders_amend. Check the result with
 cap_trade_positions_get.
 
 | Parameter | Type | Required | Default | Description |

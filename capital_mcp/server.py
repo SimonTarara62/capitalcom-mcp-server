@@ -294,6 +294,17 @@ async def cap_session_status() -> dict[str, Any]:
     return get_app().session.get_status().model_dump()
 
 
+def _refuse_pinned_account(app: Any, requested: str) -> None:
+    """Refuse a switch that CAP_DEFAULT_ACCOUNT_ID would undo on the next call."""
+    pinned = getattr(app.config, "cap_default_account_id", None)
+    if pinned and str(pinned) != requested:
+        raise ToolError(
+            f"INVALID_REQUEST: this server is pinned to account {pinned} by "
+            f"CAP_DEFAULT_ACCOUNT_ID; switching to {requested} would be undone by the next "
+            "call. Change or unset CAP_DEFAULT_ACCOUNT_ID to use another account."
+        )
+
+
 @mcp.tool(title="Log in", annotations=_STATE_CHANGE)
 async def cap_session_login(
     force: Annotated[
@@ -312,9 +323,13 @@ async def cap_session_login(
     """Log in to Capital.com with the credentials configured on the server, or confirm that the
     current session is still valid. Rarely needed: the other tools log in on demand. With
     account_id the session always ends on that account, whether it is a new login or a reused
-    session (cap_session_switch_account does the same switch alone). Returns the broker's login
-    response plus active_account_id."""
+    session (cap_session_switch_account does the same switch alone). Refused when the server is
+    pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker's login response
+    plus active_account_id."""
     app = get_app()
+    account_id = (account_id or "").strip() or None
+    if account_id is not None:
+        _refuse_pinned_account(app, account_id)
     data = await app.session.login(force=force, account_id=account_id)
     active = app.session.get_status().account_id
     if account_id is not None and str(active) != str(account_id):
@@ -350,10 +365,14 @@ async def cap_session_switch_account(
 ) -> dict[str, Any]:
     """Make another account on the same login the active one for all following calls (balances,
     positions and trades then refer to it). Find ids with cap_account_list; cap_session_login
-    applies an account only at login time. If the server sets CAP_DEFAULT_ACCOUNT_ID, the next
-    tool call switches back to that account. Returns the broker response plus
-    active_account_id."""
+    with account_id ends on the same account. Refused when the server is pinned to a different
+    account by CAP_DEFAULT_ACCOUNT_ID, since the next call would switch back. Returns the broker
+    response plus active_account_id."""
     app = get_app()
+    account_id = account_id.strip()
+    if not account_id:
+        raise ToolError("INVALID_REQUEST: account_id is required.")
+    _refuse_pinned_account(app, account_id)
     await app.session.ensure_logged_in()
     data = await app.session.switch_account(account_id)
     data["active_account_id"] = app.session.get_status().account_id
@@ -929,9 +948,10 @@ async def cap_trade_positions_amend(
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
     """Change the stop-loss and/or take-profit of an open position on the configured account.
-    Changes a real position. Pass at least one field to change (none is refused with INVALID_REQUEST); only those are sent to the
-    broker. There is no preview step and no allowlist or size check; confirm=true and enabled
-    trading are still required (dry-run mode blocks it). For a pending order use cap_trade_orders_amend. Check the result with
+    Changes a real position. Pass at least one field to change (none is refused with
+    INVALID_REQUEST); only those are sent to the broker. There is no preview step and no
+    allowlist or size check; confirm=true and enabled trading are still required (dry-run mode
+    blocks it). For a pending order use cap_trade_orders_amend. Check the result with
     cap_trade_positions_get."""
     require_changes(
         {
@@ -992,9 +1012,9 @@ async def cap_trade_orders_amend(
 ) -> dict[str, Any]:
     """Change a working order that has not triggered yet: its trigger level, expiry and/or
     attached stop-loss and take-profit. Changes a real working order. Pass at least one
-    field to change (none is refused with INVALID_REQUEST); only those are sent to the broker. There is no preview step and no allowlist
-    or size check; confirm=true and enabled trading are still required (dry-run mode blocks it).
-    For an open position use cap_trade_positions_amend.
+    field to change (none is refused with INVALID_REQUEST); only those are sent to the broker.
+    There is no preview step and no allowlist or size check; confirm=true and enabled trading
+    are still required (dry-run mode blocks it). For an open position use cap_trade_positions_amend.
     Check the result with cap_trade_orders_list."""
     require_changes(
         {

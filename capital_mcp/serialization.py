@@ -10,7 +10,7 @@ def _seconds_left(preview: Any, ttl_seconds: int) -> int:
     """Seconds until the preview expires: its own creation time plus the configured TTL."""
     created = getattr(preview, "created_at", None)
     if not isinstance(created, datetime):
-        return max(0, int(ttl_seconds))
+        return 0  # unknown age: never over-report
     if created.tzinfo is None:
         created = created.replace(tzinfo=UTC)
     age = (datetime.now(UTC) - created).total_seconds()
