@@ -23,7 +23,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
 from mcp.types import ToolAnnotations
-from pydantic import Field
+from pydantic import BeforeValidator, Field, ValidationError
 
 from . import __version__
 from .context import get_app, lifespan
@@ -34,7 +34,9 @@ from .shaping import (
     MAX_STREAM_DURATION_S,
     compact_candles,
     invalid_duration,
+    position_deal_id,
     require_changes,
+    upper_case,
     with_account,
 )
 
@@ -106,6 +108,26 @@ def _error_code(exc: BaseException) -> str | None:
     return exc.code if isinstance(exc, CapitalCLIError) else None
 
 
+def _invalid_arguments(exc: BaseException) -> str | None:
+    """A short text for a schema-validation failure of the tool arguments, else None.
+
+    FastMCP reports pydantic's multi-line text without a code; clients need the code
+    and, for enums, the valid values (e.g. "direction must be BUY or SELL (got 'LONG').").
+    """
+    cause = exc if isinstance(exc, ValidationError) else exc.__cause__
+    if not isinstance(cause, ValidationError):
+        return None
+    parts = []
+    for err in cause.errors():
+        name = ".".join(str(p) for p in err["loc"]) or "arguments"
+        expected = (err.get("ctx") or {}).get("expected")
+        if err["type"] == "literal_error" and expected:
+            parts.append(f"{name} must be {expected.replace(chr(39), '')} (got {err['input']!r}).")
+        else:
+            parts.append(f"{name}: {err['msg']}.")
+    return " ".join(parts)
+
+
 class _SdkErrorCodes(Middleware):
     """Put the SDK's machine-readable error code in front of the message.
 
@@ -117,6 +139,9 @@ class _SdkErrorCodes(Middleware):
         try:
             return await call_next(context)
         except Exception as exc:
+            invalid = _invalid_arguments(exc)
+            if invalid is not None:
+                raise ToolError(f"INVALID_REQUEST: {invalid}") from exc
             sdk = exc if isinstance(exc, CapitalCLIError) else exc.__cause__
             if isinstance(sdk, CapitalCLIError):
                 message = sdk.message
@@ -264,7 +289,16 @@ ProfitAmount = Annotated[
         )
     ),
 ]
-Direction_ = Annotated[str, Field(description="BUY or SELL (case-insensitive).")]
+Direction_ = Annotated[
+    Literal["BUY", "SELL"],
+    BeforeValidator(upper_case),
+    Field(description="BUY or SELL (lower case is accepted)."),
+]
+OrderType_ = Annotated[
+    Literal["LIMIT", "STOP"],
+    BeforeValidator(upper_case),
+    Field(description="LIMIT or STOP (lower case is accepted)."),
+]
 Size = Annotated[
     float,
     Field(
@@ -418,8 +452,10 @@ async def cap_market_search(
     """Find markets by name or keyword (e.g. "gold", "Apple"), or look up exact EPICs, and get
     the broker's market records, each with its EPIC and instrument name. Start here to get the
     EPIC that the other market and trading tools need, then use cap_market_get for dealing
-    rules. The search tool runs the same lookup for clients that require that tool name and
-    returns a reduced shape. Read-only."""
+    rules. Give search_term or epics; with neither it is refused with INVALID_REQUEST. The
+    search tool runs the same lookup for clients that require that name. Read-only."""
+    if not (search_term and search_term.strip()) and not epics:
+        raise ToolError("INVALID_REQUEST: give search_term or epics.")
     app = get_app()
     await app.session.ensure_logged_in()
     epics_param = ",".join(epics) if epics else None
@@ -781,7 +817,7 @@ async def cap_trade_preview_position(
     await app.session.ensure_logged_in()
     request = PreviewPositionRequest(
         epic=epic,
-        direction=Direction(direction.upper()),
+        direction=Direction(direction),
         size=size,
         guaranteed_stop=guaranteed_stop,
         trailing_stop=trailing_stop,
@@ -800,7 +836,7 @@ async def cap_trade_preview_position(
 async def cap_trade_preview_working_order(
     epic: Epic,
     direction: Direction_,
-    type: Annotated[str, Field(description="LIMIT or STOP (case-insensitive).")],
+    type: OrderType_,
     level: Annotated[float, Field(description="Price level at which the order triggers.")],
     size: Size,
     guaranteed_stop: GuaranteedStop = False,
@@ -823,8 +859,8 @@ async def cap_trade_preview_working_order(
     await app.session.ensure_logged_in()
     request = PreviewWorkingOrderRequest(
         epic=epic,
-        direction=Direction(direction.upper()),
-        type=WorkingOrderType(type.upper()),
+        direction=Direction(direction),
+        type=WorkingOrderType(type),
         level=level,
         size=size,
         guaranteed_stop=guaranteed_stop,
@@ -858,14 +894,17 @@ async def cap_trade_execute_position(
     """Place a real market order on the configured account (demo or live) from a passing
     cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
     preview whose checks passed (that is where the EPIC allowlist applies) and room under the
-    open-position limit; dry-run mode blocks it. By default a preview executes once (CAP_PREVIEW_REUSE);
-    preview again to trade again. A TIMEOUT confirmation is ambiguous: check cap_trade_positions_list before retrying.
-    Returns dealReference, the confirmation and the account marker."""
+    open-position limit; dry-run mode blocks it. A preview executes once by default; preview
+    again to trade again. A TIMEOUT confirmation is ambiguous: check cap_trade_positions_list
+    before retrying. Returns dealReference, the confirmation, position_deal_id (the position's
+    id; confirmation.dealId is the order id) and the account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
     result = await app.trading.execute_position(
         preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
+    if (deal_id := position_deal_id(result)) is not None and "position_deal_id" not in result:
+        result = {**result, "position_deal_id": deal_id}
     return _marked(result, placed=True)
 
 
@@ -903,12 +942,13 @@ async def cap_trade_positions_close(
     confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
     applied, so any open position can be closed. To remove a pending order that has not
     triggered, use cap_trade_orders_cancel. A TIMEOUT confirmation is ambiguous: check
-    cap_trade_positions_list before retrying."""
+    cap_trade_positions_list before retrying. The result names the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.trading.close_position(
+    result = await app.trading.close_position(
         deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
+    return _marked(result, placed=True)
 
 
 @mcp.tool(title="Cancel working order", annotations=_DESTRUCTIVE)
@@ -921,12 +961,14 @@ async def cap_trade_orders_cancel(
     """Cancel a real working order that has not triggered yet, on the configured account. Needs
     confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
     applied. To exit an open position, use cap_trade_positions_close instead. A TIMEOUT
-    confirmation is ambiguous: check cap_trade_orders_list before retrying."""
+    confirmation is ambiguous: check cap_trade_orders_list before retrying. The result names
+    the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.trading.cancel_order(
+    result = await app.trading.cancel_order(
         deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
+    return _marked(result, placed=True)
 
 
 # ============================================================
@@ -968,7 +1010,7 @@ async def cap_trade_positions_amend(
     INVALID_REQUEST); only those are sent to the broker. There is no preview step and no
     allowlist or size check; confirm=true and enabled trading are still required (dry-run mode
     blocks it). For a pending order use cap_trade_orders_amend. Check the result with
-    cap_trade_positions_get."""
+    cap_trade_positions_get. The result names the account (demo/live)."""
     require_changes(
         {
             "stop_level": stop_level,
@@ -995,12 +1037,13 @@ async def cap_trade_positions_amend(
         body["guaranteedStop"] = guaranteed_stop
     if trailing_stop is not None:
         body["trailingStop"] = trailing_stop
-    return await app.trading.amend_position(
+    result = await app.trading.amend_position(
         deal_id, body=body, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
+    return _marked(result, placed=True)
 
 
-@mcp.tool(title="Amend working order", annotations=_DESTRUCTIVE_IDEMPOTENT)
+@mcp.tool(title="Amend working order", annotations=_DESTRUCTIVE)
 async def cap_trade_orders_amend(
     deal_id: OrderDealId,
     level: Annotated[float | None, Field(description="New trigger price level.")] = None,
@@ -1031,7 +1074,7 @@ async def cap_trade_orders_amend(
     field to change (none is refused with INVALID_REQUEST); only those are sent to the broker.
     There is no preview step and no allowlist or size check; confirm=true and enabled trading
     are still required (dry-run mode blocks it). For an open position use cap_trade_positions_amend.
-    Check the result with cap_trade_orders_list."""
+    Check the result with cap_trade_orders_list. The result names the account (demo/live)."""
     require_changes(
         {
             "level": level,
@@ -1058,9 +1101,10 @@ async def cap_trade_orders_amend(
         body["profitDistance"] = profit_distance
     if good_till_date is not None:
         body["goodTillDate"] = good_till_date
-    return await app.trading.amend_order(
+    result = await app.trading.amend_order(
         deal_id, body=body, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
+    return _marked(result, placed=True)
 
 
 # ============================================================
@@ -1137,6 +1181,11 @@ async def cap_watchlists_delete(watchlist_id: WatchlistId, confirm: Confirm = Fa
 # ============================================================
 
 
+def _stream_error(error: str, message: str) -> dict[str, Any]:
+    """A refused stream call, returned as data with the INVALID_REQUEST code."""
+    return {"error": error, "code": "INVALID_REQUEST", "message": message}
+
+
 @mcp.tool(title="Stream live prices", annotations=_READ_ONLY)
 async def cap_stream_prices(
     epics: Epics,
@@ -1154,23 +1203,26 @@ async def cap_stream_prices(
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
-        return {"error": "No EPICs provided", "message": "Specify at least one EPIC."}
+        return _stream_error("No EPICs provided", "Specify at least one EPIC.")
     if len(epics) > 40:
         return {
-            "error": "Too many EPICs",
-            "message": f"Max 40 concurrent subscriptions (requested: {len(epics)}).",
+            **_stream_error(
+                "Too many EPICs",
+                f"Max 40 concurrent subscriptions (requested: {len(epics)}).",
+            ),
             "max_allowed": 40,
         }
     app = get_app()
     await app.session.ensure_logged_in()
     ticks: list[dict[str, Any]] = []
-    last = datetime.now(UTC)
+    started = datetime.now(UTC)
+    last_by_epic: dict[str, datetime] = {}  # throttle each EPIC on its own clock
     try:
         async for tick in app.stream.prices(epics, duration=duration_s):
             now = datetime.now(UTC)
-            if (now - last).total_seconds() >= update_interval_s:
+            if (now - last_by_epic.get(tick.epic, started)).total_seconds() >= update_interval_s:
                 ticks.append(tick.model_dump())
-                last = now
+                last_by_epic[tick.epic] = now
         return {
             "status": "completed",
             "epics_monitored": epics,
@@ -1210,15 +1262,17 @@ async def cap_stream_candles(
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
-        return {"error": "No EPICs provided", "message": "Specify at least one EPIC."}
+        return _stream_error("No EPICs provided", "Specify at least one EPIC.")
     if len(epics) > 40:
         return {
-            "error": "Too many EPICs",
-            "message": f"Max 40 concurrent subscriptions (requested: {len(epics)}).",
+            **_stream_error(
+                "Too many EPICs",
+                f"Max 40 concurrent subscriptions (requested: {len(epics)}).",
+            ),
             "max_allowed": 40,
         }
     if not resolutions:
-        return {"error": "No resolutions provided", "message": "Specify at least one resolution."}
+        return _stream_error("No resolutions provided", "Specify at least one resolution.")
     app = get_app()
     await app.session.ensure_logged_in()
     bars: list[dict[str, Any]] = []
@@ -1280,10 +1334,10 @@ async def cap_stream_alerts(
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not alerts:
-        return {"error": "No alerts configured", "message": "Specify at least one alert."}
+        return _stream_error("No alerts configured", "Specify at least one alert.")
     epics = list(alerts.keys())
     if len(epics) > 40:
-        return {"error": "Too many alerts", "message": f"Max 40 (requested: {len(epics)})."}
+        return _stream_error("Too many alerts", f"Max 40 (requested: {len(epics)}).")
     app = get_app()
     await app.session.ensure_logged_in()
     triggered: list[dict[str, Any]] = []
@@ -1442,7 +1496,7 @@ async def cap_allowed_epics_resource() -> dict[str, Any]:
     epics = list(policy.allowed_epics)
     has_wildcard = "ALL" in epics
     return {
-        "mode": "WILDCARD" if has_wildcard else "SPECIFIC",
+        "mode": "ALL" if has_wildcard else "SPECIFIC",
         "allowed_epics": epics,
         "count": len(epics),
         "trading_enabled": policy.allow_trading,

@@ -77,3 +77,25 @@ def require_changes(fields: dict[str, Any], *, tool: str) -> None:
             f"INVALID_REQUEST: {tool} needs at least one field to change: "
             f"{', '.join(fields)}."
         )
+
+
+def position_deal_id(result: dict[str, Any]) -> str | None:
+    """The position id of an executed market order: confirmation.affectedDeals[0].dealId.
+
+    ``confirmation.dealId`` is the ORDER id, which cap_trade_positions_get does not
+    accept. None when there is no confirmation (wait_for_confirm=false, TIMEOUT) or it
+    names no affected deal.
+    """
+    confirmation = result.get("confirmation")
+    if not isinstance(confirmation, dict):
+        return None
+    affected = confirmation.get("affectedDeals")
+    if not isinstance(affected, list) or not affected or not isinstance(affected[0], dict):
+        return None
+    deal_id = affected[0].get("dealId")
+    return str(deal_id) if deal_id else None
+
+
+def upper_case(value: Any) -> Any:
+    """Normalise a string enum input to upper case; anything else is left for validation."""
+    return value.strip().upper() if isinstance(value, str) else value

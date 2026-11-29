@@ -869,7 +869,7 @@
     "cap_trade_orders_amend": {
       "annotations": {
         "destructiveHint": true,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false
       },
@@ -1219,7 +1219,11 @@
         "additionalProperties": false,
         "properties": {
           "direction": {
-            "description": "BUY or SELL (case-insensitive).",
+            "description": "BUY or SELL (lower case is accepted).",
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
             "type": "string"
           },
           "epic": {
@@ -1333,7 +1337,11 @@
         "additionalProperties": false,
         "properties": {
           "direction": {
-            "description": "BUY or SELL (case-insensitive).",
+            "description": "BUY or SELL (lower case is accepted).",
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
             "type": "string"
           },
           "epic": {
@@ -1443,7 +1451,11 @@
             "type": "boolean"
           },
           "type": {
-            "description": "LIMIT or STOP (case-insensitive).",
+            "description": "LIMIT or STOP (lower case is accepted).",
+            "enum": [
+              "LIMIT",
+              "STOP"
+            ],
             "type": "string"
           }
         },

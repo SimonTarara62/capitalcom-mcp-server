@@ -25,7 +25,7 @@ STATE_NOT_DESTRUCTIVE = {
 }
 IDEMPOTENT_WRITES = {
     "cap_session_logout", "cap_session_switch_account",
-    "cap_account_preferences_set", "cap_trade_orders_amend",
+    "cap_account_preferences_set",
 }
 CLOSED_WORLD = {"cap_session_status"}
 

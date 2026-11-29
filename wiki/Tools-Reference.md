@@ -186,8 +186,8 @@ Read-only.
 Find markets by name or keyword (e.g. "gold", "Apple"), or look up exact EPICs, and get
 the broker's market records, each with its EPIC and instrument name. Start here to get the
 EPIC that the other market and trading tools need, then use cap_market_get for dealing
-rules. The search tool runs the same lookup for clients that require that tool name and
-returns a reduced shape. Read-only.
+rules. Give search_term or epics; with neither it is refused with INVALID_REQUEST. The
+search tool runs the same lookup for clients that require that name. Read-only.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -384,9 +384,10 @@ use cap_trade_confirm_get. Read-only.
 Place a real market order on the configured account (demo or live) from a passing
 cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
 preview whose checks passed (that is where the EPIC allowlist applies) and room under the
-open-position limit; dry-run mode blocks it. By default a preview executes once (CAP_PREVIEW_REUSE);
-preview again to trade again. A TIMEOUT confirmation is ambiguous: check cap_trade_positions_list before retrying.
-Returns dealReference, the confirmation and the account marker.
+open-position limit; dry-run mode blocks it. A preview executes once by default; preview
+again to trade again. A TIMEOUT confirmation is ambiguous: check cap_trade_positions_list
+before retrying. Returns dealReference, the confirmation, position_deal_id (the position's
+id; confirmation.dealId is the order id) and the account marker.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -422,7 +423,7 @@ attached stop-loss and take-profit. Changes a real working order. Pass at least 
 field to change (none is refused with INVALID_REQUEST); only those are sent to the broker.
 There is no preview step and no allowlist or size check; confirm=true and enabled trading
 are still required (dry-run mode blocks it). For an open position use cap_trade_positions_amend.
-Check the result with cap_trade_orders_list.
+Check the result with cap_trade_orders_list. The result names the account (demo/live).
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -444,7 +445,8 @@ Check the result with cap_trade_orders_list.
 Cancel a real working order that has not triggered yet, on the configured account. Needs
 confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
 applied. To exit an open position, use cap_trade_positions_close instead. A TIMEOUT
-confirmation is ambiguous: check cap_trade_orders_list before retrying.
+confirmation is ambiguous: check cap_trade_orders_list before retrying. The result names
+the account (demo/live).
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -473,7 +475,7 @@ Changes a real position. Pass at least one field to change (none is refused with
 INVALID_REQUEST); only those are sent to the broker. There is no preview step and no
 allowlist or size check; confirm=true and enabled trading are still required (dry-run mode
 blocks it). For a pending order use cap_trade_orders_amend. Check the result with
-cap_trade_positions_get.
+cap_trade_positions_get. The result names the account (demo/live).
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -496,7 +498,7 @@ Close a whole open position at market on the configured account: a real trade. N
 confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
 applied, so any open position can be closed. To remove a pending order that has not
 triggered, use cap_trade_orders_cancel. A TIMEOUT confirmation is ambiguous: check
-cap_trade_positions_list before retrying.
+cap_trade_positions_list before retrying. The result names the account (demo/live).
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -543,7 +545,7 @@ order use cap_trade_preview_working_order. The result names the account (demo/li
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `epic` | string | **yes** | — | Instrument identifier (EPIC) from cap_market_search, e.g. GOLD. |
-| `direction` | string | **yes** | — | BUY or SELL (case-insensitive). |
+| `direction` | string | **yes** | — | BUY or SELL (lower case is accepted). |
 | `size` | number | **yes** | — | Deal size in the instrument's units; must be within the market's min/max deal size and a multiple of its size increment (see cap_market_get). |
 | `guaranteed_stop` | boolean | no | `False` | true asks the broker for a guaranteed stop (set a stop with it). |
 | `trailing_stop` | boolean | no | `False` | true makes the stop a trailing stop; give the stop as stop_distance. |
@@ -568,8 +570,8 @@ about 2 minutes. The result names the account (demo/live).
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `epic` | string | **yes** | — | Instrument identifier (EPIC) from cap_market_search, e.g. GOLD. |
-| `direction` | string | **yes** | — | BUY or SELL (case-insensitive). |
-| `type` | string | **yes** | — | LIMIT or STOP (case-insensitive). |
+| `direction` | string | **yes** | — | BUY or SELL (lower case is accepted). |
+| `type` | string | **yes** | — | LIMIT or STOP (lower case is accepted). |
 | `level` | number | **yes** | — | Price level at which the order triggers. |
 | `size` | number | **yes** | — | Deal size in the instrument's units; must be within the market's min/max deal size and a multiple of its size increment (see cap_market_get). |
 | `guaranteed_stop` | boolean | no | `False` | true asks the broker for a guaranteed stop (set a stop with it). |

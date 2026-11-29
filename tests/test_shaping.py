@@ -170,3 +170,18 @@ def test_require_changes_accepts_falsy_real_values():
 
 def test_max_alert_results():
     assert MAX_ALERT_RESULTS == 100
+
+
+def test_position_deal_id_is_the_first_affected_deal():
+    from capital_mcp.shaping import position_deal_id
+
+    ok = {"confirmation": {"dealId": "O", "affectedDeals": [{"dealId": "P"}, {"dealId": "Q"}]}}
+    assert position_deal_id(ok) == "P"
+    for bad in (
+        {},
+        {"confirmation": {"status": "TIMEOUT"}},
+        {"confirmation": {"affectedDeals": []}},
+        {"confirmation": {"affectedDeals": ["x"]}},
+        {"confirmation": "x"},
+    ):
+        assert position_deal_id(bad) is None

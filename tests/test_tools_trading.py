@@ -206,17 +206,29 @@ async def _call_marked(client, fake_app, tool):
     elif tool == "cap_trade_execute_position":
         fake_app.trading.execute_position.return_value = {"dealReference": "o_1"}
         args = {"preview_id": "pv-1", "confirm": True}
-    else:
+    elif tool == "cap_trade_execute_working_order":
         fake_app.trading.execute_working_order.return_value = {"dealReference": "o_2"}
         args = {"preview_id": "pv-1", "confirm": True}
+    else:
+        method, args = _MANAGE_CALLS[tool]
+        getattr(fake_app.trading, method).return_value = {"dealReference": "o_7"}
     return (await client.call_tool(tool, args)).data
 
 
+_MANAGE_CALLS = {
+    "cap_trade_positions_close": ("close_position", {"deal_id": "d1", "confirm": True}),
+    "cap_trade_orders_cancel": ("cancel_order", {"deal_id": "d1", "confirm": True}),
+    "cap_trade_positions_amend": (
+        "amend_position", {"deal_id": "d1", "stop_level": 1.0, "confirm": True}
+    ),
+    "cap_trade_orders_amend": ("amend_order", {"deal_id": "d1", "level": 1.0, "confirm": True}),
+}
 _MARKED_TOOLS = [
     "cap_trade_preview_position",
     "cap_trade_preview_working_order",
     "cap_trade_execute_position",
     "cap_trade_execute_working_order",
+    *_MANAGE_CALLS,
 ]
 
 
@@ -233,11 +245,22 @@ async def test_account_marker_is_read_at_call_time(client, fake_app, tool):
     assert data["account"] == {"environment": "demo", "account_id": "OTHER9"}
 
 
-@pytest.mark.parametrize("tool", ["cap_trade_execute_position", "cap_trade_execute_working_order"])
-async def test_execute_with_colliding_account_key_still_succeeds(client, fake_app, tool):
-    method = getattr(fake_app.trading, tool.removeprefix("cap_trade_"))
-    method.return_value = {"dealReference": "o_9", "account": "x"}
-    result = await client.call_tool(tool, {"preview_id": "pv-1", "confirm": True})
+_COLLISION_CALLS = {
+    "cap_trade_execute_position": ("execute_position", {"preview_id": "pv-1", "confirm": True}),
+    "cap_trade_execute_working_order": (
+        "execute_working_order", {"preview_id": "pv-1", "confirm": True}
+    ),
+    **_MANAGE_CALLS,
+}
+
+
+@pytest.mark.parametrize("tool", list(_COLLISION_CALLS))
+async def test_completed_action_with_colliding_account_key_still_succeeds(
+    client, fake_app, tool
+):
+    method, args = _COLLISION_CALLS[tool]
+    getattr(fake_app.trading, method).return_value = {"dealReference": "o_9", "account": "x"}
+    result = await client.call_tool(tool, args)
     assert result.data["account"] == "x"
     assert result.data["dealReference"] == "o_9"
     assert result.data["account_marker"] == _MARKER
@@ -333,3 +356,96 @@ async def test_preview_without_created_at_reports_zero(client, fake_app):
         )
     ).data
     assert data["expires_in_seconds"] == 0
+
+
+# ---- enums, one error shape, position id (0.9.0) ----
+
+
+@pytest.mark.parametrize(
+    ("tool", "args", "message"),
+    [
+        (
+            "cap_trade_preview_position",
+            {"epic": "GOLD", "direction": "LONG", "size": 1},
+            "INVALID_REQUEST: direction must be BUY or SELL (got 'LONG').",
+        ),
+        (
+            "cap_trade_preview_working_order",
+            {"epic": "GOLD", "direction": "BUY", "type": "MARKET", "level": 1.0, "size": 1},
+            "INVALID_REQUEST: type must be LIMIT or STOP (got 'MARKET').",
+        ),
+        (
+            "cap_trade_preview_working_order",
+            {"epic": "GOLD", "direction": "UP", "type": "LIMIT", "level": 1.0, "size": 1},
+            "INVALID_REQUEST: direction must be BUY or SELL (got 'UP').",
+        ),
+    ],
+)
+async def test_bad_enum_value_is_refused_with_code_and_valid_values(
+    client, fake_app, tool, args, message
+):
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool(tool, args)
+    assert str(exc.value) == message
+    fake_app.trading.preview_position.assert_not_awaited()
+
+
+async def test_lower_case_enum_input_is_normalised(client, fake_app):
+    captured = []
+
+    async def fake_preview(req):
+        captured.append(req)
+        return await _preview_stub()(req)
+
+    fake_app.trading.preview_working_order = fake_preview
+    await client.call_tool(
+        "cap_trade_preview_working_order",
+        {"epic": "GOLD", "direction": "sell", "type": "stop", "level": 1.0, "size": 1},
+    )
+    assert captured[0].direction.value == "SELL"
+    assert captured[0].type.value == "STOP"
+
+
+async def test_direction_and_type_schemas_are_enums(client):
+    tools = {t.name: t for t in await client.list_tools()}
+    for name in ("cap_trade_preview_position", "cap_trade_preview_working_order"):
+        assert tools[name].input_schema["properties"]["direction"]["enum"] == ["BUY", "SELL"]
+    order = tools["cap_trade_preview_working_order"].input_schema["properties"]["type"]
+    assert order["enum"] == ["LIMIT", "STOP"]
+
+
+async def test_execute_position_reports_the_position_id_not_the_order_id(client, fake_app):
+    fake_app.trading.execute_position.return_value = {
+        "dealReference": "o_1",
+        "confirmation": {
+            "status": "ACCEPTED",
+            "dealId": "ORDER-ID",
+            "affectedDeals": [{"dealId": "POSITION-ID", "status": "OPENED"}],
+        },
+    }
+    data = (
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "p", "confirm": True})
+    ).data
+    assert data["position_deal_id"] == "POSITION-ID"
+    assert data["confirmation"]["dealId"] == "ORDER-ID"
+
+
+@pytest.mark.parametrize(
+    "result",
+    [
+        {"dealReference": "o_1"},  # wait_for_confirm=false
+        {"dealReference": "o_1", "confirmation": {"status": "TIMEOUT", "message": "t"}},
+        {"dealReference": "o_1", "confirmation": {"status": "ACCEPTED", "dealId": "ORDER-ID"}},
+        {"dealReference": "o_1", "confirmation": {"status": "ACCEPTED", "affectedDeals": []}},
+    ],
+)
+async def test_execute_position_omits_position_id_without_a_confirmed_deal(
+    client, fake_app, result
+):
+    fake_app.trading.execute_position.return_value = result
+    data = (
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "p", "confirm": True})
+    ).data
+    assert "position_deal_id" not in data

@@ -123,11 +123,32 @@ def _strip_descriptions(node):
     return node
 
 
+# The only schema changes allowed since 0.7.0 (tightening, 0.9.0): the two enums below.
+# Each is {"enum": [...]} added to a parameter that was a plain string.
+ALLOWED_ENUM_ADDITIONS = {
+    "direction": ["BUY", "SELL"],  # cap_trade_preview_position, cap_trade_preview_working_order
+    "type": ["LIMIT", "STOP"],  # cap_trade_preview_working_order only
+}
+ENUM_TOOLS = {
+    "direction": {"cap_trade_preview_position", "cap_trade_preview_working_order"},
+    "type": {"cap_trade_preview_working_order"},
+}
+
+
+def _without_allowed_enums(name, schema):
+    schema = json.loads(json.dumps(schema))
+    for param, values in ALLOWED_ENUM_ADDITIONS.items():
+        if name in ENUM_TOOLS[param]:
+            spec = schema["properties"][param]
+            assert spec.pop("enum") == values, (name, param)
+    return schema
+
+
 async def test_schemas_unchanged_apart_from_descriptions(client):
     frozen = json.loads(FIXTURE_0_7_0.read_text())["tools"]
     live = await _tools(client)
     assert set(live) == set(frozen)
     for name, t in live.items():
-        assert _strip_descriptions(t.input_schema) == _strip_descriptions(
-            frozen[name]["input_schema"]
+        assert _strip_descriptions(_without_allowed_enums(name, t.input_schema)) == (
+            _strip_descriptions(frozen[name]["input_schema"])
         ), name

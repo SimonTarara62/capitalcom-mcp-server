@@ -34,6 +34,53 @@ async def test_stream_prices_rejects_too_many_epics(client, fake_app):
         "cap_stream_prices", {"epics": [f"E{i}" for i in range(41)]}
     )
     assert "error" in result.data
+    assert result.data["code"] == "INVALID_REQUEST"
+
+
+async def test_stream_prices_throttles_each_epic_on_its_own_clock(client, fake_app):
+    import asyncio
+
+    async def ticks():
+        await asyncio.sleep(0.08)  # past the interval for both EPICs
+        yield _tick("GOLD", 1, 2)
+        yield _tick("SILVER", 1, 2)  # arrives right after GOLD: must not be throttled by it
+
+    fake_app.stream.prices = lambda epics, duration=300.0: ticks()
+    result = await client.call_tool(
+        "cap_stream_prices",
+        {"epics": ["GOLD", "SILVER"], "duration_s": 1.0, "update_interval_s": 0.05},
+    )
+    assert {t["epic"] for t in result.data["ticks"]} == {"GOLD", "SILVER"}
+
+
+async def test_stream_prices_interval_still_drops_early_ticks_per_epic(client, fake_app):
+    ticks = [_tick("GOLD", 1, 2), _tick("SILVER", 1, 2)] * 3
+    fake_app.stream.prices = lambda epics, duration=300.0: _aiter(ticks)
+    result = await client.call_tool(
+        "cap_stream_prices",
+        {"epics": ["GOLD", "SILVER"], "duration_s": 1.0, "update_interval_s": 3600.0},
+    )
+    assert result.data["ticks_received"] == 0
+
+
+@pytest.mark.parametrize(
+    ("tool", "args"),
+    [
+        ("cap_stream_prices", {"epics": []}),
+        ("cap_stream_candles", {"epics": [], "resolutions": ["MINUTE"]}),
+        ("cap_stream_candles", {"epics": ["GOLD"], "resolutions": []}),
+        ("cap_stream_candles", {"epics": [f"E{i}" for i in range(41)], "resolutions": ["MINUTE"]}),
+        ("cap_stream_alerts", {"alerts": {}}),
+        (
+            "cap_stream_alerts",
+            {"alerts": {f"E{i}": {"level": 1.0, "direction": "ABOVE"} for i in range(41)}},
+        ),
+    ],
+)
+async def test_stream_refusals_carry_invalid_request_code(client, fake_app, tool, args):
+    result = await client.call_tool(tool, args)
+    assert result.data["code"] == "INVALID_REQUEST"
+    assert result.data["error"] and result.data["message"]
 
 
 async def test_stream_candles_collects_bars(client, fake_app):

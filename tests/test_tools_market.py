@@ -81,3 +81,13 @@ async def test_market_prices_own_format_check_names_code_and_values(fake_app):
     with pytest.raises(ToolError, match=expected):
         await server.cap_market_prices(epic="GOLD", format="tiny")
     fake_app.markets.prices.assert_not_awaited()
+
+
+@pytest.mark.parametrize("args", [{}, {"search_term": "  "}, {"epics": []}])
+async def test_market_search_needs_a_term_or_epics(client, fake_app, args):
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_market_search", args)
+    assert str(exc.value) == "INVALID_REQUEST: give search_term or epics."
+    fake_app.markets.search.assert_not_awaited()
