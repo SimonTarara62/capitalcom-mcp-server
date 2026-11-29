@@ -20,11 +20,18 @@ Settings are read from environment variables (or a `.env` file / `CAP_*_CMD` sec
 | `CAP_MAX_ORDERS_PER_DAY` | int | `20` | — |
 | `CAP_REQUIRE_EXPLICIT_CONFIRM` | bool | `True` | — |
 | `CAP_DRY_RUN` | bool | `False` | — |
-| `CAP_DEFAULT_ACCOUNT_ID` | str \| None | `None` | — |
+| `CAP_DEFAULT_ACCOUNT_ID` | str \| None | `None` | Pins the account: the session always returns to it, and `cap_session_login` and `cap_session_switch_account` refuse any other account. |
 | `CAP_PERSIST_SESSION` | bool | `True` | Cache the short-lived session tokens in the state file (0600) so back-to-back invocations reuse them instead of re-logging in (avoids HTTP 429). Set false to disable. |
 | `CAP_HTTP_TIMEOUT_S` | float | `15.0` | — |
 | `CAP_LOG_LEVEL` | str | `'WARNING'` | — |
 | `CAP_WS_ENABLED` | bool | `False` | — |
 | `CAP_PREVIEW_CACHE_TTL_S` | int | `120` | — |
 | `CAP_PREVIEW_REUSE` | PreviewReuse | `'block'` | Re-executing an already-executed preview: block (default), allow, or ask. In this release `ask` behaves like `block`. |
-| `CAP_PING_INTERVAL_S` | int | `480` | — |
+| `CAP_PING_INTERVAL_S` | int | `480` | Reserved; currently has no effect. |
+| `CAP_ENV_FILE` | str | — | Path of the `.env` file to read credentials from; wins over `./.env`, the `init` file and the SDK default file. |
+| `CAP_MCP_TRANSPORT` | str | `'stdio'` | Transport for `capitalcom-mcp run` when `--transport` is not given: `stdio` or `http`. |
+| `CAP_MCP_HOST` | str | `'127.0.0.1'` | Address the HTTP transport binds to when `--host` is not given. |
+| `CAP_MCP_PORT` | int | `8000` | Port the HTTP transport listens on when `--port` is not given. |
+| `CAP_API_KEY_CMD` | str | — | Command whose output supplies `CAP_API_KEY`; used only when `CAP_API_KEY` is not set in the process environment, and wins over a file value. |
+| `CAP_IDENTIFIER_CMD` | str | — | Command whose output supplies `CAP_IDENTIFIER`; used only when `CAP_IDENTIFIER` is not set in the process environment, and wins over a file value. |
+| `CAP_API_PASSWORD_CMD` | str | — | Command whose output supplies `CAP_API_PASSWORD`; used only when `CAP_API_PASSWORD` is not set in the process environment, and wins over a file value. |

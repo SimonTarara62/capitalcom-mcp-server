@@ -1,0 +1,71 @@
+{
+  "subcommands": {
+    "config": {
+      "choices": {},
+      "options": [
+        "--help",
+        "-h"
+      ]
+    },
+    "doctor": {
+      "choices": {},
+      "options": [
+        "--help",
+        "--login",
+        "-h"
+      ]
+    },
+    "init": {
+      "choices": {},
+      "options": [
+        "--help",
+        "--path",
+        "-h"
+      ]
+    },
+    "run": {
+      "choices": {
+        "--transport": [
+          "http",
+          "stdio"
+        ]
+      },
+      "options": [
+        "--help",
+        "--host",
+        "--port",
+        "--transport",
+        "-h"
+      ]
+    },
+    "setup": {
+      "choices": {
+        "--client": [
+          "claude-code",
+          "claude-desktop",
+          "cursor",
+          "vscode"
+        ]
+      },
+      "options": [
+        "--client",
+        "--config-path",
+        "--env-file",
+        "--force",
+        "--help",
+        "--link",
+        "--no-pin",
+        "--write",
+        "-h"
+      ]
+    }
+  },
+  "top_level": {
+    "choices": {},
+    "options": [
+      "--help",
+      "--version",
+      "-h"
+    ]
+  }
+}

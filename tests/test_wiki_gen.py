@@ -37,6 +37,17 @@ def test_config_page_has_env_vars(tmp_path, monkeypatch):
     assert "`CAP_ALLOW_TRADING`" in md
 
 
+def test_config_page_lists_every_frozen_setting(tmp_path, monkeypatch):
+    import json
+
+    from capital_mcp.settings_names import all_setting_names
+
+    md = (_run(tmp_path, monkeypatch) / "Configuration-Reference.md").read_text(encoding="utf-8")
+    snapshot = json.loads((Path(__file__).parent / "snapshots" / "settings.json").read_text())
+    for name in sorted(set(snapshot) | set(all_setting_names())):
+        assert f"| `{name}` |" in md, f"{name} missing from the Configuration Reference"
+
+
 def test_error_page_lists_safety_errors(tmp_path, monkeypatch):
     md = (_run(tmp_path, monkeypatch) / "Error-Reference.md").read_text(encoding="utf-8")
     for e in ("TradingDisabledError", "EpicNotAllowedError", "DryRunError",

@@ -53,8 +53,9 @@ _CODE_MEANINGS = {
     "PREVIEW_EXPIRED": "The preview is older than its lifetime (`CAP_PREVIEW_CACHE_TTL_S`); create a new one.",
     "PREVIEW_CHECKS_FAILED": "The preview's safety checks did not all pass (for example the size limit or the allowlist), so it cannot be executed.",
     "PREVIEW_ALREADY_USED": "The preview was already executed; create a new preview to trade again.",
-    "INVALID_REQUEST": "Reserved by the SDK for arguments that fail validation.",
+    "INVALID_REQUEST": "Arguments failed validation and the call was refused locally, before anything was sent to the broker (for example an amendment with nothing to change).",
     "NOT_FOUND": "Reserved by the SDK for a requested item that does not exist.",
+    "INVALID_DURATION": "A `cap_stream_*` tool was asked for a `duration_s` outside the allowed range; returned as data with this `code`, before any stream is opened.",
     "INTERNAL_ERROR": "An unexpected local error, for example the shared SDK state file is locked by another process.",
 }
 
@@ -190,6 +191,24 @@ def _fmt_default(field) -> str:
     return f"`{d!r}`"
 
 
+# Settings read by this package (capital_mcp/cli.py) or by the SDK's credential loader,
+# not declared as SDK config fields. name -> (type, default, description)
+_MCP_SETTINGS = {
+    "CAP_ENV_FILE": ("str", "—", "Path of the `.env` file to read credentials from; wins over `./.env`, the `init` file and the SDK default file."),
+    "CAP_MCP_TRANSPORT": ("str", "`'stdio'`", "Transport for `capitalcom-mcp run` when `--transport` is not given: `stdio` or `http`."),
+    "CAP_MCP_HOST": ("str", "`'127.0.0.1'`", "Address the HTTP transport binds to when `--host` is not given."),
+    "CAP_MCP_PORT": ("int", "`8000`", "Port the HTTP transport listens on when `--port` is not given."),
+    "CAP_API_KEY_CMD": ("str", "—", "Command whose output supplies `CAP_API_KEY`; used only when `CAP_API_KEY` is not set in the process environment, and wins over a file value."),
+    "CAP_IDENTIFIER_CMD": ("str", "—", "Command whose output supplies `CAP_IDENTIFIER`; used only when `CAP_IDENTIFIER` is not set in the process environment, and wins over a file value."),
+    "CAP_API_PASSWORD_CMD": ("str", "—", "Command whose output supplies `CAP_API_PASSWORD`; used only when `CAP_API_PASSWORD` is not set in the process environment, and wins over a file value."),
+}
+
+_SETTING_NOTES = {
+    "cap_default_account_id": " Pins the account: the session always returns to it, and `cap_session_login` and `cap_session_switch_account` refuse any other account.",
+    "cap_ping_interval_s": " Reserved; currently has no effect.",
+}
+
+
 def _config_page() -> str:
     from capital_cli.sdk import CapitalComConfig
 
@@ -199,12 +218,27 @@ def _config_page() -> str:
         "secret-exec helpers). Names below are the env-var form.", "",
         "| Env var | Type | Default | Description |", "| --- | --- | --- | --- |",
     ]
-    for name, field in CapitalComConfig.model_fields.items():
+    from capital_mcp.settings_names import sdk_setting_names
+
+    for env_name in sdk_setting_names():
+        name = env_name.lower()
+        field = CapitalComConfig.model_fields[name]
         ann = _type_name(field.annotation)
         desc = (field.description or "").strip() or "—"
         if name == "cap_preview_reuse":
             desc += " In this release `ask` behaves like `block`."
+        note = _SETTING_NOTES.get(name, "")
+        if note:
+            desc = (note if desc == "—" else desc + " " + note.lstrip()).strip()
         out.append(f"| `{name.upper()}` | {_cell(ann)} | {_cell(_fmt_default(field))} | {_cell(desc)} |")
+    from capital_mcp.settings_names import MCP_SETTING_NAMES
+
+    missing = [n for n in MCP_SETTING_NAMES if n not in _MCP_SETTINGS]
+    if missing:
+        raise SystemExit(f"gen_wiki: no description for MCP-layer setting(s): {', '.join(missing)}")
+    for env_name in MCP_SETTING_NAMES:
+        typ, default, desc = _MCP_SETTINGS[env_name]
+        out.append(f"| `{env_name}` | {typ} | {default} | {_cell(desc)} |")
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -229,10 +263,12 @@ def _errors_page() -> str:
     ]
     for name in sorted(seen):
         out.append(f"| `{name}` | {_cell(seen[name] or '—')} |")
-    codes = [v for k, v in vars(errmod.ErrorCode).items() if k.isupper()]
+    from capital_mcp.error_codes import all_error_codes
+
+    codes = all_error_codes()
     missing = [c for c in codes if not _CODE_MEANINGS.get(c)]
     if missing:
-        raise SystemExit(f"gen_wiki: no meaning for SDK error code(s): {', '.join(missing)}")
+        raise SystemExit(f"gen_wiki: no meaning for error code(s): {', '.join(missing)}")
     out += [
         "",
         "## Error codes",

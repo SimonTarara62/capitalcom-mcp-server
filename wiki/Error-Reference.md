@@ -45,6 +45,7 @@ Errors from broker-backed tools reach the client as `<CODE>: <message>`, for exa
 | `PREVIEW_EXPIRED` | The preview is older than its lifetime (`CAP_PREVIEW_CACHE_TTL_S`); create a new one. |
 | `PREVIEW_CHECKS_FAILED` | The preview's safety checks did not all pass (for example the size limit or the allowlist), so it cannot be executed. |
 | `PREVIEW_ALREADY_USED` | The preview was already executed; create a new preview to trade again. |
-| `INVALID_REQUEST` | Reserved by the SDK for arguments that fail validation. |
+| `INVALID_REQUEST` | Arguments failed validation and the call was refused locally, before anything was sent to the broker (for example an amendment with nothing to change). |
 | `NOT_FOUND` | Reserved by the SDK for a requested item that does not exist. |
 | `INTERNAL_ERROR` | An unexpected local error, for example the shared SDK state file is locked by another process. |
+| `INVALID_DURATION` | A `cap_stream_*` tool was asked for a `duration_s` outside the allowed range; returned as data with this `code`, before any stream is opened. |

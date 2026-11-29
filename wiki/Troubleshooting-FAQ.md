@@ -40,7 +40,7 @@ of `uvx` in the entry's `command`: run `which uvx` in a terminal (for example
 
 The first launch of the bundle or of a `uvx` entry downloads Python packages,
 which can take longer than the client waits. Start it once in a terminal so the
-download is cached: `uvx capitalcom-mcp==0.8.0 doctor` (use the version your
+download is cached: `uvx capitalcom-mcp==0.8.1 doctor` (use the version your
 entry pins).
 
 ## "Trading is disabled" / `TradingDisabledError` or `EpicNotAllowedError`
@@ -100,7 +100,7 @@ actually happened. See "Ambiguous confirmations" in [[Safety Model]].
 it neither tracks the latest release nor stays fixed: what you get depends on
 what was cached. Use `uvx capitalcom-mcp@latest …` to refresh. For production
 or real-money use, pin the exact version in your client config, e.g.
-`"args": ["capitalcom-mcp==0.8.0"]` (CLI: `uvx capitalcom-mcp==0.8.0 run …`).
+`"args": ["capitalcom-mcp==0.8.1"]` (CLI: `uvx capitalcom-mcp==0.8.1 run …`).
 Pin to a version you've reviewed and bump deliberately after reading the
 CHANGELOG.
 

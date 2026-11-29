@@ -518,7 +518,7 @@
               }
             ],
             "default": null,
-            "description": "Account to make active after a fresh login (ids from cap_account_list); ignored when the existing session is reused."
+            "description": "Account to make active after login (ids from cap_account_list); applied to a reused session too."
           },
           "force": {
             "default": false,

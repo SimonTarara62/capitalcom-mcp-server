@@ -21,12 +21,15 @@ def fake_app():
     session.login = AsyncMock(return_value={"accountId": "TEST123"})
     session.ping = AsyncMock(return_value={"status": "OK"})
     session.logout = AsyncMock(return_value=None)
+    session.switch_account = AsyncMock(return_value={})
     session.get_status = MagicMock(
         return_value=SimpleNamespace(
             model_dump=lambda: {"logged_in": True, "account_id": "TEST123"},
             account_id="TEST123",
         )
     )
+
+    session.config = SimpleNamespace(cap_default_account_id=None)
 
     app = SimpleNamespace(
         session=session,
@@ -35,7 +38,8 @@ def fake_app():
         watchlists=AsyncMock(),
         trading=AsyncMock(),
         stream=MagicMock(),  # iterators set per-test
-        config=SimpleNamespace(cap_env=SimpleNamespace(value="demo"), cap_ws_enabled=False),
+        config=SimpleNamespace(cap_env=SimpleNamespace(value="demo"), cap_ws_enabled=False, cap_preview_cache_ttl_s=120,
+                               cap_default_account_id=None),
         risk_policy=SimpleNamespace(
             allow_trading=False,
             allowed_epics=["GOLD", "SILVER"],

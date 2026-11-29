@@ -145,3 +145,43 @@ async def test_stream_error_code_is_none_for_other_exceptions(
     assert "code" in result.data
     assert result.data["code"] is None
     assert result.data["message"] == "boom"
+
+
+async def test_stream_alerts_caps_results_and_flags_truncation(client, fake_app):
+    fake_app.stream.prices = lambda epics, duration=300.0: _aiter(
+        [_tick("GOLD", 2050, 2052) for _ in range(250)]
+    )
+    result = await client.call_tool(
+        "cap_stream_alerts",
+        {"alerts": {"GOLD": {"level": 2049.0, "direction": "ABOVE"}}, "duration_s": 1.0},
+    )
+    assert len(result.data["triggered_alerts"]) == 100
+    assert result.data["alerts_triggered"] == 250
+    assert result.data["truncated"] is True
+
+
+async def test_stream_alerts_not_truncated_when_few(client, fake_app):
+    fake_app.stream.prices = lambda epics, duration=300.0: _aiter(
+        [_tick("GOLD", 2050, 2052) for _ in range(3)]
+    )
+    result = await client.call_tool(
+        "cap_stream_alerts",
+        {"alerts": {"GOLD": {"level": 2049.0, "direction": "ABOVE"}}, "duration_s": 1.0},
+    )
+    assert len(result.data["triggered_alerts"]) == 3
+    assert result.data["alerts_triggered"] == 3
+    assert result.data["truncated"] is False
+
+
+@pytest.mark.parametrize(("n", "flag"), [(100, False), (101, True)])
+async def test_stream_alerts_truncated_boundary(client, fake_app, n, flag):
+    fake_app.stream.prices = lambda epics, duration=300.0: _aiter(
+        [_tick("GOLD", 2050, 2052) for _ in range(n)]
+    )
+    result = await client.call_tool(
+        "cap_stream_alerts",
+        {"alerts": {"GOLD": {"level": 2049.0, "direction": "ABOVE"}}, "duration_s": 1.0},
+    )
+    assert len(result.data["triggered_alerts"]) == 100
+    assert result.data["alerts_triggered"] == n
+    assert result.data["truncated"] is flag

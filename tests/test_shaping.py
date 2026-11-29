@@ -1,6 +1,15 @@
 import json
 
-from capital_mcp.shaping import compact_candles, invalid_duration, with_account
+import pytest
+from fastmcp.exceptions import ToolError
+
+from capital_mcp.shaping import (
+    MAX_ALERT_RESULTS,
+    compact_candles,
+    invalid_duration,
+    require_changes,
+    with_account,
+)
 
 
 def _candle(t, o, h, low, c, v=7):
@@ -144,3 +153,20 @@ def test_with_account_refuses_existing_account_key():
 
     with pytest.raises(ValueError):
         with_account({"account": "x"}, environment="demo", account_id="A")
+
+
+def test_require_changes_refuses_all_none():
+    with pytest.raises(ToolError) as exc:
+        require_changes({"stop_level": None, "level": None}, tool="cap_x")
+    assert str(exc.value) == (
+        "INVALID_REQUEST: cap_x needs at least one field to change: stop_level, level."
+    )
+
+
+def test_require_changes_accepts_falsy_real_values():
+    require_changes({"trailing_stop": False, "level": None}, tool="cap_x")
+    require_changes({"level": 0}, tool="cap_x")
+
+
+def test_max_alert_results():
+    assert MAX_ALERT_RESULTS == 100

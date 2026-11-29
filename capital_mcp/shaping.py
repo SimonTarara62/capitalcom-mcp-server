@@ -5,8 +5,11 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from fastmcp.exceptions import ToolError
+
 MAX_STREAM_DURATION_S = 600.0
 DEFAULT_STREAM_DURATION_S = 30.0
+MAX_ALERT_RESULTS = 100
 
 _PRICE_COLUMNS = ["t", "o", "h", "l", "c", "v"]
 
@@ -65,3 +68,12 @@ def with_account(
     if "account" in result:
         raise ValueError("result already has an 'account' key")
     return {**result, "account": {"environment": environment, "account_id": account_id}}
+
+
+def require_changes(fields: dict[str, Any], *, tool: str) -> None:
+    """Refuse locally when every field is None (nothing to change); falsy real values count."""
+    if all(v is None for v in fields.values()):
+        raise ToolError(
+            f"INVALID_REQUEST: {tool} needs at least one field to change: "
+            f"{', '.join(fields)}."
+        )

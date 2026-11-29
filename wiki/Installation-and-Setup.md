@@ -25,7 +25,7 @@ pipx install capitalcom-mcp
 ```
 
 For production or real-money use, pin the exact version in your client
-config (e.g. `capitalcom-mcp==0.8.0`) so an unexpected upstream release can't
+config (e.g. `capitalcom-mcp==0.8.1`) so an unexpected upstream release can't
 change tool behavior under you — see the README's pinning note and
 [[Configuration Reference]].
 
