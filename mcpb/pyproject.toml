@@ -3,4 +3,4 @@ name = "capitalcom-mcp-bundle"
 version = "0.0.0"
 description = "Launcher project for the capitalcom-mcp MCPB bundle (not published)"
 requires-python = ">=3.11"
-dependencies = ["capitalcom-mcp==0.8.0"]
+dependencies = ["capitalcom-mcp==0.8.1"]

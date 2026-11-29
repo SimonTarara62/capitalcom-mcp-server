@@ -2,7 +2,7 @@
   "manifest_version": "0.4",
   "name": "capitalcom-mcp",
   "display_name": "Capital.com MCP (unofficial)",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Unofficial Model Context Protocol server for the Capital.com Open API: market data, account info and guarded trading tools.",
   "author": {"name": "Simon Tarara"},
   "repository": {"type": "git", "url": "https://github.com/SimonTarara62/capitalcom-mcp-server"},

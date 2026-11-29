@@ -6,6 +6,36 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.1] - 2026-11-29
+
+0.8.1 is a pre-freeze cleanup. No tool, resource, prompt or parameter was added,
+removed or renamed, and no default changed.
+
+### Fixed
+- `cap_session_login` and `cap_session_switch_account` now refuse to switch away
+  from the account pinned by `CAP_DEFAULT_ACCOUNT_ID` (`INVALID_REQUEST`).
+  Before, the switch was reported as done and silently undone by the next call,
+  so you could keep trading on an account you thought you had left.
+- `cap_session_login` with `account_id` now ends on that account even when it
+  reuses an existing session.
+- `cap_trade_positions_amend`, `cap_trade_orders_amend` and
+  `cap_account_preferences_set` refuse a call with nothing to change
+  (`INVALID_REQUEST`) instead of sending an empty request to the broker.
+- Previews report their real remaining lifetime in `expires_in_seconds`; it was
+  always 120.
+- `cap://market-cache/{epic}` now reports the market's dealing rules (it read
+  them from the wrong place).
+- `cap_stream_alerts` returns at most 100 triggered alerts and adds `truncated`;
+  `alerts_triggered` still counts all of them.
+
+### Changed
+- The stability contract (`docs/api-stability.md`) now also covers error codes,
+  `CAP_*` setting names, CLI subcommands and options, and the credentials lookup
+  order, each enforced by a test. The MCPB bundle is explicitly outside the
+  promise.
+- One parameter description changed: `cap_session_login.account_id` now says the
+  account is applied to a reused session too (it said it was ignored).
+
 ## [0.8.0] - 2026-11-29
 
 0.8.0 makes installation easier. No tool or parameter changed. One behaviour
@@ -239,7 +269,8 @@ change: where the server looks for credentials (see Fixed).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.1...HEAD
+[0.8.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.5.0...v0.6.0
