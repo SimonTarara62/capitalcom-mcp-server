@@ -68,6 +68,15 @@ def _params_table(input_schema: dict | None) -> str:
     return "\n".join(rows) + "\n"
 
 
+def _marker(t) -> str:
+    ann = t.annotations
+    if ann is not None and ann.read_only_hint:
+        return "Read-only"
+    if ann is not None and ann.destructive_hint:
+        return "Changes state (destructive)"
+    return "Changes state"
+
+
 async def _tools_page(client) -> str:
     tools = sorted(await client.list_tools(), key=lambda t: (_category(t.name), t.name))
     out = [
@@ -81,7 +90,11 @@ async def _tools_page(client) -> str:
         if cat != current:
             out += ["", f"## {cat}", ""]
             current = cat
-        out += [f"### `{t.name}`", "", (t.description or "").strip(), "", _params_table(t.input_schema)]
+        out += [
+            f"### `{t.name}`", "",
+            f"**{t.title}** · {_marker(t)}", "",
+            (t.description or "").strip(), "", _params_table(t.input_schema),
+        ]
     return "\n".join(out).rstrip() + "\n"
 
 

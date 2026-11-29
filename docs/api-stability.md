@@ -61,6 +61,8 @@ The surface is locked by an automated snapshot
 accidental change to a tool schema, resource URI, or prompt argument **fails
 CI** until either reverted or explicitly re-frozen with a CHANGELOG entry.
 
+Tool titles and annotations (read-only, destructive, idempotent and open-world hints) are part of the snapshot; they describe the tool and may be corrected in a minor release.
+
 ## The one naming exception
 
 Every tool is prefixed `cap_` **except** `search` and `fetch`. Those two

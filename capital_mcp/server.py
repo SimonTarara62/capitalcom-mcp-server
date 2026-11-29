@@ -21,6 +21,7 @@ from capital_cli.services.confirmations import get_confirmation, wait_for_confir
 from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
+from mcp.types import ToolAnnotations
 
 from .context import get_app, lifespan
 from .serialization import preview_to_dict
@@ -102,18 +103,39 @@ def _version() -> str:
     return __version__
 
 
+# Tool behaviour hints (MCP ToolAnnotations). Every tool sets all four explicitly.
+_READ_ONLY = ToolAnnotations(
+    read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=True
+)
+_READ_ONLY_LOCAL = ToolAnnotations(
+    read_only_hint=True, destructive_hint=False, idempotent_hint=True, open_world_hint=False
+)
+_STATE_CHANGE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=True
+)
+_STATE_IDEMPOTENT = ToolAnnotations(
+    read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=True
+)
+_DESTRUCTIVE = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=True
+)
+_DESTRUCTIVE_IDEMPOTENT = ToolAnnotations(
+    read_only_hint=False, destructive_hint=True, idempotent_hint=True, open_world_hint=True
+)
+
+
 # ============================================================
 # Session tools
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="Get session status", annotations=_READ_ONLY_LOCAL)
 async def cap_session_status() -> dict[str, Any]:
     """Get current session status (login state, account, token expiry). No auth required."""
     return get_app().session.get_status().model_dump()
 
 
-@mcp.tool()
+@mcp.tool(title="Log in", annotations=_STATE_IDEMPOTENT)
 async def cap_session_login(force: bool = False, account_id: str | None = None) -> dict[str, Any]:
     """Create or verify a session. force=true re-logs in; account_id switches account."""
     app = get_app()
@@ -122,7 +144,7 @@ async def cap_session_login(force: bool = False, account_id: str | None = None) 
     return data
 
 
-@mcp.tool()
+@mcp.tool(title="Ping session", annotations=_READ_ONLY)
 async def cap_session_ping() -> dict[str, Any]:
     """Keep the session alive (extends timeout). Requires authentication."""
     app = get_app()
@@ -130,14 +152,14 @@ async def cap_session_ping() -> dict[str, Any]:
     return await app.session.ping()
 
 
-@mcp.tool()
+@mcp.tool(title="Log out", annotations=_STATE_IDEMPOTENT)
 async def cap_session_logout() -> dict[str, str]:
     """End the session and clear tokens. Requires authentication."""
     await get_app().session.logout()
     return {"message": "Logged out successfully"}
 
 
-@mcp.tool()
+@mcp.tool(title="Switch account", annotations=_STATE_IDEMPOTENT)
 async def cap_session_switch_account(account_id: str) -> dict[str, Any]:
     """Switch the active trading account by ID. Requires authentication."""
     app = get_app()
@@ -152,7 +174,7 @@ async def cap_session_switch_account(account_id: str) -> dict[str, Any]:
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="Search markets", annotations=_READ_ONLY)
 async def cap_market_search(
     search_term: str | None = None,
     epics: list[str] | None = None,
@@ -165,7 +187,7 @@ async def cap_market_search(
     return await app.markets.search(search_term, epics=epics_param, limit=limit)
 
 
-@mcp.tool()
+@mcp.tool(title="Get market details", annotations=_READ_ONLY)
 async def cap_market_get(epic: str) -> dict[str, Any]:
     """Get full market details and dealing rules for an EPIC."""
     app = get_app()
@@ -173,7 +195,7 @@ async def cap_market_get(epic: str) -> dict[str, Any]:
     return await app.markets.get(epic)
 
 
-@mcp.tool()
+@mcp.tool(title="Browse market categories", annotations=_READ_ONLY)
 async def cap_market_navigation_root() -> dict[str, Any]:
     """Get the root market-navigation tree (categories)."""
     app = get_app()
@@ -181,7 +203,7 @@ async def cap_market_navigation_root() -> dict[str, Any]:
     return await app.markets.navigation_root()
 
 
-@mcp.tool()
+@mcp.tool(title="Browse market category", annotations=_READ_ONLY)
 async def cap_market_navigation_node(node_id: str) -> dict[str, Any]:
     """Get child nodes/markets under a navigation node."""
     app = get_app()
@@ -189,7 +211,7 @@ async def cap_market_navigation_node(node_id: str) -> dict[str, Any]:
     return await app.markets.navigation_node(node_id)
 
 
-@mcp.tool()
+@mcp.tool(title="Get historical prices", annotations=_READ_ONLY)
 async def cap_market_prices(
     epic: str,
     resolution: str = "MINUTE_15",
@@ -205,7 +227,7 @@ async def cap_market_prices(
     )
 
 
-@mcp.tool()
+@mcp.tool(title="Get client sentiment", annotations=_READ_ONLY)
 async def cap_market_sentiment(market_id: str) -> dict[str, Any]:
     """Get client sentiment (long vs short %) for a market."""
     app = get_app()
@@ -218,7 +240,7 @@ async def cap_market_sentiment(market_id: str) -> dict[str, Any]:
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="List accounts", annotations=_READ_ONLY)
 async def cap_account_list() -> dict[str, Any]:
     """List all trading accounts (balance, currency, type). Requires authentication."""
     app = get_app()
@@ -228,7 +250,7 @@ async def cap_account_list() -> dict[str, Any]:
     return data
 
 
-@mcp.tool()
+@mcp.tool(title="Get account preferences", annotations=_READ_ONLY)
 async def cap_account_preferences_get() -> dict[str, Any]:
     """Get account preferences (hedging mode, per-asset-class leverage)."""
     app = get_app()
@@ -236,7 +258,7 @@ async def cap_account_preferences_get() -> dict[str, Any]:
     return await app.accounts.get_preferences()
 
 
-@mcp.tool()
+@mcp.tool(title="Update account preferences", annotations=_DESTRUCTIVE_IDEMPOTENT)
 async def cap_account_preferences_set(
     hedging_mode: bool | None = None,
     leverages: dict[str, int] | None = None,
@@ -250,7 +272,7 @@ async def cap_account_preferences_set(
     )
 
 
-@mcp.tool()
+@mcp.tool(title="Get account activity history", annotations=_READ_ONLY)
 async def cap_account_history_activity(
     from_date: str | None = None,
     to_date: str | None = None,
@@ -270,7 +292,7 @@ async def cap_account_history_activity(
     )
 
 
-@mcp.tool()
+@mcp.tool(title="Get transaction history", annotations=_READ_ONLY)
 async def cap_account_history_transactions(
     from_date: str | None = None,
     to_date: str | None = None,
@@ -285,7 +307,7 @@ async def cap_account_history_transactions(
     )
 
 
-@mcp.tool()
+@mcp.tool(title="Top up demo account", annotations=_STATE_CHANGE)
 async def cap_account_demo_topup(amount: float, confirm: bool = False) -> dict[str, Any]:
     """Top up the demo account balance (DEMO ONLY). The SDK enforces demo + confirm."""
     app = get_app()
@@ -298,7 +320,7 @@ async def cap_account_demo_topup(amount: float, confirm: bool = False) -> dict[s
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="List open positions", annotations=_READ_ONLY)
 async def cap_trade_positions_list() -> dict[str, Any]:
     """List all open positions (P&L, direction, size, attached orders)."""
     app = get_app()
@@ -306,7 +328,7 @@ async def cap_trade_positions_list() -> dict[str, Any]:
     return await app.trading.list_positions()
 
 
-@mcp.tool()
+@mcp.tool(title="Get position", annotations=_READ_ONLY)
 async def cap_trade_positions_get(deal_id: str) -> dict[str, Any]:
     """Get a single position's details by deal ID."""
     app = get_app()
@@ -314,7 +336,7 @@ async def cap_trade_positions_get(deal_id: str) -> dict[str, Any]:
     return await app.trading.get_position(deal_id)
 
 
-@mcp.tool()
+@mcp.tool(title="List working orders", annotations=_READ_ONLY)
 async def cap_trade_orders_list() -> dict[str, Any]:
     """List all working orders (pending LIMIT/STOP that haven't triggered)."""
     app = get_app()
@@ -322,14 +344,14 @@ async def cap_trade_orders_list() -> dict[str, Any]:
     return await app.trading.list_orders()
 
 
-@mcp.tool()
+@mcp.tool(title="Get deal confirmation", annotations=_READ_ONLY)
 async def cap_trade_confirm_get(deal_reference: str) -> dict[str, Any]:
     """Get deal-confirmation status (ACCEPTED/REJECTED/pending) for a deal reference."""
     await get_app().session.ensure_logged_in()
     return await get_confirmation(deal_reference)
 
 
-@mcp.tool()
+@mcp.tool(title="Wait for deal confirmation", annotations=_READ_ONLY)
 async def cap_trade_confirm_wait(
     deal_reference: str,
     timeout_s: float = 15.0,
@@ -347,7 +369,7 @@ async def cap_trade_confirm_wait(
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="Preview position", annotations=_READ_ONLY)
 async def cap_trade_preview_position(
     epic: str,
     direction: str,
@@ -381,7 +403,7 @@ async def cap_trade_preview_position(
     return preview_to_dict(preview)
 
 
-@mcp.tool()
+@mcp.tool(title="Preview working order", annotations=_READ_ONLY)
 async def cap_trade_preview_working_order(
     epic: str,
     direction: str,
@@ -426,7 +448,7 @@ async def cap_trade_preview_working_order(
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="Execute previewed position", annotations=_DESTRUCTIVE)
 async def cap_trade_execute_position(
     preview_id: str,
     confirm: bool = False,
@@ -441,7 +463,7 @@ async def cap_trade_execute_position(
     )
 
 
-@mcp.tool()
+@mcp.tool(title="Execute previewed working order", annotations=_DESTRUCTIVE)
 async def cap_trade_execute_working_order(
     preview_id: str,
     confirm: bool = False,
@@ -456,7 +478,7 @@ async def cap_trade_execute_working_order(
     )
 
 
-@mcp.tool()
+@mcp.tool(title="Close position", annotations=_DESTRUCTIVE)
 async def cap_trade_positions_close(
     deal_id: str,
     confirm: bool = False,
@@ -471,7 +493,7 @@ async def cap_trade_positions_close(
     )
 
 
-@mcp.tool()
+@mcp.tool(title="Cancel working order", annotations=_DESTRUCTIVE)
 async def cap_trade_orders_cancel(
     deal_id: str,
     confirm: bool = False,
@@ -491,7 +513,7 @@ async def cap_trade_orders_cancel(
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="Amend position", annotations=_DESTRUCTIVE_IDEMPOTENT)
 async def cap_trade_positions_amend(
     deal_id: str,
     stop_level: float | None = None,
@@ -525,7 +547,7 @@ async def cap_trade_positions_amend(
     )
 
 
-@mcp.tool()
+@mcp.tool(title="Amend working order", annotations=_DESTRUCTIVE_IDEMPOTENT)
 async def cap_trade_orders_amend(
     deal_id: str,
     level: float | None = None,
@@ -564,7 +586,7 @@ async def cap_trade_orders_amend(
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="List watchlists", annotations=_READ_ONLY)
 async def cap_watchlists_list() -> dict[str, Any]:
     """List all watchlists (IDs and names)."""
     app = get_app()
@@ -572,7 +594,7 @@ async def cap_watchlists_list() -> dict[str, Any]:
     return await app.watchlists.list()
 
 
-@mcp.tool()
+@mcp.tool(title="Get watchlist", annotations=_READ_ONLY)
 async def cap_watchlists_get(watchlist_id: str) -> dict[str, Any]:
     """Get a watchlist's details including its markets."""
     app = get_app()
@@ -580,7 +602,7 @@ async def cap_watchlists_get(watchlist_id: str) -> dict[str, Any]:
     return await app.watchlists.get(watchlist_id)
 
 
-@mcp.tool()
+@mcp.tool(title="Create watchlist", annotations=_STATE_CHANGE)
 async def cap_watchlists_create(name: str, confirm: bool = False) -> dict[str, Any]:
     """Create a new watchlist (1-100 chars). Requires confirm when configured."""
     app = get_app()
@@ -588,7 +610,7 @@ async def cap_watchlists_create(name: str, confirm: bool = False) -> dict[str, A
     return await app.watchlists.create(name, confirm=confirm)
 
 
-@mcp.tool()
+@mcp.tool(title="Add market to watchlist", annotations=_STATE_CHANGE)
 async def cap_watchlists_add_market(
     watchlist_id: str, epic: str, confirm: bool = False
 ) -> dict[str, Any]:
@@ -598,7 +620,7 @@ async def cap_watchlists_add_market(
     return await app.watchlists.add_market(watchlist_id, epic, confirm=confirm)
 
 
-@mcp.tool()
+@mcp.tool(title="Remove market from watchlist", annotations=_DESTRUCTIVE)
 async def cap_watchlists_remove_market(
     watchlist_id: str, epic: str, confirm: bool = False
 ) -> dict[str, Any]:
@@ -608,7 +630,7 @@ async def cap_watchlists_remove_market(
     return await app.watchlists.remove_market(watchlist_id, epic, confirm=confirm)
 
 
-@mcp.tool()
+@mcp.tool(title="Delete watchlist", annotations=_DESTRUCTIVE)
 async def cap_watchlists_delete(watchlist_id: str, confirm: bool = False) -> dict[str, Any]:
     """Delete a watchlist. Requires confirm when configured."""
     app = get_app()
@@ -621,7 +643,7 @@ async def cap_watchlists_delete(watchlist_id: str, confirm: bool = False) -> dic
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="Stream live prices", annotations=_READ_ONLY)
 async def cap_stream_prices(
     epics: list[str],
     duration_s: float = 300.0,
@@ -657,7 +679,7 @@ async def cap_stream_prices(
         return {"error": "Streaming failed", "message": str(e), "ticks_before_error": len(ticks)}
 
 
-@mcp.tool()
+@mcp.tool(title="Stream live candles", annotations=_READ_ONLY)
 async def cap_stream_candles(
     epics: list[str],
     resolutions: list[str],
@@ -702,7 +724,7 @@ async def cap_stream_candles(
         return {"error": "Streaming failed", "message": str(e), "bars_before_error": len(bars)}
 
 
-@mcp.tool()
+@mcp.tool(title="Stream price alerts", annotations=_READ_ONLY)
 async def cap_stream_alerts(
     alerts: dict[str, dict[str, Any]],
     duration_s: float = 300.0,
@@ -756,7 +778,7 @@ async def cap_stream_alerts(
         }
 
 
-@mcp.tool()
+@mcp.tool(title="Stream portfolio updates", annotations=_READ_ONLY)
 async def cap_stream_portfolio(
     duration_s: float = 300.0,
     update_interval_s: float = 5.0,
@@ -1674,7 +1696,7 @@ async def live_portfolio_monitor(
 # ============================================================
 
 
-@mcp.tool()
+@mcp.tool(title="Search markets (ChatGPT)", annotations=_READ_ONLY)
 async def search(query: str) -> dict[str, Any]:
     """ChatGPT Deep Research: search Capital.com markets. Returns {results:[{id,title,url}]}."""
     app = get_app()
@@ -1692,7 +1714,7 @@ async def search(query: str) -> dict[str, Any]:
     return {"results": results}
 
 
-@mcp.tool()
+@mcp.tool(title="Fetch market (ChatGPT)", annotations=_READ_ONLY)
 async def fetch(id: str) -> dict[str, Any]:
     """ChatGPT Deep Research: fetch a market's details. Returns {id,title,text,url,metadata}."""
     app = get_app()

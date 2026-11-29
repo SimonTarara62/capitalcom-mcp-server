@@ -42,3 +42,16 @@ def test_error_page_lists_safety_errors(tmp_path, monkeypatch):
     for e in ("TradingDisabledError", "EpicNotAllowedError", "DryRunError",
               "ConfirmRequiredError", "RiskLimitError"):
         assert f"`{e}`" in md
+
+
+def test_tools_page_shows_title_and_marker(tmp_path, monkeypatch):
+    md = (_run(tmp_path, monkeypatch) / "Tools-Reference.md").read_text(encoding="utf-8")
+
+    def section(name):
+        return md.split(f"### `{name}`")[1].split("### `")[0]
+
+    assert "Changes state (destructive)" in section("cap_trade_execute_position")
+    assert "**Execute previewed position**" in section("cap_trade_execute_position")
+    assert "Read-only" in section("cap_market_get")
+    assert "Changes state" in section("cap_watchlists_create")
+    assert "destructive" not in section("cap_watchlists_create")
