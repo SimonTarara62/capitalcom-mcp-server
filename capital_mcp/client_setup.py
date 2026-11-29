@@ -93,10 +93,10 @@ def _reject_constant(name: str) -> Any:
     raise ValueError(f"unsupported constant {name}")
 
 
-def _load_existing(path: Path) -> dict[str, Any]:
+def _load_existing(path: Path, raw: bytes) -> dict[str, Any]:
     try:
-        text = path.read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError as exc:
         raise SetupError(f"cannot read {path} ({exc}); file left untouched") from exc
     if text.startswith("﻿"):
         raise SetupError(
@@ -115,16 +115,22 @@ def _load_existing(path: Path) -> dict[str, Any]:
     return doc
 
 
-def _atomic_write(path: Path, text: str, mode: int | None) -> None:
+def _atomic_write(
+    path: Path, data: bytes, mode: int | None, seen: os.stat_result | None
+) -> None:
     fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=path.parent)
     tmp = Path(tmp_name)
     try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
-            fh.write(text)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
             fh.flush()
             os.fsync(fh.fileno())
         if mode is not None:
             tmp.chmod(mode)
+        if seen is not None:
+            now_stat = path.stat()
+            if now_stat.st_size != seen.st_size or now_stat.st_mtime_ns != seen.st_mtime_ns:
+                raise SetupError(f"{path} changed while it was being updated; not touching it.")
         os.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
@@ -139,6 +145,8 @@ def merge_into_file(
     if client == "claude-code":
         raise SetupError("Claude Code is configured with a command, not a file.")
     path = Path(path)
+    if path.is_symlink() and not path.exists():
+        raise SetupError(f"{path} is a symlink and the symlink target does not exist; not creating it.")
     if path.is_symlink() or path.exists():
         path = path.resolve()
     if path.exists() and not path.is_file():
@@ -146,8 +154,15 @@ def merge_into_file(
 
     backup: Path | None = None
     mode: int | None = None
+    seen: os.stat_result | None = None
+    raw = b""
     if path.exists():
-        doc = _load_existing(path)
+        try:
+            seen = path.stat()
+            raw = path.read_bytes()
+        except OSError as exc:
+            raise SetupError(f"cannot read {path} ({exc}); file left untouched") from exc
+        doc = _load_existing(path, raw)
         servers = doc.get(key)
         if key in doc and not isinstance(servers, dict):
             raise SetupError(f"{path}: {key!r} is not a JSON object; not touching it.")
@@ -159,23 +174,41 @@ def merge_into_file(
             )
         servers[SERVER_KEY] = entry
         doc[key] = servers
-        mode = path.stat().st_mode & 0o7777
-        backup = path.with_name(f"{path.name}.bak-{now.strftime('%Y%m%d-%H%M%S')}")
-        if backup.exists():
-            raise SetupError(f"backup {backup} already exists; try again in a second.")
-        try:
-            shutil.copy2(path, backup)
-        except OSError as exc:
-            raise SetupError(f"cannot write backup {backup} ({exc}); file left untouched") from exc
+        mode = seen.st_mode & 0o7777
     else:
         doc = config_document(client, entry)
 
-    text = json.dumps(doc, indent=2, ensure_ascii=False) + "\n"
+    # Build and encode the new content BEFORE touching the disk.
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        _atomic_write(path, text, mode)
-    except OSError as exc:
+        text = json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
+        data = text.encode("utf-8")
+    except (ValueError, UnicodeError) as exc:
+        raise SetupError(
+            f"{path} contains values that cannot be written back safely ({exc}); "
+            "not touching it."
+        ) from exc
+
+    if seen is not None:
+        backup = path.with_name(f"{path.name}.bak-{now.strftime('%Y%m%d-%H%M%S')}")
+        if backup.exists():
+            raise SetupError(f"backup {backup} already exists; try again in a second.")
+    try:
+        if backup is not None:
+            try:
+                shutil.copy2(path, backup)
+                if backup.read_bytes() != raw:
+                    raise SetupError(f"backup {backup} does not match the original; not touching it.")
+            except OSError as exc:
+                raise SetupError(
+                    f"cannot write backup {backup} ({exc}); file left untouched"
+                ) from exc
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            _atomic_write(path, data, mode, seen)
+        except OSError as exc:
+            raise SetupError(f"cannot write {path} ({exc}); file left untouched") from exc
+    except SetupError:
         if backup is not None:
             backup.unlink(missing_ok=True)
-        raise SetupError(f"cannot write {path} ({exc}); file left untouched") from exc
+        raise
     return backup

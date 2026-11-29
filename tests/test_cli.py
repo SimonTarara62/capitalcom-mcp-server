@@ -215,6 +215,76 @@ def _no_default_env(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", tmp_path / "absent" / ".env")
 
 
+def test_setup_always_points_at_default_env_file(monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    cli.main(["setup", "--client", "cursor"])
+    out = capsys.readouterr().out
+    default = str(tmp_path / "absent" / ".env")
+    assert default in out
+    assert f"this entry reads {default}; run `capitalcom-mcp init` to create it." in out
+
+
+def test_setup_default_env_found_message(monkeypatch, tmp_path, capsys):
+    env = tmp_path / ".env"
+    env.write_text("x=1\n")
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", env)
+    cli.main(["setup", "--client", "cursor"])
+    assert f"this entry reads {env} (found)." in capsys.readouterr().out
+
+
+def test_setup_relative_env_file_is_absolute(monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    cli.main(["setup", "--client", "cursor", "--env-file", "rel/.env"])
+    assert str(tmp_path.resolve() / "rel" / ".env") in capsys.readouterr().out
+
+
+def test_setup_tilde_config_path_expanded(monkeypatch, tmp_path):
+    _no_default_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path))
+    rc = cli.main(["setup", "--client", "cursor", "--write", "--config-path", "~/m.json"])
+    assert rc == 0
+    assert (tmp_path / "m.json").is_file()
+
+
+def test_setup_vscode_mentions_workspace(monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    monkeypatch.chdir(tmp_path)
+    cli.main(["setup", "--client", "vscode"])
+    out = capsys.readouterr().out
+    assert "workspace" in out
+    assert "run this from your project folder" in out
+
+
+def test_setup_existing_file_prints_only_entry(monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    target = tmp_path / "mcp.json"
+    target.write_text("{}")
+    cli.main(["setup", "--client", "cursor", "--config-path", str(target)])
+    out = capsys.readouterr().out
+    assert "Merge the `capitalcom` entry into" in out
+    assert '"capitalcom": {' in out
+    assert "Create " not in out
+    assert '\n"mcpServers": {\n' in out
+
+
+def test_setup_win32_claude_code_quoting_note(monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    monkeypatch.setattr(cli.sys, "platform", "win32")
+    cli.main(["setup", "--client", "claude-code"])
+    assert "POSIX shells and PowerShell" in capsys.readouterr().out
+
+
+def test_init_hint_points_at_setup(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli, "_prompt", lambda label, default=None: default or "x")
+    monkeypatch.setattr(cli, "_prompt_secret", lambda label: "s")
+    cli.main(["init", "--path", str(tmp_path / ".env")])
+    out = capsys.readouterr().out
+    assert "capitalcom-mcp setup --client" in out
+    assert '"args": ["capitalcom-mcp"]' not in out
+
+
 @pytest.mark.parametrize("client", ["claude-desktop", "claude-code", "cursor", "vscode"])
 def test_setup_prints_without_secrets(client, monkeypatch, tmp_path, capsys):
     _no_default_env(monkeypatch, tmp_path)
@@ -243,7 +313,7 @@ def test_setup_no_pin_and_env_file(monkeypatch, tmp_path, capsys):
     assert "/e/.env" in out
 
 
-def test_setup_uses_default_env_file_when_present(monkeypatch, tmp_path, capsys):
+def test_setup_default_env_never_leaks_content(monkeypatch, tmp_path, capsys):
     env = tmp_path / ".env"
     env.write_text("CAP_API_KEY=secret-value\n")
     monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", env)

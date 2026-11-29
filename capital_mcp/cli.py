@@ -208,14 +208,10 @@ def cmd_init(args: argparse.Namespace) -> int:
         target, env=env, api_key=api_key, identifier=identifier, api_password=api_password
     )
     print(f"\nWrote {written} (mode 0600)")
-    print("\nAdd this to your MCP client config (no secrets in the client file):\n")
-    print(
-        '  "capitalcom": {\n'
-        '    "command": "uvx",\n'
-        '    "args": ["capitalcom-mcp"],\n'
-        f'    "env": {{ "CAP_ENV_FILE": "{written}" }}\n'
-        "  }"
-    )
+    print("\nNext, add the server to your MCP client (no secrets go into the client file):")
+    print("  capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode>")
+    if target != DEFAULT_ENV_PATH:
+        print(f"  (add --env-file {written} since you chose a custom path)")
     return 0
 
 
@@ -234,15 +230,17 @@ def cmd_setup(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
-    env_file = args.env_file
-    if env_file is None and DEFAULT_ENV_PATH.is_file():
-        env_file = str(DEFAULT_ENV_PATH)
+    if args.env_file is not None:
+        env_path = Path(args.env_file).expanduser().resolve()
+    else:
+        env_path = DEFAULT_ENV_PATH
+    env_file = str(env_path)
     entry = client_setup.server_entry(
         client, version=__version__, pin=not args.no_pin, env_file=env_file
     )
     path: Path | None
     if args.config_path:
-        path = Path(args.config_path)
+        path = Path(args.config_path).expanduser()
     else:
         path = client_setup.default_config_path(
             client, platform=sys.platform, home=Path.home(), env=os.environ, cwd=Path.cwd()
@@ -257,6 +255,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
             print(f"x {exc}", file=sys.stderr)
             return 1
         print(f"Wrote {path}")
+        if client == "vscode" and not args.config_path:
+            print(f"This is the VS Code workspace config for {Path.cwd()}.")
         if backup:
             print(f"Backup of the previous file: {backup}")
         print("Restart the client to load it.")
@@ -264,10 +264,30 @@ def cmd_setup(args: argparse.Namespace) -> int:
     if client == "claude-code":
         print("Run this command to add the server to Claude Code:\n")
         print(client_setup.claude_code_command(entry))
+        if sys.platform == "win32":
+            print("\nNote: the quoting above is for POSIX shells and PowerShell (not cmd.exe).")
     else:
-        print(f"Add this to {path} (or use --write to do it for you):\n")
-        print(json.dumps(client_setup.config_document(client, entry), indent=2))
-    print("\nCredentials: run `capitalcom-mcp init` once; no secrets go into the client config.")
+        assert path is not None
+        if client == "vscode" and not args.config_path:
+            print(
+                f"VS Code workspace config for {Path.cwd()} "
+                "(run this from your project folder).\n"
+            )
+        document = json.dumps(client_setup.config_document(client, entry), indent=2)
+        if path.is_file():
+            print(f"Merge the `capitalcom` entry into {path} (or use --write):\n")
+            # Only the top key and our entry, not a whole new file.
+            print("\n".join(line[2:] for line in document.splitlines()[1:-1]))
+        else:
+            print(f"Create {path} with this content (or use --write):\n")
+            print(document)
+    if env_path.is_file():
+        print(f"\nCredentials: this entry reads {env_path} (found).")
+    else:
+        print(
+            f"\nCredentials: this entry reads {env_path}; "
+            "run `capitalcom-mcp init` to create it."
+        )
     return 0
 
 

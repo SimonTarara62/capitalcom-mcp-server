@@ -129,6 +129,8 @@ def test_existing_entry_needs_force(tmp_path):
         b'{"mcpServers": null}',
         b'{"mcpServers": {}, "mcpServers": {"x": {}}}',
         b'{"a": NaN}',
+        b'{"a": 1e400}',
+        b'{"a": "\\ud800"}',
         b"\xef\xbb\xbf{}",
         b"\xff\xfe{}",
     ],
@@ -162,12 +164,52 @@ def test_symlink_target_is_preserved(tmp_path):
     assert "capitalcom" in json.loads(real.read_text())["mcpServers"]
 
 
-def test_file_mode_preserved(tmp_path):
+@pytest.mark.parametrize("mode", [0o644, 0o640, 0o600])
+def test_file_mode_preserved(tmp_path, mode):
     target = tmp_path / "c.json"
     target.write_text("{}")
-    target.chmod(0o600)
+    target.chmod(mode)
     cs.merge_into_file(target, "cursor", _entry(), force=False, now=NOW)
-    assert target.stat().st_mode & 0o777 == 0o600
+    assert target.stat().st_mode & 0o777 == mode
+
+
+def test_dangling_symlink_refused(tmp_path):
+    link = tmp_path / "link.json"
+    link.symlink_to(tmp_path / "missing" / "real.json")
+    with pytest.raises(cs.SetupError, match="symlink target does not exist"):
+        cs.merge_into_file(link, "cursor", _entry(), force=False, now=NOW)
+    assert not (tmp_path / "missing").exists()
+    assert [p.name for p in tmp_path.iterdir()] == ["link.json"]
+
+
+def test_bad_backup_is_removed_and_refused(tmp_path, monkeypatch):
+    target = tmp_path / "c.json"
+    target.write_text("{}")
+
+    def bad_copy(src, dst):
+        Path(dst).write_bytes(b"garbage")
+
+    monkeypatch.setattr(cs.shutil, "copy2", bad_copy)
+    with pytest.raises(cs.SetupError, match="backup"):
+        cs.merge_into_file(target, "cursor", _entry(), force=False, now=NOW)
+    assert target.read_text() == "{}"
+    assert [p.name for p in tmp_path.iterdir()] == ["c.json"]
+
+
+def test_concurrent_change_is_refused(tmp_path, monkeypatch):
+    target = tmp_path / "c.json"
+    target.write_text("{}")
+    real_copy = cs.shutil.copy2
+
+    def copy_then_edit(src, dst):
+        real_copy(src, dst)
+        Path(src).write_text('{"edited": "meanwhile"}')
+
+    monkeypatch.setattr(cs.shutil, "copy2", copy_then_edit)
+    with pytest.raises(cs.SetupError, match="changed"):
+        cs.merge_into_file(target, "cursor", _entry(), force=False, now=NOW)
+    assert target.read_text() == '{"edited": "meanwhile"}'
+    assert [p.name for p in tmp_path.iterdir()] == ["c.json"]
 
 
 def test_claude_code_command_round_trips():
