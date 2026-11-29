@@ -164,6 +164,18 @@ def _errors_page() -> str:
     ]
     for name in sorted(seen):
         out.append(f"| `{name}` | {_cell(seen[name] or '—')} |")
+    codes = [v for k, v in vars(errmod.ErrorCode).items() if k.isupper()]
+    out += [
+        "",
+        "## Error codes",
+        "",
+        "Every error from the broker layer reaches the client as `<CODE>: <message>`, "
+        "for example `PREVIEW_ALREADY_USED: Preview … was already executed …`. "
+        "The codes are stable; match on the code, not on the message.",
+        "",
+        "| Code |", "| --- |",
+    ]
+    out += [f"| `{c}` |" for c in codes]
     return "\n".join(out).rstrip() + "\n"
 
 

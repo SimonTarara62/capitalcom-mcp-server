@@ -20,3 +20,31 @@ The server surfaces these error types. The **safety-refusal** errors (`TradingDi
 | `SessionError` | Session-related error. |
 | `TradingDisabledError` | Trading is disabled. |
 | `UpstreamError` | Upstream API error. |
+
+## Error codes
+
+Every error from the broker layer reaches the client as `<CODE>: <message>`, for example `PREVIEW_ALREADY_USED: Preview … was already executed …`. The codes are stable; match on the code, not on the message.
+
+| Code |
+| --- |
+| `CONFIG_MISSING` |
+| `CONFIG_INVALID` |
+| `TRADING_DISABLED` |
+| `DRY_RUN_ENABLED` |
+| `CONFIRM_REQUIRED` |
+| `EPIC_NOT_ALLOWED` |
+| `RISK_LIMIT` |
+| `SESSION_EXPIRED` |
+| `SESSION_NOT_INITIALIZED` |
+| `AUTH_FAILED` |
+| `RATE_LIMITED_LOCAL` |
+| `BROKER_REJECTED` |
+| `UPSTREAM_ERROR` |
+| `UPSTREAM_TIMEOUT` |
+| `PREVIEW_NOT_FOUND` |
+| `PREVIEW_EXPIRED` |
+| `PREVIEW_CHECKS_FAILED` |
+| `PREVIEW_ALREADY_USED` |
+| `INVALID_REQUEST` |
+| `NOT_FOUND` |
+| `INTERNAL_ERROR` |

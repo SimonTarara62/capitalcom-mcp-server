@@ -300,9 +300,15 @@ their own.
 - Two-phase execution; `confirm=true` required for mutations.
 - Size, open-position, and daily-order caps; `CAP_DRY_RUN=true` blocks all
   executions. A `TIMEOUT` confirmation is ambiguous — reconcile, don't blindly retry.
-- **Known limitation:** a preview can be executed again until it expires
-  (120 s by default), and each execution places another order. Check open
-  positions and orders before retrying an execute call.
+- **One preview, one order.** By default a preview can be executed once
+  (`CAP_PREVIEW_REUSE=block`). A repeat is refused with `PREVIEW_ALREADY_USED`.
+  `allow` restores the old behaviour (repeat until the preview expires); `ask`
+  is reserved for a later release and behaves like `block` today. If the
+  outcome of an execute call is unknown (timeout, network error, broker 5xx),
+  the preview stays used: check positions and orders, then create a new
+  preview. If the broker rejected the order (4xx), the preview can be executed
+  again. Tool errors from the broker layer start with their error code, as in
+  `PREVIEW_ALREADY_USED: ...`.
 
 ### Audit log (optional)
 

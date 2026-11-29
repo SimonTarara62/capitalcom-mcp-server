@@ -6,6 +6,21 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- `CAP_PREVIEW_REUSE` setting (`block`, `allow`, `ask`). The mode is shown in
+  `cap://risk-policy`, `config` and `doctor`.
+- Error code `PREVIEW_ALREADY_USED`.
+
+### Changed
+- A preview can now be executed only once by default (`CAP_PREVIEW_REUSE=block`).
+  Set `allow` for the old behaviour. `ask` behaves like `block` for now.
+  Requires `capitalcom-cli` 0.7.
+- Tool errors from the broker layer now start with their stable error code,
+  as in `PREVIEW_ALREADY_USED: <message>`.
+
+### Fixed
+- The known issue from 0.4.0: a preview could be executed more than once.
+
 ## [0.4.1] - 2026-11-29
 
 ### Added

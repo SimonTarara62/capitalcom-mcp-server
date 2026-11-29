@@ -77,9 +77,6 @@ your account through the server. Bind it to localhost, or put it behind a
 reverse proxy that terminates TLS and authenticates callers. Never expose it
 directly to the internet.
 
-**A preview can be executed more than once** until it expires. See the
-known issues in the [changelog](CHANGELOG.md).
-
 **Out of scope:** a compromised machine, a malicious MCP client, and the
 broker's own systems.
 

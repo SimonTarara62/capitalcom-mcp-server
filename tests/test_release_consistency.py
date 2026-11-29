@@ -44,3 +44,18 @@ def test_pinned_examples_match():
 def test_changelog_has_section_for_current_version():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert f"## [{_pyproject_version()}] - " in changelog
+
+
+def test_no_public_file_claims_previews_are_reusable():
+    files = [ROOT / "README.md", ROOT / "SECURITY.md", *sorted((ROOT / "wiki").glob("*.md"))]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert "Known limitation" not in text, path.name
+        assert "executed more than once" not in text, path.name
+    for name, needle in [
+        ("README.md", "CAP_PREVIEW_REUSE"),
+        ("wiki/Safety-Model.md", "CAP_PREVIEW_REUSE"),
+        ("wiki/Configuration-Reference.md", "CAP_PREVIEW_REUSE"),
+        ("wiki/Error-Reference.md", "PREVIEW_ALREADY_USED"),
+    ]:
+        assert needle in (ROOT / name).read_text(encoding="utf-8"), f"{name}: {needle}"
