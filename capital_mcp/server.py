@@ -395,14 +395,17 @@ async def cap_trade_confirm_wait(
 # ============================================================
 
 
-def _marked(result: dict[str, Any]) -> dict[str, Any]:
+def _marked(result: dict[str, Any], *, placed: bool = False) -> dict[str, Any]:
     """Add the account marker (environment + current account id, read at call time)."""
     app = get_app()
-    return with_account(
-        result,
-        environment=app.config.cap_env.value,
-        account_id=app.session.get_status().account_id,
-    )
+    environment = app.config.cap_env.value
+    account_id = app.session.get_status().account_id
+    if placed and "account" in result:
+        # The order is already placed at this point: never turn that into a tool
+        # error over a key collision; keep the SDK result and add the marker aside.
+        marker = with_account({}, environment=environment, account_id=account_id)["account"]
+        return {**result, "account_marker": marker}
+    return with_account(result, environment=environment, account_id=account_id)
 
 
 @mcp.tool(title="Preview position", annotations=_READ_ONLY)
@@ -419,7 +422,10 @@ async def cap_trade_preview_position(
     profit_distance: float | None = None,
     profit_amount: float | None = None,
 ) -> dict[str, Any]:
-    """Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns preview_id."""
+    """Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns preview_id.
+
+    The result carries an `account` marker (environment demo/live and account id).
+    """
     app = get_app()
     await app.session.ensure_logged_in()
     request = PreviewPositionRequest(
@@ -456,7 +462,10 @@ async def cap_trade_preview_working_order(
     profit_amount: float | None = None,
     good_till_date: str | None = None,
 ) -> dict[str, Any]:
-    """Preview a working order (NO SIDE EFFECTS). type is LIMIT or STOP. Returns preview_id."""
+    """Preview a working order (NO SIDE EFFECTS). type is LIMIT or STOP. Returns preview_id.
+
+    The result carries an `account` marker (environment demo/live and account id).
+    """
     app = get_app()
     await app.session.ensure_logged_in()
     request = PreviewWorkingOrderRequest(
@@ -491,13 +500,16 @@ async def cap_trade_execute_position(
     wait_for_confirm: bool = True,
     timeout_s: float = 15.0,
 ) -> dict[str, Any]:
-    """Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gates."""
+    """Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gates.
+
+    The result carries an `account` marker (environment demo/live and account id).
+    """
     app = get_app()
     await app.session.ensure_logged_in()
     result = await app.trading.execute_position(
         preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
-    return _marked(result)
+    return _marked(result, placed=True)
 
 
 @mcp.tool(title="Execute previewed working order", annotations=_DESTRUCTIVE)
@@ -507,13 +519,16 @@ async def cap_trade_execute_working_order(
     wait_for_confirm: bool = True,
     timeout_s: float = 15.0,
 ) -> dict[str, Any]:
-    """Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safety gates."""
+    """Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safety gates.
+
+    The result carries an `account` marker (environment demo/live and account id).
+    """
     app = get_app()
     await app.session.ensure_logged_in()
     result = await app.trading.execute_working_order(
         preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
-    return _marked(result)
+    return _marked(result, placed=True)
 
 
 @mcp.tool(title="Close position", annotations=_DESTRUCTIVE)

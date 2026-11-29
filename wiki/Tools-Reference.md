@@ -314,6 +314,8 @@ Poll the confirmation endpoint until ACCEPTED/REJECTED or timeout.
 
 Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gates.
 
+The result carries an `account` marker (environment demo/live and account id).
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `preview_id` | string | **yes** | — |
@@ -326,6 +328,8 @@ Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gat
 **Execute previewed working order** · Changes state (destructive)
 
 Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safety gates.
+
+The result carries an `account` marker (environment demo/live and account id).
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -430,6 +434,8 @@ _No parameters._
 
 Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns preview_id.
 
+The result carries an `account` marker (environment demo/live and account id).
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `epic` | string | **yes** | — |
@@ -449,6 +455,8 @@ Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns previ
 **Preview working order** · Read-only
 
 Preview a working order (NO SIDE EFFECTS). type is LIMIT or STOP. Returns preview_id.
+
+The result carries an `account` marker (environment demo/live and account id).
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |

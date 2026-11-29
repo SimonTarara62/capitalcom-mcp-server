@@ -227,3 +227,20 @@ async def test_account_marker_is_read_at_call_time(client, fake_app, tool):
     fake_app.session.get_status.return_value.account_id = "OTHER9"
     data = await _call_marked(client, fake_app, tool)
     assert data["account"] == {"environment": "demo", "account_id": "OTHER9"}
+
+
+@pytest.mark.parametrize("tool", ["cap_trade_execute_position", "cap_trade_execute_working_order"])
+async def test_execute_with_colliding_account_key_still_succeeds(client, fake_app, tool):
+    method = getattr(fake_app.trading, tool.removeprefix("cap_trade_"))
+    method.return_value = {"dealReference": "o_9", "account": "x"}
+    result = await client.call_tool(tool, {"preview_id": "pv-1", "confirm": True})
+    assert result.data["account"] == "x"
+    assert result.data["dealReference"] == "o_9"
+    assert result.data["account_marker"] == _MARKER
+
+
+@pytest.mark.parametrize("tool", _MARKED_TOOLS)
+async def test_account_marker_with_unknown_account_id_is_none(client, fake_app, tool):
+    fake_app.session.get_status.return_value.account_id = None
+    data = await _call_marked(client, fake_app, tool)
+    assert data["account"] == {"environment": "demo", "account_id": None}
