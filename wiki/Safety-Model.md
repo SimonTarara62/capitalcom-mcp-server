@@ -36,18 +36,38 @@ Every trade goes through two distinct tool calls, never one:
    places the previously previewed trade, and requires `confirm=true` in the
    call. Without it, the tool raises `ConfirmRequiredError` and does nothing.
 
-> **Known limitation.** A preview stays valid until it expires (120 seconds by
-> default, `CAP_PREVIEW_CACHE_TTL_S`), and executing the same preview again
-> inside that window places another order. Don't retry an execute call
-> blindly: check `cap_trade_positions_list` or `cap_trade_orders_list` first.
-> The open-position and daily-order limits still apply. A release that makes
-> a preview single-use by default is planned.
-
 The same `confirm=true` requirement applies to every other mutating tool —
 closing a position, cancelling or amending an order, changing account
 preferences, topping up a demo balance, and watchlist writes. There is no
 single tool call that both decides and executes a trade; an agent (or a
 careless script) cannot skip straight to execution.
+
+## One preview, one order
+
+A preview can be executed once. A second execute call with the same preview is
+refused with `PREVIEW_ALREADY_USED`, and no order is sent. The setting
+`CAP_PREVIEW_REUSE` controls this:
+
+| Mode | Behaviour |
+| --- | --- |
+| `block` (default) | One execution per preview. A repeat is refused with `PREVIEW_ALREADY_USED`. |
+| `allow` | A preview can be executed repeatedly until it expires (the behaviour before 0.5.0). |
+| `ask` | Reserved for a later release. It behaves like `block` today. |
+
+If the outcome of an execute call is unknown (timeout, network error, broker
+5xx), the preview stays used. Check `cap_trade_positions_list` and
+`cap_trade_orders_list`, then create a new preview. If the broker rejected the
+order (HTTP 4xx), the preview can be executed again. A `REJECTED` deal
+confirmation (the broker accepted the request and then rejected the deal) still
+uses the preview: create a new one.
+
+The mark is stored in the SDK's state file, so it survives a server restart.
+The daily-order limit is checked when a preview is created, and the
+open-position limit when a position is executed. A repeat after the first
+order filled the open-position cap returns `RISK_LIMIT`, not
+`PREVIEW_ALREADY_USED`. Errors from broker-backed tools reach the client as
+`<CODE>: <message>`; the `cap_stream_*` tools return errors as data (an `error`
+field), and resource reads are not prefixed.
 
 ## Caps
 

@@ -115,3 +115,59 @@ async def test_amend_order_builds_body(client, fake_app):
         wait=True,
         timeout_s=15.0,
     )
+
+
+def _already_used_error():
+    from capital_cli.core.errors import ErrorCode, PreviewError
+
+    return PreviewError(
+        "Preview pv-1 was already executed (deal reference o_123). "
+        "Create a new preview to trade again.",
+        code=ErrorCode.PREVIEW_ALREADY_USED,
+    )
+
+
+async def test_execute_position_surfaces_preview_already_used(client, fake_app):
+    from fastmcp.exceptions import ToolError
+
+    fake_app.trading.execute_position.side_effect = _already_used_error()
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
+    assert "PREVIEW_ALREADY_USED" in str(exc.value)
+    assert "o_123" in str(exc.value)
+
+
+async def test_execute_working_order_surfaces_preview_already_used(client, fake_app):
+    from fastmcp.exceptions import ToolError
+
+    fake_app.trading.execute_working_order.side_effect = _already_used_error()
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool(
+            "cap_trade_execute_working_order", {"preview_id": "pv-1", "confirm": True}
+        )
+    assert "PREVIEW_ALREADY_USED" in str(exc.value)
+    assert "o_123" in str(exc.value)
+
+
+async def test_non_sdk_error_gets_no_code_prefix(client, fake_app):
+    from fastmcp.exceptions import ToolError
+
+    fake_app.trading.execute_position.side_effect = RuntimeError("boom")
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
+    text = str(exc.value)
+    assert "boom" in text
+    assert "PREVIEW_" not in text
+    assert "RISK_LIMIT" not in text
+
+
+async def test_other_sdk_error_code_is_prefixed(client, fake_app):
+    from capital_cli.core.errors import ErrorCode, PreviewError
+    from fastmcp.exceptions import ToolError
+
+    fake_app.trading.execute_position.side_effect = PreviewError(
+        "Preview pv-1 has expired.", code=ErrorCode.PREVIEW_EXPIRED
+    )
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
+    assert str(exc.value).startswith("PREVIEW_EXPIRED:")

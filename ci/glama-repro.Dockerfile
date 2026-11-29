@@ -1,7 +1,7 @@
-# Faithful replica of Glama's CURRENT auto-generated build image (2026-06-20:
-# Glama replaced the broken `uv python clean` with `apt-get clean`). Now tests the
-# build-step fix `uv pip install --system` — the form's `python -m pip install`
-# fails with externally-managed-environment on the uv-managed python.
+# Replica of Glama's auto-generated build image (as of 2026-06-20, with
+# `apt-get clean` in place of the broken `uv python clean`).
+# It installs the checked-out source into a fresh uv venv, as Glama's build does
+# (`python -m pip install` fails here with externally-managed-environment).
 FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \
@@ -23,9 +23,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 ENV PATH="/app/node_modules/.bin:$PATH"
 
-# The fix: install into a fresh uv venv (NOT externally-managed). `--system`
-# resolved to Debian's locked /usr python; a venv sidesteps PEP 668 entirely.
+# Install the copied source into a fresh uv venv (not externally-managed), which
+# sidesteps PEP 668.
+COPY . /app
 RUN uv venv /opt/capvenv \
-    && uv pip install --python /opt/capvenv/bin/python capitalcom-mcp==0.4.1
+    && uv pip install --python /opt/capvenv/bin/python .
 
 # No ENTRYPOINT/CMD: the CI probes exec the candidate commands explicitly.

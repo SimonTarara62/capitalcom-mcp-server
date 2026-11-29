@@ -10,6 +10,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
+from capital_cli.core.errors import CapitalCLIError
 from capital_cli.core.models import (
     Direction,
     PreviewPositionRequest,
@@ -18,6 +19,8 @@ from capital_cli.core.models import (
 )
 from capital_cli.services.confirmations import get_confirmation, wait_for_confirmation
 from fastmcp import FastMCP
+from fastmcp.exceptions import ToolError
+from fastmcp.server.middleware import Middleware
 
 from .context import get_app, lifespan
 from .serialization import preview_to_dict
@@ -50,7 +53,8 @@ HOW TO TRADE — ALWAYS TWO PHASES, NEVER SKIP THE PREVIEW
    — fix size/stops or stop and tell the user why.
 2. EXECUTE only a passing preview, by its preview_id: cap_trade_execute_position
    / cap_trade_execute_working_order with confirm=true. Previews expire after
-   ~120s — re-preview if stale.
+   ~120s — re-preview if stale. A preview can be executed once by default
+   (CAP_PREVIEW_REUSE); to trade again, create a new preview.
 3. MANAGE: cap_trade_positions_amend / cap_trade_orders_amend to change
    stops/limits/level; cap_trade_positions_close / cap_trade_orders_cancel to
    exit. All mutations need confirm=true.
@@ -70,6 +74,26 @@ SAFETY (enforced server-side by the SDK risk engine — do not try to bypass)
 """
 
 mcp = FastMCP("Capital.com MCP (unofficial)", instructions=INSTRUCTIONS, lifespan=lifespan)
+
+
+class _SdkErrorCodes(Middleware):
+    """Put the SDK's machine-readable error code in front of the message.
+
+    FastMCP reports only str(exc) to the client, which drops the SDK's `code`
+    (e.g. PREVIEW_ALREADY_USED); agents key their recovery on that code.
+    """
+
+    async def on_call_tool(self, context, call_next):
+        try:
+            return await call_next(context)
+        except Exception as exc:
+            sdk = exc if isinstance(exc, CapitalCLIError) else exc.__cause__
+            if isinstance(sdk, CapitalCLIError):
+                raise ToolError(f"{sdk.code}: {sdk.message}") from sdk
+            raise
+
+
+mcp.add_middleware(_SdkErrorCodes())
 
 
 def _version() -> str:
@@ -806,6 +830,7 @@ async def cap_risk_policy_resource() -> dict[str, Any]:
         "trading_enabled": policy.allow_trading,
         "two_phase_execution": True,
         "description": "All trades require preview -> explicit execution",
+        "preview_reuse": str(policy.preview_reuse),
         "allowlist": {
             "mode": "ALL" if "ALL" in policy.allowed_epics else "SPECIFIC",
             "epics": list(policy.allowed_epics),
@@ -1146,6 +1171,7 @@ async def execute_trade(preview_id: str = "") -> str:
         "- `TRADING_DISABLED`: CAP_ALLOW_TRADING is false\n"
         "- `EPIC_NOT_ALLOWED`: Market not in allowlist\n"
         "- `PREVIEW_EXPIRED`: Preview is older than 2 minutes\n"
+        "- `PREVIEW_ALREADY_USED`: This preview was already executed — create a new preview\n"
         "- `PREVIEW_NOT_FOUND`: Invalid preview_id\n"
         "- `UPSTREAM_ERROR`: Broker API error\n\n"
         "**Output Format:**\n"

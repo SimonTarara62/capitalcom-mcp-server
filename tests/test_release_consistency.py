@@ -44,3 +44,31 @@ def test_pinned_examples_match():
 def test_changelog_has_section_for_current_version():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
     assert f"## [{_pyproject_version()}] - " in changelog
+
+
+def test_no_public_file_claims_previews_are_reusable():
+    files = [ROOT / "README.md", ROOT / "SECURITY.md", *sorted((ROOT / "wiki").glob("*.md"))]
+    for path in files:
+        text = path.read_text(encoding="utf-8")
+        assert "Known limitation" not in text, path.name
+        assert "executed more than once" not in text, path.name
+    for name, needle in [
+        ("README.md", "CAP_PREVIEW_REUSE"),
+        ("wiki/Safety-Model.md", "CAP_PREVIEW_REUSE"),
+        ("wiki/Configuration-Reference.md", "CAP_PREVIEW_REUSE"),
+        ("wiki/Error-Reference.md", "PREVIEW_ALREADY_USED"),
+    ]:
+        assert needle in (ROOT / name).read_text(encoding="utf-8"), f"{name}: {needle}"
+
+
+def test_preview_docs_cover_rejected_and_stream_errors():
+    for name in ("wiki/Safety-Model.md", "README.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "REJECTED" in text, name
+    assert "cap_stream_" in (ROOT / "wiki/Error-Reference.md").read_text(encoding="utf-8")
+
+
+def test_config_page_says_ask_behaves_like_block():
+    text = (ROOT / "wiki/Configuration-Reference.md").read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| `CAP_PREVIEW_REUSE`"))
+    assert "`ask` behaves like `block`" in row

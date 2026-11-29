@@ -139,6 +139,8 @@ def _config_page() -> str:
     for name, field in CapitalComConfig.model_fields.items():
         ann = getattr(field.annotation, "__name__", str(field.annotation))
         desc = (field.description or "").strip() or "—"
+        if name == "cap_preview_reuse":
+            desc += " In this release `ask` behaves like `block`."
         out.append(f"| `{name.upper()}` | {_cell(ann)} | {_cell(_fmt_default(field))} | {_cell(desc)} |")
     return "\n".join(out).rstrip() + "\n"
 
@@ -164,6 +166,19 @@ def _errors_page() -> str:
     ]
     for name in sorted(seen):
         out.append(f"| `{name}` | {_cell(seen[name] or '—')} |")
+    codes = [v for k, v in vars(errmod.ErrorCode).items() if k.isupper()]
+    out += [
+        "",
+        "## Error codes",
+        "",
+        "Errors from broker-backed tools reach the client as `<CODE>: <message>`, "
+        "for example `PREVIEW_ALREADY_USED: Preview … was already executed …`. "
+        "The `cap_stream_*` tools return errors as data (an `error` field), and "
+        "resource reads are not prefixed. Match on the code rather than the message text.",
+        "",
+        "| Code |", "| --- |",
+    ]
+    out += [f"| `{c}` |" for c in codes]
     return "\n".join(out).rstrip() + "\n"
 
 

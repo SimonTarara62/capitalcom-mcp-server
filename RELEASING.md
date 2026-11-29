@@ -35,12 +35,11 @@ Release does.
 ## Release
 
 7. Merge to `main` and wait for CI, including the end-to-end job, to go green.
-8. **Glama, before publishing:** in the Glama admin page for the server, open
-   Dockerfile and change the version pinned in "Build steps"
-   (`capitalcom-mcp==X.Y.Z`) to the new version, and update the same pin in
-   `ci/glama-repro.Dockerfile`. Do not press "Build & Release": Glama's
-   Auto-Release builds on every GitHub Release, and a manual press creates a
-   second, wrongly numbered release.
+8. **Glama, before publishing:** Glama builds from the checked-out source
+   (build step `uv venv /opt/capvenv && uv pip install --python /opt/capvenv/bin/python .`),
+   so there is no version to edit. `ci/glama-repro.Dockerfile` builds the same
+   way. Do not press "Build & Release": Glama's Auto-Release builds on every
+   GitHub Release, and a manual press creates a second, wrongly numbered release.
 9. Publish a GitHub Release with the tag `vX.Y.Z`. The publish workflow uploads
    to PyPI and then updates the MCP Registry.
 
@@ -54,7 +53,8 @@ Release does.
 12. **Glama, after publishing:** the Releases page in the Glama admin shows the
     new version with a passing build test. If the automatic build ran before
     PyPI had the package and failed, use "Build" on the Dockerfile page to
-    retry.
+    retry. The version label Glama shows is its own counter and can differ from
+    the package version.
 13. Spot-check the directories that follow the registry or scrape the
     repository (PulseMCP, mcpmarket). The awesome-mcp-servers entry carries no
     version and needs nothing.

@@ -105,6 +105,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"  CAP_IDENTIFIER   = {_redact(cfg.cap_identifier)}")
     print(f"  CAP_ALLOW_TRADING= {cfg.cap_allow_trading}")
     print(f"  CAP_ALLOWED_EPICS= {cfg.cap_allowed_epics or '(none)'}")
+    print(f"  preview_reuse    = {cfg.cap_preview_reuse.value}")
     print(f"  base_url         = {cfg.base_url}")
     if getattr(args, "login", False):
         try:
@@ -142,6 +143,7 @@ def _print_config_view(cfg) -> None:
     print(f"  CAP_ALLOWED_EPICS      = {cfg.cap_allowed_epics or '(none)'}")
     print(f"  CAP_WS_ENABLED         = {cfg.cap_ws_enabled}")
     print(f"  CAP_DRY_RUN            = {cfg.cap_dry_run}")
+    print(f"  CAP_PREVIEW_REUSE      = {cfg.cap_preview_reuse.value}")
     print(f"  max_position_size      = {cfg.cap_max_position_size}")
     print(f"  max_working_order_size = {cfg.cap_max_working_order_size}")
     print(f"  max_open_positions     = {cfg.cap_max_open_positions}")
