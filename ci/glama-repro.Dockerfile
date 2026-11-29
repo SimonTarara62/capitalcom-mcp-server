@@ -24,8 +24,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 ENV PATH="/app/node_modules/.bin:$PATH"
 
-# The fix: install into a fresh uv venv (NOT externally-managed). `--system`
-# resolved to Debian's locked /usr python; a venv sidesteps PEP 668 entirely.
+# Install the copied source into a fresh uv venv (not externally-managed), which
+# sidesteps PEP 668.
 COPY . /app
 RUN uv venv /opt/capvenv \
     && uv pip install --python /opt/capvenv/bin/python .

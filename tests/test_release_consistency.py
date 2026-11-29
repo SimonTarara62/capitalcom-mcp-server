@@ -59,3 +59,9 @@ def test_no_public_file_claims_previews_are_reusable():
         ("wiki/Error-Reference.md", "PREVIEW_ALREADY_USED"),
     ]:
         assert needle in (ROOT / name).read_text(encoding="utf-8"), f"{name}: {needle}"
+
+
+def test_config_page_says_ask_behaves_like_block():
+    text = (ROOT / "wiki/Configuration-Reference.md").read_text(encoding="utf-8")
+    row = next(line for line in text.splitlines() if line.startswith("| `CAP_PREVIEW_REUSE`"))
+    assert "`ask` behaves like `block`" in row

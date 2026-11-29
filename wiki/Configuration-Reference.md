@@ -26,5 +26,5 @@ Settings are read from environment variables (or a `.env` file / `CAP_*_CMD` sec
 | `CAP_LOG_LEVEL` | str | `'WARNING'` | — |
 | `CAP_WS_ENABLED` | bool | `False` | — |
 | `CAP_PREVIEW_CACHE_TTL_S` | int | `120` | — |
-| `CAP_PREVIEW_REUSE` | PreviewReuse | `'block'` | Re-executing an already-executed preview: block (default), allow, or ask. |
+| `CAP_PREVIEW_REUSE` | PreviewReuse | `'block'` | Re-executing an already-executed preview: block (default), allow, or ask. In this release `ask` behaves like `block`. |
 | `CAP_PING_INTERVAL_S` | int | `480` | — |

@@ -139,6 +139,8 @@ def _config_page() -> str:
     for name, field in CapitalComConfig.model_fields.items():
         ann = getattr(field.annotation, "__name__", str(field.annotation))
         desc = (field.description or "").strip() or "—"
+        if name == "cap_preview_reuse":
+            desc += " In this release `ask` behaves like `block`."
         out.append(f"| `{name.upper()}` | {_cell(ann)} | {_cell(_fmt_default(field))} | {_cell(desc)} |")
     return "\n".join(out).rstrip() + "\n"
 
