@@ -51,13 +51,13 @@
     "cap_env": {
       "type": "string",
       "title": "Environment",
-      "description": "demo or live. Start with demo.",
+      "description": "demo (practice account) or live (REAL MONEY). Exactly one of these two words; start with demo.",
       "default": "demo"
     },
     "cap_allow_trading": {
       "type": "boolean",
       "title": "Allow trading",
-      "description": "Off by default: the server is read-only until you turn this on.",
+      "description": "Off by default. Trading stays off until this is on AND Allowed EPICs is set; the server refuses to start if this is on with Allowed EPICs empty.",
       "default": false
     },
     "cap_allowed_epics": {

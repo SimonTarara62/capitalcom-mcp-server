@@ -60,24 +60,54 @@ jobs:
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@release/v1
 
-  release-bundle:
-    name: Attach MCPB bundle to the release
-    needs: publish
+  # npx pulls unlocked npm dependencies, so packing runs in a job with a read-only token.
+  pack-bundle:
+    name: Pack the MCPB bundle
     runs-on: ubuntu-latest
     # Only on a real Release (tag present), same reason as the registry job.
     if: github.event_name == 'release'
     permissions:
-      contents: write   # gh release upload
+      contents: read
     steps:
       - uses: actions/checkout@v7
-      - name: Pack the bundle
+        with:
+          persist-credentials: false
+      - name: Tag must match the manifest version
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+          tag = os.environ["GITHUB_REF_NAME"].removeprefix("v")
+          version = json.load(open("mcpb/manifest.json"))["version"]
+          if tag != version:
+              sys.exit(f"::error::tag {tag} differs from mcpb/manifest.json version {version}")
+          PY
+      - name: Validate and pack
         run: |
           npx -y @anthropic-ai/mcpb@2.1.2 validate mcpb/manifest.json
           npx -y @anthropic-ai/mcpb@2.1.2 pack mcpb "capitalcom-mcp-${GITHUB_REF_NAME}.mcpb"
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: mcpb-bundle
+          path: capitalcom-mcp-*.mcpb
+
+  release-bundle:
+    name: Attach MCPB bundle to the release
+    needs: [publish, pack-bundle]
+    runs-on: ubuntu-latest
+    if: github.event_name == 'release'
+    permissions:
+      contents: write   # gh release upload only; no repository code runs here
+    steps:
+      - name: Download the bundle
+        uses: actions/download-artifact@v8
+        with:
+          name: mcpb-bundle
+          path: bundle/
       - name: Upload to the GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "capitalcom-mcp-${GITHUB_REF_NAME}.mcpb" --clobber
+        run: gh release upload "$GITHUB_REF_NAME" "bundle/capitalcom-mcp-${GITHUB_REF_NAME}.mcpb" --clobber --repo "$GITHUB_REPOSITORY"
 
   publish-mcp-registry:
     name: Publish to MCP Registry

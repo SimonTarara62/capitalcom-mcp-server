@@ -86,13 +86,39 @@ def test_ci_packs_and_uploads_the_bundle_without_secrets():
 
 def test_publish_uploads_bundle_after_pypi_with_minimal_permissions():
     job = _job(PUBLISH, "release-bundle")
-    assert re.search(r"needs:\s*publish\s*\n", job)
+    assert re.search(r"needs:\s*\[publish, pack-bundle\]\s*\n", job)
     assert "contents: write" in job
     assert "id-token" not in job
+    # the write-token job runs no npm and no checkout of repository code
+    assert "npx" not in job and "checkout" not in job and "npm " not in job
+    assert "actions/download-artifact@v8" in job
     assert 'gh release upload "$GITHUB_REF_NAME"' in job
-    assert "--clobber" in job
+    assert "--clobber" in job and '--repo "$GITHUB_REPOSITORY"' in job
     assert "GH_TOKEN: ${{ github.token }}" in job
     assert "contents: write" not in PUBLISH.replace(job, "")
+
+
+def test_bundle_is_packed_in_a_read_only_job():
+    job = _job(PUBLISH, "pack-bundle")
+    assert "contents: read" in job and "write" not in job
+    assert "persist-credentials: false" in job
+    assert "mcpb@2.1.2 validate mcpb/manifest.json" in job
+    assert "mcpb@2.1.2 pack mcpb" in job
+    assert "removeprefix" in job and "manifest.json" in job  # tag must equal the manifest version
+    assert "actions/upload-artifact@v7" in job
+    assert "gh " not in job and "GH_TOKEN" not in job
+
+
+def test_ci_bundle_job_is_read_only():
+    job = _job(CI, "mcpb")
+    assert "contents: read" in job and "persist-credentials: false" in job
+
+
+def test_publish_job_keeps_trusted_publishing_scope():
+    job = _job(PUBLISH, "publish")
+    assert "environment:\n      name: pypi" in job
+    scopes = re.findall(r"^\s+([a-z-]+): (?:write|read)\b", job, re.MULTILINE)
+    assert scopes == ["id-token"], scopes
 
 
 def test_no_third_party_actions_added():

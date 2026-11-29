@@ -36,8 +36,12 @@ jobs:
   mcpb:
     name: MCPB bundle (validate + pack)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
       - name: Validate the manifest
         run: npx -y @anthropic-ai/mcpb@2.1.2 validate mcpb/manifest.json
       - name: Pack the bundle
