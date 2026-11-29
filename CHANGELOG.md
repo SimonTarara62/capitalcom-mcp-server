@@ -36,6 +36,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The bundle ignores every ambient `.env` file and `CAP_*_CMD` variable and
   uses only the values entered in the client.
 - The release workflow packs the bundle in a job without write access.
+- `init` creates the credentials file with owner-only permissions from the first
+  byte; every workflow declares read-only default permissions.
 
 ## [0.7.0] - 2026-11-29
 

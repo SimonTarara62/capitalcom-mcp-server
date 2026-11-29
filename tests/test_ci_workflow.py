@@ -126,3 +126,12 @@ def test_no_third_party_actions_added():
     for text in (CI, PUBLISH):
         for ref in re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", text, re.MULTILINE):
             assert ref.startswith(allowed), f"unexpected action {ref}"
+
+
+def test_every_workflow_declares_read_only_workflow_permissions():
+    for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
+        text = wf.read_text(encoding="utf-8")
+        block = re.search(r"^permissions:\n((?:[ \t]+\S.*\n|[ \t]*\n)+)", text, re.MULTILINE)
+        assert block, f"{wf.name}: no workflow-level permissions block"
+        assert not re.search(r":\s*write\b", block.group(1)), f"{wf.name}: write at workflow level"
+        assert re.search(r"^\s+contents:\s*read\b", block.group(1), re.MULTILINE), wf.name

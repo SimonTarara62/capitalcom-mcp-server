@@ -73,6 +73,66 @@ def test_init_writes_0600_env_file(tmp_path, monkeypatch):
     assert mode == 0o600
 
 
+posix_only = pytest.mark.skipif(os.name == "nt", reason="POSIX file modes")
+
+
+@posix_only
+def test_write_env_file_new_file_is_0600_and_new_dir_0700(tmp_path):
+    target = tmp_path / "newdir" / ".env"
+    cli.write_env_file(target, env="demo", api_key="k", identifier="i", api_password="p")
+    assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+    assert stat.S_IMODE(os.stat(target.parent).st_mode) == 0o700
+
+
+@posix_only
+def test_write_env_file_tightens_existing_0644_file(tmp_path):
+    target = tmp_path / ".env"
+    target.write_text("old")
+    target.chmod(0o644)
+    tmp_path.chmod(0o755)
+    cli.write_env_file(target, env="demo", api_key="k", identifier="i", api_password="p")
+    assert stat.S_IMODE(os.stat(target).st_mode) == 0o600
+    assert "CAP_API_KEY=k" in target.read_text()
+    assert stat.S_IMODE(os.stat(tmp_path).st_mode) == 0o755  # existing dir untouched
+
+
+@posix_only
+def test_write_env_file_is_0600_before_the_chmod(tmp_path, monkeypatch):
+    target = tmp_path / ".env"
+    seen = {}
+    real_chmod = type(target).chmod
+
+    def spy(self, mode, *a, **k):
+        seen["mode_before_chmod"] = stat.S_IMODE(os.stat(self).st_mode)
+        return real_chmod(self, mode, *a, **k)
+
+    monkeypatch.setattr(type(target), "chmod", spy)
+    cli.write_env_file(target, env="demo", api_key="k", identifier="i", api_password="p")
+    assert seen["mode_before_chmod"] == 0o600
+
+
+def test_doctor_and_config_never_print_the_raw_credentials(monkeypatch, capsys):
+    key, ident, pw = "KEY-zq81-distinct", "ident-zq82@distinct.example", "PW-zq83-distinct"
+    for k, v in {
+        "CAP_API_KEY": key,
+        "CAP_IDENTIFIER": ident,
+        "CAP_API_PASSWORD": pw,
+        "CAP_ENV": "demo",
+    }.items():
+        monkeypatch.setenv(k, v)
+    for k in ("CAP_ENV_FILE", "CAP_API_KEY_CMD", "CAP_IDENTIFIER_CMD", "CAP_API_PASSWORD_CMD"):
+        monkeypatch.delenv(k, raising=False)
+    from capital_cli.core import config as core_config
+
+    monkeypatch.setattr(core_config, "_config", None)
+    for argv in (["doctor"], ["config"]):
+        assert cli.main(argv) == 0
+    out = capsys.readouterr().out
+    assert "Configuration loaded" in out and "Effective configuration" in out
+    for raw in (key, ident, pw):
+        assert raw not in out
+
+
 def test_doctor_reports_missing(monkeypatch, capsys):
     from capital_cli.core.errors import ConfigMissingError
 

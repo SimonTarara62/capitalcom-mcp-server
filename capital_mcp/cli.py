@@ -182,8 +182,13 @@ def cmd_config(args: argparse.Namespace) -> int:
 def write_env_file(
     path: Path, *, env: str, api_key: str, identifier: str, api_password: str
 ) -> Path:
-    """Write a 0600 .env with the four core settings; create parent dirs."""
-    path.parent.mkdir(parents=True, exist_ok=True)
+    """Write a 0600 .env with the four core settings.
+
+    The file is created with owner-only permissions from the first byte (no window
+    with default permissions); a new parent directory is created 0700, an existing
+    one is left as it is.
+    """
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     body = (
         f"CAP_ENV={env}\n"
         f"CAP_API_KEY={api_key}\n"
@@ -192,7 +197,10 @@ def write_env_file(
         "CAP_ALLOW_TRADING=false\n"
         "CAP_ALLOWED_EPICS=\n"
     )
-    path.write_text(body)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(body)
+    # A pre-existing file keeps its old mode through O_CREAT; tighten it (limited on Windows).
     path.chmod(0o600)
     return path
 

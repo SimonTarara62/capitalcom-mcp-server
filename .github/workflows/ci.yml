@@ -8,6 +8,9 @@ on:
     - cron: "0 6 * * 1"   # weekly Mon 06:00 UTC: re-resolve + retest against the latest in-range SDK, incl. the demo e2e job
   workflow_dispatch:   # allow manually triggering the e2e job
 
+permissions:
+  contents: read
+
 jobs:
   test:
     name: lint + types + offline tests
