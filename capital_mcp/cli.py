@@ -218,6 +218,29 @@ def cmd_init(args: argparse.Namespace) -> int:
 # ---- setup ---------------------------------------------------------------
 
 
+def _print_install_links(client: str, args: argparse.Namespace) -> int:
+    from capital_mcp import __version__, client_setup
+
+    if client not in ("cursor", "vscode"):
+        print(
+            "--link is only available for --client cursor or vscode.",
+            file=sys.stderr,
+        )
+        return 2
+    # No env block: a public link cannot carry this machine's credentials path.
+    entry = client_setup.server_entry(client, version=__version__, pin=not args.no_pin)
+    if client == "cursor":
+        print(client_setup.cursor_link(entry))
+    else:
+        print(client_setup.vscode_link(entry, web=True))
+    print(
+        "\nThe link adds the server entry only. To point it at your credentials file, "
+        f"run `capitalcom-mcp setup --client {client} --write --force` "
+        "(or set CAP_ENV_FILE in the entry yourself), then run `capitalcom-mcp init`."
+    )
+    return 0
+
+
 def cmd_setup(args: argparse.Namespace) -> int:
     from capital_mcp import __version__, client_setup
 
@@ -230,6 +253,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    if args.link:
+        return _print_install_links(client, args)
     if args.env_file is not None:
         env_path = Path(args.env_file).expanduser().resolve()
     else:
@@ -324,6 +349,9 @@ def build_parser() -> argparse.ArgumentParser:
     p_setup.add_argument("--write", action="store_true", help="write the file (default: print)")
     p_setup.add_argument("--force", action="store_true", help="replace an existing entry")
     p_setup.add_argument("--no-pin", action="store_true", help="do not pin the package version")
+    p_setup.add_argument(
+        "--link", action="store_true", help="print a one-click install link (cursor, vscode)"
+    )
     p_setup.add_argument("--env-file", default=None, help="path for CAP_ENV_FILE in the entry")
     p_setup.add_argument("--config-path", default=None, help="client config file to use")
     p_setup.set_defaults(func=cmd_setup)

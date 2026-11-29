@@ -361,3 +361,28 @@ def test_setup_refusal_exits_1_and_keeps_file(monkeypatch, tmp_path, capsys):
     assert "not plain valid JSON" in capsys.readouterr().err
     assert target.read_text() == "{ not json"
     assert [p.name for p in tmp_path.iterdir()] == ["mcp.json"]
+
+
+@pytest.mark.parametrize("client", ["cursor", "vscode"])
+def test_setup_link_prints_link_for_envless_entry(client, monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", tmp_path / "missing.env")
+    rc = cli.main(["setup", "--client", client, "--link"])
+    out = capsys.readouterr().out
+    assert rc == 0
+    from capital_mcp import __version__, client_setup
+
+    entry = client_setup.server_entry(client, version=__version__)
+    link = next(
+        line for line in out.splitlines() if line.startswith(("cursor://", "https://vscode.dev"))
+    )
+    decoded = client_setup.decode_link(link)
+    assert decoded == (entry if client == "cursor" else {"name": "capitalcom", **entry})
+    assert "CAP_ENV_FILE" in out  # the explanation line
+    assert "--write --force" in out
+
+
+@pytest.mark.parametrize("client", ["claude-desktop", "claude-code"])
+def test_setup_link_rejected_for_other_clients(client, capsys):
+    rc = cli.main(["setup", "--client", client, "--link"])
+    assert rc == 2
+    assert "--link" in capsys.readouterr().err

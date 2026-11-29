@@ -218,3 +218,35 @@ def test_claude_code_command_round_trips():
     assert parts[:4] == ["claude", "mcp", "add-json", "capitalcom"]
     assert parts[-2:] == ["--scope", "user"]
     assert json.loads(parts[4]) == e
+
+
+# ---- one-click install links ------------------------------------------------
+
+
+def test_cursor_link_roundtrip():
+    entry = _entry("cursor")
+    link = cs.cursor_link(entry)
+    assert link.startswith(
+        "cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config="
+    )
+    assert cs.decode_link(link) == entry
+
+
+def test_vscode_link_roundtrip_and_web_wrapper():
+    entry = _entry("vscode")
+    link = cs.vscode_link(entry)
+    assert link.startswith("vscode:mcp/install?")
+    assert cs.decode_link(link) == {"name": "capitalcom", **entry}
+    web = cs.vscode_link(entry, web=True)
+    assert web.startswith("https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F")
+    assert cs.decode_link(web) == {"name": "capitalcom", **entry}
+
+
+def test_links_never_carry_credentials():
+    for link in (
+        cs.cursor_link(_entry("cursor")),
+        cs.vscode_link(_entry("vscode")),
+        cs.vscode_link(_entry("vscode"), web=True),
+    ):
+        assert "CAP_API" not in link
+        assert "CAP_API" not in str(cs.decode_link(link))

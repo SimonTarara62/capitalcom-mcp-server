@@ -72,3 +72,26 @@ def test_config_page_says_ask_behaves_like_block():
     text = (ROOT / "wiki/Configuration-Reference.md").read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith("| `CAP_PREVIEW_REUSE`"))
     assert "`ask` behaves like `block`" in row
+
+
+def test_install_links_match_current_version():
+    from capital_mcp import client_setup
+
+    version = _pyproject_version()
+    expected = {
+        "cursor": client_setup.cursor_link(client_setup.server_entry("cursor", version=version)),
+        "vscode": client_setup.vscode_link(
+            client_setup.server_entry("vscode", version=version), web=True
+        ),
+    }
+    for path in (ROOT / "README.md", ROOT / "wiki" / "Client-Setup.md"):
+        text = path.read_text(encoding="utf-8")
+        found = {
+            "cursor": set(re.findall(r"cursor://[^\s)]+", text)),
+            "vscode": set(re.findall(r"https://vscode\.dev/redirect\?[^\s)]+", text)),
+        }
+        for client, link in expected.items():
+            assert found[client] == {link}, (
+                f"{path.name}: {client} install link is missing or stale for {version}; "
+                f"run `capitalcom-mcp setup --client {client} --link` and paste the result"
+            )

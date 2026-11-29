@@ -12,6 +12,27 @@ config file entirely; you can instead put `CAP_API_KEY` / `CAP_IDENTIFIER` /
 the `CAP_*_CMD` secret-exec variables) is the safer default — see
 [[Installation and Setup]] for why.
 
+## One-click install (Cursor and VS Code)
+
+[Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC43LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19) · [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.7.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D)
+
+The link adds the server entry only, pinned to this release, and carries no
+credentials. After adding it, run `capitalcom-mcp setup --client cursor --write --force`
+(or `--client vscode`) to point the entry at your credentials file, or set
+`CAP_ENV_FILE` in the entry yourself, then run `capitalcom-mcp init` if you
+have not yet.
+
+## Let `setup` write the config for you
+
+`capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode>`
+prints the exact configuration for your machine (it points at the credentials
+file `capitalcom-mcp init` writes). Add `--write` to merge it into the client's
+config file: it backs up the existing file first, refuses a file it cannot
+parse as plain JSON, keeps all your other servers, and replaces an existing
+`capitalcom` entry only with `--force`. For Claude Code it prints the
+`claude mcp add-json` command instead. `--no-pin` drops the version pin.
+`--link` prints the one-click link for Cursor or VS Code.
+
 ## Claude Desktop
 
 `~/Library/Application Support/Claude/claude_desktop_config.json` (macOS) /

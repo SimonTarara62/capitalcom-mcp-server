@@ -11,6 +11,7 @@ without ``force``) and leaves the file untouched.
 
 from __future__ import annotations
 
+import base64
 import json
 import os
 import shlex
@@ -20,6 +21,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 CLIENTS: tuple[str, ...] = ("claude-desktop", "claude-code", "cursor", "vscode")
 SERVER_KEY = "capitalcom"
@@ -78,6 +80,39 @@ def default_config_path(
 def claude_code_command(entry: dict[str, Any]) -> str:
     payload = json.dumps(entry, separators=(",", ":"), ensure_ascii=False)
     return f"claude mcp add-json {SERVER_KEY} {shlex.quote(payload)} --scope user"
+
+
+def cursor_link(entry: dict[str, Any]) -> str:
+    """Cursor deeplink that adds ``entry`` (no secrets: callers pass the env-less entry)."""
+    payload = json.dumps(entry, separators=(",", ":"), ensure_ascii=False)
+    config = base64.b64encode(payload.encode("utf-8")).decode("ascii")
+    return (
+        "cursor://anysphere.cursor-deeplink/mcp/install"
+        f"?name={SERVER_KEY}&config={quote(config, safe='')}"
+    )
+
+
+def vscode_link(entry: dict[str, Any], *, web: bool = False) -> str:
+    """VS Code install URL; ``web=True`` wraps it for use on web pages."""
+    payload = json.dumps({"name": SERVER_KEY, **entry}, separators=(",", ":"), ensure_ascii=False)
+    link = f"vscode:mcp/install?{quote(payload, safe='')}"
+    return f"https://vscode.dev/redirect?url={quote(link, safe='')}" if web else link
+
+
+def decode_link(link: str) -> dict[str, Any]:
+    """Inverse of ``cursor_link`` / ``vscode_link``: the JSON the link carries.
+
+    Cursor links return the entry; VS Code links return ``{"name": ..., **entry}``.
+    """
+    if link.startswith("https://vscode.dev/redirect"):
+        inner = parse_qs(urlsplit(link).query)["url"][0]
+        return decode_link(inner)
+    if link.startswith("cursor://"):
+        config = parse_qs(urlsplit(link).query)["config"][0]
+        return json.loads(base64.b64decode(config).decode("utf-8"))
+    if link.startswith("vscode:mcp/install?"):
+        return json.loads(unquote(link.split("?", 1)[1]))
+    raise SetupError(f"not an install link: {link!r}")
 
 
 def _no_duplicates(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
