@@ -244,3 +244,16 @@ async def test_account_marker_with_unknown_account_id_is_none(client, fake_app, 
     fake_app.session.get_status.return_value.account_id = None
     data = await _call_marked(client, fake_app, tool)
     assert data["account"] == {"environment": "demo", "account_id": None}
+
+
+async def test_confirm_required_message_names_the_tool_parameter(client, fake_app):
+    from capital_cli.core.errors import ConfirmRequiredError
+    from fastmcp.exceptions import ToolError
+
+    fake_app.trading.execute_position.side_effect = ConfirmRequiredError()
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
+    text = str(exc.value)
+    assert text.startswith("CONFIRM_REQUIRED: ")
+    assert "confirm=true" in text
+    assert "--yes" not in text

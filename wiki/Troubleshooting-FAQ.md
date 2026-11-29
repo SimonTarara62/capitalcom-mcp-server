@@ -53,6 +53,14 @@ defaults to `false`. Set it, restart the server (via your client), and
 confirm with `uvx capitalcom-mcp config` that `CAP_WS_ENABLED = True`. See
 [[Configuration Reference]] and the streaming recipe in [[Recipes]].
 
+## `INTERNAL_ERROR: State file is locked`
+
+Another process of the same user is holding the SDK state file (it stores
+previews and session state). The file is shared by every server instance and
+by the SDK's own CLI, so a second client, a script or a running `capctl`
+command can hold it. Wait a moment and retry. If no other process is running
+and it persists, remove the lock file named in the message.
+
 ## A trade returned `TIMEOUT` — what do I do?
 
 A deal confirmation can come back `TIMEOUT` when the server genuinely doesn't

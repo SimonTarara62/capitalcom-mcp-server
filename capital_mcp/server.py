@@ -10,7 +10,7 @@ import logging
 from datetime import UTC, datetime
 from typing import Any
 
-from capital_cli.core.errors import CapitalCLIError
+from capital_cli.core.errors import CapitalCLIError, ErrorCode
 from capital_cli.core.models import (
     Direction,
     PreviewPositionRequest,
@@ -92,6 +92,14 @@ mcp = FastMCP(
 )
 
 
+_CONFIRM_REQUIRED_MESSAGE = "Explicit confirmation required: call the tool again with confirm=true."
+
+
+def _error_code(exc: BaseException) -> str | None:
+    """The SDK error code of `exc`, or None when it is not an SDK error."""
+    return exc.code if isinstance(exc, CapitalCLIError) else None
+
+
 class _SdkErrorCodes(Middleware):
     """Put the SDK's machine-readable error code in front of the message.
 
@@ -105,7 +113,11 @@ class _SdkErrorCodes(Middleware):
         except Exception as exc:
             sdk = exc if isinstance(exc, CapitalCLIError) else exc.__cause__
             if isinstance(sdk, CapitalCLIError):
-                raise ToolError(f"{sdk.code}: {sdk.message}") from sdk
+                message = sdk.message
+                if sdk.code == ErrorCode.CONFIRM_REQUIRED:
+                    # The SDK text names its CLI flag; tool callers pass a parameter.
+                    message = _CONFIRM_REQUIRED_MESSAGE
+                raise ToolError(f"{sdk.code}: {message}") from sdk
             raise
 
 
@@ -735,7 +747,12 @@ async def cap_stream_prices(
             "ticks": ticks[-100:],
         }
     except Exception as e:  # surface streaming errors as data
-        return {"error": "Streaming failed", "message": str(e), "ticks_before_error": len(ticks)}
+        return {
+            "error": "Streaming failed",
+            "code": _error_code(e),
+            "message": str(e),
+            "ticks_before_error": len(ticks),
+        }
 
 
 @mcp.tool(title="Stream live candles", annotations=_READ_ONLY)
@@ -784,7 +801,12 @@ async def cap_stream_candles(
             "bars": bars[-100:],
         }
     except Exception as e:  # noqa: BLE001
-        return {"error": "Streaming failed", "message": str(e), "bars_before_error": len(bars)}
+        return {
+            "error": "Streaming failed",
+            "code": _error_code(e),
+            "message": str(e),
+            "bars_before_error": len(bars),
+        }
 
 
 @mcp.tool(title="Stream price alerts", annotations=_READ_ONLY)
@@ -843,6 +865,7 @@ async def cap_stream_alerts(
     except Exception as e:  # noqa: BLE001
         return {
             "error": "Alert monitoring failed",
+            "code": _error_code(e),
             "message": str(e),
             "triggered_alerts": triggered,
         }
@@ -895,7 +918,11 @@ async def cap_stream_portfolio(
             "snapshots": snapshots[-20:],
         }
     except Exception as e:  # noqa: BLE001
-        return {"error": "Portfolio streaming failed", "message": str(e)}
+        return {
+            "error": "Portfolio streaming failed",
+            "code": _error_code(e),
+            "message": str(e),
+        }
 
 
 # ============================================================
@@ -1152,7 +1179,7 @@ async def trade_proposal(
         "- **preview_id** (save this for execution)\n\n"
         "**Important Safety Notes:**\n"
         "- This workflow does NOT execute the trade\n"
-        "- The preview_id is valid for 2 minutes\n"
+        "- The preview_id is valid for about 2 minutes by default (`CAP_PREVIEW_CACHE_TTL_S`)\n"
         "- Review all details before considering execution\n"
         "- Use the 'execute_trade' prompt with the preview_id to execute\n\n"
         "**Output Format:**\n"
@@ -1209,7 +1236,7 @@ async def execute_trade(preview_id: str = "") -> str:
             "**How to get a preview_id:**\n"
             "1. Use the `trade_proposal` prompt to create a trade proposal\n"
             "2. That workflow will call `cap_trade_preview_position`\n"
-            "3. The preview returns a preview_id (valid for 2 minutes)\n"
+            "3. The preview returns a preview_id (valid for about 2 minutes by default, `CAP_PREVIEW_CACHE_TTL_S`)\n"
             "4. Use that preview_id with this prompt to execute\n\n"
             "**Example workflow:**\n"
             "```\n"
@@ -1231,7 +1258,7 @@ async def execute_trade(preview_id: str = "") -> str:
         "**Pre-Execution Checklist:**\n"
         "- [ ] Trading is enabled (CAP_ALLOW_TRADING=true)\n"
         "- [ ] Market EPIC is in allowlist (CAP_ALLOWED_EPICS)\n"
-        "- [ ] Preview is not expired (generated < 2 minutes ago)\n"
+        "- [ ] Preview is not expired (a preview lasts about 2 minutes by default, `CAP_PREVIEW_CACHE_TTL_S`)\n"
         "- [ ] Trade details were reviewed and approved by user\n"
         "- [ ] Risk management is appropriate\n\n"
         "**Step 1: Execute Position**\n"
@@ -1268,7 +1295,7 @@ async def execute_trade(preview_id: str = "") -> str:
         "Possible errors:\n"
         "- `TRADING_DISABLED`: CAP_ALLOW_TRADING is false\n"
         "- `EPIC_NOT_ALLOWED`: Market not in allowlist\n"
-        "- `PREVIEW_EXPIRED`: Preview is older than 2 minutes\n"
+        "- `PREVIEW_EXPIRED`: Preview is older than its lifetime (about 2 minutes by default, `CAP_PREVIEW_CACHE_TTL_S`)\n"
         "- `PREVIEW_ALREADY_USED`: This preview was already executed — create a new preview\n"
         "- `PREVIEW_NOT_FOUND`: Invalid preview_id\n"
         "- `UPSTREAM_ERROR`: Broker API error\n\n"

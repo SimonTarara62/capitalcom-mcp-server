@@ -105,3 +105,43 @@ async def test_stream_default_duration_is_30(client, fake_app, tool, args, metho
         )
     await client.call_tool(tool, args)
     assert calls and calls[0]["duration"] == 30.0
+
+
+def _failing(exc):
+    def _factory(*a, **kw):
+        async def _gen():
+            raise exc
+            yield  # pragma: no cover
+
+        return _gen()
+
+    return _factory
+
+
+@pytest.mark.parametrize(("tool", "args", "method"), _STREAM_CALLS)
+async def test_stream_error_carries_sdk_code(client, fake_app, tool, args, method):
+    from capital_cli.core.errors import SessionError
+
+    setattr(fake_app.stream, method, _failing(SessionError("expired")))
+    if method == "portfolio":
+        fake_app.trading.list_positions = AsyncMock(
+            return_value={"positions": [{"market": {"epic": "GOLD"}}]}
+        )
+    result = await client.call_tool(tool, args)
+    assert result.data["code"] == "SESSION_EXPIRED"
+    assert "error" in result.data
+
+
+@pytest.mark.parametrize(("tool", "args", "method"), _STREAM_CALLS)
+async def test_stream_error_code_is_none_for_other_exceptions(
+    client, fake_app, tool, args, method
+):
+    setattr(fake_app.stream, method, _failing(RuntimeError("boom")))
+    if method == "portfolio":
+        fake_app.trading.list_positions = AsyncMock(
+            return_value={"positions": [{"market": {"epic": "GOLD"}}]}
+        )
+    result = await client.call_tool(tool, args)
+    assert "code" in result.data
+    assert result.data["code"] is None
+    assert result.data["message"] == "boom"

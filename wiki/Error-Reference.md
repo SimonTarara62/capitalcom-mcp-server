@@ -23,28 +23,28 @@ The server surfaces these error types. The **safety-refusal** errors (`TradingDi
 
 ## Error codes
 
-Errors from broker-backed tools reach the client as `<CODE>: <message>`, for example `PREVIEW_ALREADY_USED: Preview … was already executed …`. The `cap_stream_*` tools return errors as data (an `error` field), and resource reads are not prefixed. Match on the code rather than the message text.
+Errors from broker-backed tools reach the client as `<CODE>: <message>`, for example `PREVIEW_ALREADY_USED: Preview … was already executed …`. The `cap_stream_*` tools return errors as data (`error`, `code`, `message`; `code` is the same SDK code, or `null` when the failure was not an SDK error), and resource reads are not prefixed. Match on the code rather than the message text.
 
-| Code |
-| --- |
-| `CONFIG_MISSING` |
-| `CONFIG_INVALID` |
-| `TRADING_DISABLED` |
-| `DRY_RUN_ENABLED` |
-| `CONFIRM_REQUIRED` |
-| `EPIC_NOT_ALLOWED` |
-| `RISK_LIMIT` |
-| `SESSION_EXPIRED` |
-| `SESSION_NOT_INITIALIZED` |
-| `AUTH_FAILED` |
-| `RATE_LIMITED_LOCAL` |
-| `BROKER_REJECTED` |
-| `UPSTREAM_ERROR` |
-| `UPSTREAM_TIMEOUT` |
-| `PREVIEW_NOT_FOUND` |
-| `PREVIEW_EXPIRED` |
-| `PREVIEW_CHECKS_FAILED` |
-| `PREVIEW_ALREADY_USED` |
-| `INVALID_REQUEST` |
-| `NOT_FOUND` |
-| `INTERNAL_ERROR` |
+| Code | Meaning |
+| --- | --- |
+| `CONFIG_MISSING` | Required credentials (API key, identifier or password) are not configured. |
+| `CONFIG_INVALID` | A configuration value is present but invalid. |
+| `TRADING_DISABLED` | Trading is switched off; set `CAP_ALLOW_TRADING=true` to enable it. |
+| `DRY_RUN_ENABLED` | Dry-run mode is on, so executions are refused; set `CAP_DRY_RUN=false` to allow them. |
+| `CONFIRM_REQUIRED` | The call needs explicit confirmation; call the tool again with `confirm=true`. |
+| `EPIC_NOT_ALLOWED` | The instrument is not in `CAP_ALLOWED_EPICS`. |
+| `RISK_LIMIT` | The request exceeds a configured risk limit, such as the maximum position size or open-position count. |
+| `SESSION_EXPIRED` | The broker session or its token expired or could not be established. |
+| `SESSION_NOT_INITIALIZED` | There is no logged-in session (or WebSocket connection) to use yet. |
+| `AUTH_FAILED` | The broker rejected the credentials or token (HTTP 401/403). |
+| `RATE_LIMITED_LOCAL` | The local rate limiter could not grant a request slot in time; slow down and retry. |
+| `BROKER_REJECTED` | Capital.com rejected the request (for example invalid parameters or a refused order). |
+| `UPSTREAM_ERROR` | The Capital.com API returned an error, or the request failed after its retries (timeouts included). |
+| `UPSTREAM_TIMEOUT` | Reserved by the SDK for an upstream timeout; request timeouts currently surface as `UPSTREAM_ERROR`. |
+| `PREVIEW_NOT_FOUND` | No preview exists with that id. |
+| `PREVIEW_EXPIRED` | The preview is older than its lifetime (`CAP_PREVIEW_CACHE_TTL_S`); create a new one. |
+| `PREVIEW_CHECKS_FAILED` | The preview's safety checks did not all pass, so it cannot be executed. |
+| `PREVIEW_ALREADY_USED` | The preview was already executed; create a new preview to trade again. |
+| `INVALID_REQUEST` | Reserved by the SDK for arguments that fail validation. |
+| `NOT_FOUND` | Reserved by the SDK for a requested item that does not exist. |
+| `INTERNAL_ERROR` | An unexpected local error, for example the shared SDK state file is locked by another process. |
