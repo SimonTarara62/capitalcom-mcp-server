@@ -18,6 +18,8 @@ make check           # ruff + mypy + pytest (offline; no network/credentials)
 required to develop and validate a change. End-to-end tests that exercise
 every tool against the live **demo** API are optional and separate (see
 `CONTRIBUTING.md`); always use a **demo** account for development, never live.
+The end-to-end suite uses its own state file and does not count against your
+daily order limit.
 
 ## Where to start
 

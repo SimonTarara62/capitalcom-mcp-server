@@ -19,6 +19,27 @@ REPO = Path(__file__).resolve().parents[2]
 ENV_FILE = REPO / ".env"
 
 
+@pytest.fixture(scope="session", autouse=True)
+def _private_sdk_state(tmp_path_factory):
+    """Give the whole e2e run its own SDK state file.
+
+    The SDK keeps the daily order counter, previews and session tokens in one
+    file (default ``~/.config/capital-cli/state.json``), shared with any real
+    install. Pointing ``CAPCTL_STATE_FILE`` at a temp file keeps these runs from
+    spending the owner's daily order limit. The SDK reads the variable when the
+    global state store is first built, so the store is reset around the run.
+    Session-scoped: previews and the counter persist across tests of one run.
+    """
+    from capital_cli.core.state import reset_state_store
+
+    state = tmp_path_factory.mktemp("sdk-state") / "state.json"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("CAPCTL_STATE_FILE", str(state))
+        reset_state_store()
+        yield state
+    reset_state_store()
+
+
 @pytest.fixture(autouse=True)
 def _use_real_env(monkeypatch):
     """Point the SDK config at the repo-root .env and reset SDK + app singletons."""

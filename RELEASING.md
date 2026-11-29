@@ -22,7 +22,8 @@ Release does.
    (`CAP_MCP_E2E=1 pytest tests/e2e -m e2e -v`, DEMO account only) and in CI
    (the end-to-end job does not run on pull requests: trigger it manually on
    the release branch with the "Run workflow" button, or check it on `main`
-   after step 7).
+   after step 7). The suite uses its own SDK state file, so it does not count
+   against your daily order limit.
 4. Bump the version in `pyproject.toml`, `capital_mcp/__init__.py`,
    `server.json` (two places), `mcpb/manifest.json`, the pin in
    `mcpb/pyproject.toml`, the pinned examples and install links in `README.md`

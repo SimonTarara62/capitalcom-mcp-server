@@ -13,6 +13,27 @@ import pytest
 import capital_mcp.context as ctx
 
 
+@pytest.fixture(autouse=True)
+def _isolated_sdk_state(request, tmp_path_factory):
+    """No offline test may touch the user's real SDK state file.
+
+    Points ``CAPCTL_STATE_FILE`` at a temp file and rebuilds the SDK's global
+    state store around each test. The e2e suite manages its own session-wide
+    file (tests/e2e/conftest.py), so it is left alone here.
+    """
+    if "e2e" in request.node.path.parts:
+        yield
+        return
+    from capital_cli.core.state import reset_state_store
+
+    state = tmp_path_factory.mktemp("sdk-state") / "state.json"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("CAPCTL_STATE_FILE", str(state))
+        reset_state_store()
+        yield
+    reset_state_store()
+
+
 @pytest.fixture
 def fake_app():
     """A fake CapitalComApp with AsyncMock services and a sync session.get_status()."""
