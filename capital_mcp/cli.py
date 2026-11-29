@@ -4,6 +4,7 @@ Subcommands:
   run     — start the server (stdio default, or streamable-HTTP)
   doctor  — validate configuration + login WITHOUT printing secrets
   init    — interactive wizard that writes a 0600 credentials file
+  setup   — print or write the MCP client configuration (--client)
 
 run flags fall back to env: CAP_MCP_TRANSPORT, CAP_MCP_HOST, CAP_MCP_PORT.
 """
@@ -12,7 +13,10 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import json
 import os
+import sys
+from datetime import datetime
 from pathlib import Path
 
 DEFAULT_HOST = "127.0.0.1"
@@ -215,6 +219,58 @@ def cmd_init(args: argparse.Namespace) -> int:
     return 0
 
 
+# ---- setup ---------------------------------------------------------------
+
+
+def cmd_setup(args: argparse.Namespace) -> int:
+    from capital_mcp import __version__, client_setup
+
+    client = args.client
+    if client == "claude-code" and args.write:
+        print(
+            "Claude Code is configured with a command, not a file: run "
+            "`capitalcom-mcp setup --client claude-code` (without --write) "
+            "and execute the command it prints.",
+            file=sys.stderr,
+        )
+        return 2
+    env_file = args.env_file
+    if env_file is None and DEFAULT_ENV_PATH.is_file():
+        env_file = str(DEFAULT_ENV_PATH)
+    entry = client_setup.server_entry(
+        client, version=__version__, pin=not args.no_pin, env_file=env_file
+    )
+    path: Path | None
+    if args.config_path:
+        path = Path(args.config_path)
+    else:
+        path = client_setup.default_config_path(
+            client, platform=sys.platform, home=Path.home(), env=os.environ, cwd=Path.cwd()
+        )
+    if args.write:
+        assert path is not None  # claude-code returned above
+        try:
+            backup = client_setup.merge_into_file(
+                path, client, entry, force=args.force, now=datetime.now()
+            )
+        except client_setup.SetupError as exc:
+            print(f"x {exc}", file=sys.stderr)
+            return 1
+        print(f"Wrote {path}")
+        if backup:
+            print(f"Backup of the previous file: {backup}")
+        print("Restart the client to load it.")
+        return 0
+    if client == "claude-code":
+        print("Run this command to add the server to Claude Code:\n")
+        print(client_setup.claude_code_command(entry))
+    else:
+        print(f"Add this to {path} (or use --write to do it for you):\n")
+        print(json.dumps(client_setup.config_document(client, entry), indent=2))
+    print("\nCredentials: run `capitalcom-mcp init` once; no secrets go into the client config.")
+    return 0
+
+
 # ---- parser / main -------------------------------------------------------
 
 
@@ -240,6 +296,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_init = sub.add_parser("init", help="interactive credential setup")
     p_init.add_argument("--path", default=None, help="env-file path (default ~/.config/capital-mcp/.env)")
     p_init.set_defaults(func=cmd_init)
+
+    from capital_mcp.client_setup import CLIENTS
+
+    p_setup = sub.add_parser("setup", help="print or write the MCP client configuration")
+    p_setup.add_argument("--client", required=True, choices=CLIENTS)
+    p_setup.add_argument("--write", action="store_true", help="write the file (default: print)")
+    p_setup.add_argument("--force", action="store_true", help="replace an existing entry")
+    p_setup.add_argument("--no-pin", action="store_true", help="do not pin the package version")
+    p_setup.add_argument("--env-file", default=None, help="path for CAP_ENV_FILE in the entry")
+    p_setup.add_argument("--config-path", default=None, help="client config file to use")
+    p_setup.set_defaults(func=cmd_setup)
 
     return parser
 

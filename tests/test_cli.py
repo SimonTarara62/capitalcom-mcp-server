@@ -1,6 +1,9 @@
+import json
 import os
 import stat
 from types import SimpleNamespace
+
+import pytest
 
 from capital_mcp import cli
 
@@ -203,3 +206,88 @@ def test_doctor_shows_preview_reuse(monkeypatch, capsys):
     out = capsys.readouterr().out
     assert "preview_reuse" in out
     assert "block" in out
+
+
+# ---- setup ---------------------------------------------------------------
+
+
+def _no_default_env(monkeypatch, tmp_path):
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", tmp_path / "absent" / ".env")
+
+
+@pytest.mark.parametrize("client", ["claude-desktop", "claude-code", "cursor", "vscode"])
+def test_setup_prints_without_secrets(client, monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    rc = cli.main(["setup", "--client", client, "--config-path", str(tmp_path / "c.json")])
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "capitalcom-mcp==" in out
+    assert "CAP_API_KEY" not in out
+    assert "CAP_API_PASSWORD" not in out
+    assert "capitalcom-mcp init" in out
+    assert not (tmp_path / "c.json").exists()
+    if client == "claude-code":
+        assert "claude mcp add-json capitalcom" in out
+    elif client == "vscode":
+        assert '"servers"' in out
+    else:
+        assert '"mcpServers"' in out
+
+
+def test_setup_no_pin_and_env_file(monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    cli.main(["setup", "--client", "cursor", "--no-pin", "--env-file", "/e/.env"])
+    out = capsys.readouterr().out
+    assert '"capitalcom-mcp"' in out
+    assert "CAP_ENV_FILE" in out
+    assert "/e/.env" in out
+
+
+def test_setup_uses_default_env_file_when_present(monkeypatch, tmp_path, capsys):
+    env = tmp_path / ".env"
+    env.write_text("CAP_API_KEY=secret-value\n")
+    monkeypatch.setattr(cli, "DEFAULT_ENV_PATH", env)
+    cli.main(["setup", "--client", "cursor"])
+    out = capsys.readouterr().out
+    assert str(env) in out
+    assert "secret-value" not in out
+
+
+def test_setup_write_creates_and_reports_backup(monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    target = tmp_path / "mcp.json"
+    args = ["setup", "--client", "cursor", "--write", "--config-path", str(target)]
+    assert cli.main(args) == 0
+    assert "capitalcom" in json.loads(target.read_text())["mcpServers"]
+    capsys.readouterr()
+    target.write_text('{"mcpServers": {"other": {"command": "x"}}}')
+    assert cli.main(args) == 0
+    out = capsys.readouterr().out
+    assert "Backup" in out and ".bak-" in out
+    assert len(list(tmp_path.glob("mcp.json.bak-*"))) == 1
+
+
+def test_setup_write_claude_code_exits_2(capsys):
+    rc = cli.main(["setup", "--client", "claude-code", "--write"])
+    assert rc == 2
+    assert "command" in capsys.readouterr().err
+
+
+def test_setup_unknown_client_lists_names(capsys):
+    with pytest.raises(SystemExit) as exc:
+        cli.main(["setup", "--client", "emacs"])
+    assert exc.value.code != 0
+    err = capsys.readouterr().err
+    for name in ("claude-desktop", "claude-code", "cursor", "vscode"):
+        assert name in err
+
+
+def test_setup_refusal_exits_1_and_keeps_file(monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    target = tmp_path / "mcp.json"
+    target.write_text("{ not json")
+    rc = cli.main(["setup", "--client", "cursor", "--write", "--config-path", str(target)])
+    assert rc == 1
+    assert "not plain valid JSON" in capsys.readouterr().err
+    assert target.read_text() == "{ not json"
+    assert [p.name for p in tmp_path.iterdir()] == ["mcp.json"]
