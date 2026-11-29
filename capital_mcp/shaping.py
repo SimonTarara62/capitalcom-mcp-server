@@ -97,13 +97,15 @@ def named_settings(message: str) -> list[str]:
     return [found[i] for i in sorted(found)]
 
 
-def setting_hint(message: str, *, in_bundle: bool, live: bool) -> str:
+def setting_hint(message: str, *, in_bundle: bool, live: bool, scan: str | None = None) -> str:
     """`message` plus where to change the setting(s) it names.
 
     In the bundle: one sentence naming the install-form field(s). On live, a message that
-    names a limit also says the account is real money (in or out of the bundle).
+    names a limit also says the account is real money (in or out of the bundle). Setting
+    names are looked for in `scan` (default: `message`); a caller passes only the server's
+    own text there, so a name inside caller- or broker-supplied text never adds a hint.
     """
-    named = named_settings(message)
+    named = named_settings(message if scan is None else scan)
     if not named:
         return message
     extra = []
@@ -113,7 +115,12 @@ def setting_hint(message: str, *, in_bundle: bool, live: bool) -> str:
     if live and _MONEY_LIMITS.intersection(named):
         extra.append(_REAL_MONEY)
     extra = [s for s in extra if s not in message]  # never twice
-    return " ".join([message.rstrip(), *extra]) if extra else message
+    if not extra:
+        return message
+    text = message.rstrip()
+    if not text.endswith((".", "!", "?")):
+        text += "."
+    return " ".join([text, *extra])
 
 
 def require_changes(fields: dict[str, Any], *, tool: str) -> None:

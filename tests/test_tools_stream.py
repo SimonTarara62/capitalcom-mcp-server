@@ -1,5 +1,4 @@
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import pytest
 
@@ -146,10 +145,6 @@ async def test_stream_default_duration_is_30(client, fake_app, tool, args, metho
         return _aiter([])
 
     setattr(fake_app.stream, method, _spy)
-    if method == "portfolio_snapshots":
-        fake_app.trading.list_positions = AsyncMock(
-            return_value={"positions": [{"market": {"epic": "GOLD"}}]}
-        )
     await client.call_tool(tool, args)
     assert calls and calls[0]["duration"] == 30.0
 
@@ -170,10 +165,6 @@ async def test_stream_error_carries_sdk_code(client, fake_app, tool, args, metho
     from capital_cli.core.errors import SessionError
 
     setattr(fake_app.stream, method, _failing(SessionError("expired")))
-    if method == "portfolio_snapshots":
-        fake_app.trading.list_positions = AsyncMock(
-            return_value={"positions": [{"market": {"epic": "GOLD"}}]}
-        )
     result = await client.call_tool(tool, args)
     assert result.data["code"] == "SESSION_EXPIRED"
     assert "error" in result.data
@@ -184,10 +175,6 @@ async def test_stream_error_code_is_internal_error_for_other_exceptions(
     client, fake_app, tool, args, method
 ):
     setattr(fake_app.stream, method, _failing(RuntimeError("boom")))
-    if method == "portfolio_snapshots":
-        fake_app.trading.list_positions = AsyncMock(
-            return_value={"positions": [{"market": {"epic": "GOLD"}}]}
-        )
     result = await client.call_tool(tool, args)
     assert result.data["code"] == "INTERNAL_ERROR"
     assert result.data["message"] == "boom"
@@ -302,12 +289,74 @@ async def test_stream_portfolio_returns_prices_and_pnl_per_position(client, fake
     assert data["status"] == "completed"
     assert data["duration_s"] == 3.0
     assert data["snapshots_collected"] == 2
-    assert data["positions_monitored"] == 2
+    assert data["positions_monitored"] == 1  # open when monitoring started
     assert data["snapshots"][0] == {
         "timestamp": "2026-11-29T10:00:00Z", "total_pnl": 5.0, "positions": [_ROW]
     }
     assert data["snapshots"][1]["positions"][1] == {k: second[k] for k in _ROW}
     fake_app.trading.list_positions.assert_not_awaited()
+
+
+async def test_stream_portfolio_positions_monitored_counts_the_first_snapshot(client, fake_app):
+    later = [_ROW, {**_ROW, "deal_id": "D2"}, {**_ROW, "deal_id": "D3"}]
+    fake_app.stream.portfolio_snapshots = lambda **kw: _aiter(
+        [_snapshot([_ROW], 5.0, "t0"), _snapshot(later, 9.0, "t1")]
+    )
+    data = (await client.call_tool("cap_stream_portfolio", {"duration_s": 1})).data
+    assert data["positions_monitored"] == 1
+
+
+@pytest.mark.parametrize("interval", [0, -5, 0.5])
+async def test_stream_portfolio_interval_has_a_floor_of_one_second(client, fake_app, interval):
+    calls = []
+
+    def snapshots(**kw):
+        calls.append(kw)
+        return _aiter([])
+
+    fake_app.stream.portfolio_snapshots = snapshots
+    await client.call_tool("cap_stream_portfolio", {"duration_s": 1, "update_interval_s": interval})
+    assert calls == [{"duration": 1.0, "interval": 1.0}]
+
+
+async def test_stream_portfolio_interval_above_one_is_kept(client, fake_app):
+    calls = []
+
+    def snapshots(**kw):
+        calls.append(kw)
+        return _aiter([])
+
+    fake_app.stream.portfolio_snapshots = snapshots
+    await client.call_tool("cap_stream_portfolio", {"duration_s": 1, "update_interval_s": 7})
+    assert calls[0]["interval"] == 7.0
+
+
+async def test_stream_portfolio_error_keeps_the_snapshots_collected(client, fake_app):
+    from capital_cli.core.errors import CapitalCLIError, ErrorCode
+
+    def snapshots(**kw):
+        async def gen():
+            yield _snapshot([_ROW], 5.0, "t0")
+            yield _snapshot([_ROW], 6.0, "t1")
+            raise CapitalCLIError(ErrorCode.UPSTREAM_ERROR, "HTTP 500: boom")
+
+        return gen()
+
+    fake_app.stream.portfolio_snapshots = snapshots
+    data = (await client.call_tool("cap_stream_portfolio", {"duration_s": 1})).data
+    assert data["code"] == "UPSTREAM_ERROR"
+    assert data["error"] == "Portfolio streaming failed"
+    assert data["snapshots_before_error"] == 2  # a count, like ticks_before_error
+    assert [s["timestamp"] for s in data["snapshots"]] == ["t0", "t1"]
+    assert data["snapshots"][1]["total_pnl"] == 6.0
+
+
+async def test_stream_portfolio_interval_description_states_the_floor(client):
+    tools = {t.name: t for t in await client.list_tools()}
+    text = tools["cap_stream_portfolio"].input_schema["properties"]["update_interval_s"]["description"]
+    assert "below 1 are treated as 1" in text
+    assert "re-reads the open positions" in text
+    assert "positions_monitored" in tools["cap_stream_portfolio"].description
 
 
 async def test_stream_portfolio_keeps_the_last_20_snapshots(client, fake_app):

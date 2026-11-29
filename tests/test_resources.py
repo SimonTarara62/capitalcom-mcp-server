@@ -109,3 +109,19 @@ async def test_risk_policy_orders_from_another_day_count_as_zero(client):
 
 async def test_risk_policy_with_no_state_file_counts_zero(client):
     assert (await _risk_policy(client))["orders_today"] == 0
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["[]", '{"order_counter": "x"}', '{"order_counter": {"date": "TODAY", "count": "3"}}'],
+)
+async def test_risk_policy_stays_readable_with_a_malformed_state_file(client, content):
+    from datetime import UTC, datetime
+
+    from capital_cli.core.state import get_state_store
+
+    today = datetime.now(UTC).date().isoformat()
+    get_state_store().path.write_text(content.replace("TODAY", today))
+    payload = await _risk_policy(client)
+    assert payload["orders_today"] is None
+    assert payload["limits_detail"]["max_orders_per_day"]["value"] == 20

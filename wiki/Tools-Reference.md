@@ -322,16 +322,16 @@ the result.
 
 Watch all open positions over a WebSocket for duration_s seconds (default 30, max 600) and
 return timestamped snapshots: the first at once, then at most one per update_interval_s as
-prices move (the last 20). Each snapshot has total_pnl and, per position, deal_id, epic,
-direction, size, open_level, current_price (the closing-side price), pnl (the broker's
-profit/loss) and currency. Returns status no_positions when nothing is open. Needs
-CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s. Read-only;
-errors come back in the result.
+prices move (the last 20). Each has total_pnl and, per position, deal_id, epic, direction,
+size, open_level, current_price (closing side), pnl (the broker's) and currency;
+positions_monitored counts those open at the start. Returns status no_positions when nothing
+is open. Needs CAP_WS_ENABLED=true; your client's tool timeout must exceed duration_s.
+Read-only; errors come back in the result.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `duration_s` | number | no | `30.0` | How long to stream, in seconds: 1 to 600 (default 30). |
-| `update_interval_s` | number | no | `5.0` | Minimum seconds between snapshots (default 5). |
+| `update_interval_s` | number | no | `5.0` | Minimum seconds between snapshots (default 5); values below 1 are treated as 1. Each snapshot re-reads the open positions from the broker. |
 
 ### `cap_stream_prices`
 

@@ -397,6 +397,45 @@ async def test_amend_remove_with_a_new_value_is_refused_by_the_sdk(client, fake_
     assert str(exc.value) == f"INVALID_REQUEST: {message}"
 
 
+@pytest.mark.parametrize("flag", ["guaranteed_stop", "trailing_stop"])
+async def test_amend_position_remove_stop_with_a_stop_flag_is_refused_locally(client, fake_app, flag):
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool(
+            "cap_trade_positions_amend",
+            {"deal_id": "d1", "remove_stop": True, flag: True, "confirm": True},
+        )
+    assert str(exc.value) == (
+        "INVALID_REQUEST: remove_stop cannot be combined with guaranteed_stop or trailing_stop."
+    )
+    fake_app.session.ensure_logged_in.assert_not_awaited()
+    fake_app.trading.amend_position.assert_not_awaited()
+
+
+@pytest.mark.parametrize("flag", ["guaranteed_stop", "trailing_stop"])
+async def test_amend_position_remove_stop_with_a_false_flag_is_sent(client, fake_app, flag):
+    fake_app.trading.amend_position.return_value = {"dealReference": "o_8"}
+    await client.call_tool(
+        "cap_trade_positions_amend",
+        {"deal_id": "d1", "remove_stop": True, flag: False, "confirm": True},
+    )
+    fake_app.trading.amend_position.assert_awaited_once()
+
+
+@pytest.mark.parametrize("flag", ["guaranteed_stop", "trailing_stop"])
+async def test_amend_order_has_no_stop_flags_so_remove_stop_with_one_is_refused(client, fake_app, flag):
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError, match=r"^INVALID_REQUEST: "):
+        await client.call_tool(
+            "cap_trade_orders_amend",
+            {"deal_id": "d1", "remove_stop": True, flag: True, "confirm": True},
+        )
+    fake_app.session.ensure_logged_in.assert_not_awaited()
+    fake_app.trading.amend_order.assert_not_awaited()
+
+
 def _preview_with(**fields):
     stub = _preview_stub()
 

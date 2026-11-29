@@ -110,17 +110,49 @@ mcp = FastMCP(
 _CONFIRM_REQUIRED_MESSAGE = "Explicit confirmation required: call the tool again with confirm=true."
 
 
-def _hinted(message: str) -> str:
-    """`message` with the setting hint for this install (bundle form field, live warning)."""
-    if not named_settings(message):
+def _hinted(message: str, *, scan: str | None = None) -> str:
+    """`message` with the setting hint for this install (bundle form field, live warning).
+
+    Setting names are looked for in `scan` (default `message`): only server-authored text.
+    """
+    if not named_settings(message if scan is None else scan):
         return message
     try:
         environment = get_app().config.cap_env.value
     except Exception:  # noqa: BLE001 - unknown environment: warn as for live
         environment = "live"
     return setting_hint(
-        message, in_bundle=os.environ.get(BUNDLE_MARKER) == "1", live=environment != "demo"
+        message,
+        in_bundle=os.environ.get(BUNDLE_MARKER) == "1",
+        live=environment != "demo",
+        scan=scan,
     )
+
+
+# Preview checks whose message quotes caller input (the EPIC), so a setting name in it
+# says nothing about a setting.
+_CALLER_TEXT_CHECKS = frozenset({"epic_allowed"})
+
+
+def _error_message(exc: BaseException) -> str:
+    """The text of `exc` for a client, with the setting hint where the SDK names a setting.
+
+    Only refusals whose text the SDK writes itself are hinted (open-position limit, failed
+    preview checks, streaming off); broker errors and validation errors quote outside text.
+    """
+    if not isinstance(exc, CapitalCLIError):
+        return str(exc)
+    if exc.code == ErrorCode.PREVIEW_CHECKS_FAILED:
+        failed = exc.details.get("failed_checks") if isinstance(exc.details, dict) else None
+        scan = " ".join(
+            str(f.get("message", ""))
+            for f in failed or []
+            if isinstance(f, dict) and f.get("check") not in _CALLER_TEXT_CHECKS
+        )
+        return _hinted(exc.message, scan=scan)
+    if exc.code in (ErrorCode.RISK_LIMIT, ErrorCode.STREAMING_DISABLED):
+        return _hinted(exc.message)
+    return exc.message
 
 
 def _error_code(exc: BaseException) -> str:
@@ -170,11 +202,11 @@ class _SdkErrorCodes(Middleware):
                 raise ToolError(f"INVALID_REQUEST: {invalid}") from exc
             sdk = exc if isinstance(exc, CapitalCLIError) else exc.__cause__
             if isinstance(sdk, CapitalCLIError):
-                message = sdk.message
+                message = _error_message(sdk)
                 if sdk.code == ErrorCode.CONFIRM_REQUIRED:
                     # The SDK text is neutral; tool callers need the parameter to pass.
                     message = _CONFIRM_REQUIRED_MESSAGE
-                raise ToolError(f"{sdk.code}: {_hinted(message)}") from sdk
+                raise ToolError(f"{sdk.code}: {message}") from sdk
             raise
 
 
@@ -837,7 +869,9 @@ def _preview_result(preview: Any) -> dict[str, Any]:
     """The preview as tool output: failed checks carry the setting hint, then the account marker."""
     result = preview_to_dict(preview, get_app().config.cap_preview_cache_ttl_s)
     result["checks"] = [
-        c if c.get("passed", True) else {**c, "message": _hinted(str(c.get("message", "")))}
+        c
+        if c.get("passed", True) or c.get("check") in _CALLER_TEXT_CHECKS
+        else {**c, "message": _hinted(str(c.get("message", "")))}
         for c in result["checks"]
     ]
     return _marked(result)
@@ -1082,6 +1116,10 @@ async def cap_trade_positions_amend(
         },
         tool="cap_trade_positions_amend",
     )
+    if remove_stop and (guaranteed_stop or trailing_stop):
+        raise ToolError(
+            "INVALID_REQUEST: remove_stop cannot be combined with guaranteed_stop or trailing_stop."
+        )
     app = get_app()
     await app.session.ensure_logged_in()
     body: dict[str, Any] = {}
@@ -1311,7 +1349,7 @@ async def cap_stream_prices(
         return {
             "error": "Streaming failed",
             "code": _error_code(e),
-            "message": _hinted(str(e)),
+            "message": _error_message(e),
             "ticks_before_error": len(ticks),
         }
 
@@ -1375,7 +1413,7 @@ async def cap_stream_candles(
         return {
             "error": "Streaming failed",
             "code": _error_code(e),
-            "message": _hinted(str(e)),
+            "message": _error_message(e),
             "bars_before_error": len(bars),
         }
 
@@ -1459,12 +1497,13 @@ async def cap_stream_alerts(
         return {
             "error": "Alert monitoring failed",
             "code": _error_code(e),
-            "message": _hinted(str(e)),
+            "message": _error_message(e),
             "alerts_triggered": triggered_count,
             "triggered_alerts": triggered,
         }
 
 
+_MIN_PORTFOLIO_INTERVAL_S = 1.0
 _SNAPSHOT_POSITION_KEYS = (
     "deal_id", "epic", "direction", "size", "open_level", "current_price", "pnl", "currency",
 )  # fmt: skip
@@ -1485,35 +1524,39 @@ def _portfolio_snapshot(snapshot: Any) -> dict[str, Any]:
 async def cap_stream_portfolio(
     duration_s: StreamDuration = DEFAULT_STREAM_DURATION_S,
     update_interval_s: Annotated[
-        float, Field(description="Minimum seconds between snapshots (default 5).")
+        float,
+        Field(
+            description=(
+                "Minimum seconds between snapshots (default 5); values below 1 are treated as 1. "
+                "Each snapshot re-reads the open positions from the broker."
+            )
+        ),
     ] = 5.0,
 ) -> dict[str, Any]:
     """Watch all open positions over a WebSocket for duration_s seconds (default 30, max 600) and
     return timestamped snapshots: the first at once, then at most one per update_interval_s as
-    prices move (the last 20). Each snapshot has total_pnl and, per position, deal_id, epic,
-    direction, size, open_level, current_price (the closing-side price), pnl (the broker's
-    profit/loss) and currency. Returns status no_positions when nothing is open. Needs
-    CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s. Read-only;
-    errors come back in the result."""
+    prices move (the last 20). Each has total_pnl and, per position, deal_id, epic, direction,
+    size, open_level, current_price (closing side), pnl (the broker's) and currency;
+    positions_monitored counts those open at the start. Returns status no_positions when nothing
+    is open. Needs CAP_WS_ENABLED=true; your client's tool timeout must exceed duration_s.
+    Read-only; errors come back in the result."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     app = get_app()
     await app.session.ensure_logged_in()
     snapshots: list[dict[str, Any]] = []
-    deal_ids: set[Any] = set()
+    # Every snapshot re-reads GET /positions through the rate limiter that trading shares:
+    # never more often than once a second (NaN also becomes 1.0).
+    interval = max(_MIN_PORTFOLIO_INTERVAL_S, update_interval_s)
     try:
-        async for snapshot in app.stream.portfolio_snapshots(
-            duration=duration_s, interval=update_interval_s
-        ):
-            shaped = _portfolio_snapshot(snapshot)
-            deal_ids.update(p["deal_id"] for p in shaped["positions"])
-            snapshots.append(shaped)
+        async for snapshot in app.stream.portfolio_snapshots(duration=duration_s, interval=interval):
+            snapshots.append(_portfolio_snapshot(snapshot))
         if not snapshots:  # the SDK ends at once, without connecting, when nothing is open
             return {"status": "no_positions", "message": "No open positions.", "positions": []}
         return {
             "status": "completed",
             "duration_s": duration_s,
-            "positions_monitored": len(deal_ids),
+            "positions_monitored": len(snapshots[0]["positions"]),
             "snapshots_collected": len(snapshots),
             "snapshots": snapshots[-20:],
         }
@@ -1521,7 +1564,9 @@ async def cap_stream_portfolio(
         return {
             "error": "Portfolio streaming failed",
             "code": _error_code(e),
-            "message": _hinted(str(e)),
+            "message": _error_message(e),
+            "snapshots_before_error": len(snapshots),
+            "snapshots": snapshots[-20:],
         }
 
 
@@ -1547,14 +1592,19 @@ async def cap_status_resource() -> dict[str, Any]:
     }
 
 
-def _orders_today(now: datetime) -> int:
+def _orders_today(now: datetime) -> int | None:
     """Orders counted today (UTC) in the SDK state file: the counter the daily limit checks.
 
     One counter per state file, shared by demo and live; a count stored for another day is 0.
+    None when the file does not have the shape the SDK writes, so the policy stays readable.
     """
     from capital_cli.core.state import get_state_store
 
-    return get_state_store().get_order_count(now.date().isoformat())
+    try:
+        count = get_state_store().get_order_count(now.date().isoformat())
+    except (AttributeError, TypeError):  # a state file of the wrong shape: unknown, not 0
+        return None
+    return count if isinstance(count, int) and not isinstance(count, bool) else None
 
 
 def _next_utc_midnight(now: datetime) -> str:

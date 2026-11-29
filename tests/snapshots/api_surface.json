@@ -695,7 +695,7 @@
           },
           "update_interval_s": {
             "default": 5.0,
-            "description": "Minimum seconds between snapshots (default 5).",
+            "description": "Minimum seconds between snapshots (default 5); values below 1 are treated as 1. Each snapshot re-reads the open positions from the broker.",
             "type": "number"
           }
         },
