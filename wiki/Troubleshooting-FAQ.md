@@ -75,8 +75,8 @@ actually happened. See "Ambiguous confirmations" in [[Safety Model]].
 `uvx capitalcom-mcp` (no version) always runs the **latest** published
 release — convenient for trying things out, but an upstream update could
 change behavior under you. For production or real-money use, pin the exact
-version in your client config, e.g. `"args": ["capitalcom-mcp==0.5.0"]` (CLI:
-`uvx capitalcom-mcp==0.5.0 run …`). Pin to a version you've reviewed and bump
+version in your client config, e.g. `"args": ["capitalcom-mcp==0.6.0"]` (CLI:
+`uvx capitalcom-mcp==0.6.0 run …`). Pin to a version you've reviewed and bump
 deliberately after reading the CHANGELOG.
 
 Separately from pinning, the tool **surface** itself (names, parameters,

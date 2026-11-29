@@ -88,1066 +88,1444 @@
   ],
   "tools": {
     "cap_account_demo_topup": {
-      "additionalProperties": false,
-      "properties": {
-        "amount": {
-          "type": "number"
-        },
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "amount"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "amount": {
+            "type": "number"
+          },
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "amount"
+        ],
+        "type": "object"
+      },
+      "title": "Top up demo account"
     },
     "cap_account_history_activity": {
-      "additionalProperties": false,
-      "properties": {
-        "deal_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "detailed": {
-          "default": false,
-          "type": "boolean"
-        },
-        "from_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "last_period": {
-          "default": 600,
-          "type": "integer"
-        },
-        "to_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "type": "object"
-    },
-    "cap_account_history_transactions": {
-      "additionalProperties": false,
-      "properties": {
-        "from_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "last_period": {
-          "default": 600,
-          "type": "integer"
-        },
-        "to_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "type": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "type": "object"
-    },
-    "cap_account_list": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
-    },
-    "cap_account_preferences_get": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
-    },
-    "cap_account_preferences_set": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "hedging_mode": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "leverages": {
-          "anyOf": [
-            {
-              "additionalProperties": {
-                "type": "integer"
-              },
-              "type": "object"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "type": "object"
-    },
-    "cap_market_get": {
-      "additionalProperties": false,
-      "properties": {
-        "epic": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "epic"
-      ],
-      "type": "object"
-    },
-    "cap_market_navigation_node": {
-      "additionalProperties": false,
-      "properties": {
-        "node_id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "node_id"
-      ],
-      "type": "object"
-    },
-    "cap_market_navigation_root": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
-    },
-    "cap_market_prices": {
-      "additionalProperties": false,
-      "properties": {
-        "epic": {
-          "type": "string"
-        },
-        "from_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "max": {
-          "default": 200,
-          "type": "integer"
-        },
-        "resolution": {
-          "default": "MINUTE_15",
-          "type": "string"
-        },
-        "to_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "required": [
-        "epic"
-      ],
-      "type": "object"
-    },
-    "cap_market_search": {
-      "additionalProperties": false,
-      "properties": {
-        "epics": {
-          "anyOf": [
-            {
-              "items": {
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "deal_id": {
+            "anyOf": [
+              {
                 "type": "string"
               },
-              "type": "array"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "detailed": {
+            "default": false,
+            "type": "boolean"
+          },
+          "from_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "last_period": {
+            "default": 600,
+            "type": "integer"
+          },
+          "to_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
         },
-        "limit": {
-          "default": 50,
-          "type": "integer"
-        },
-        "search_term": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
+        "type": "object"
       },
-      "type": "object"
+      "title": "Get account activity history"
+    },
+    "cap_account_history_transactions": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "from_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "last_period": {
+            "default": 600,
+            "type": "integer"
+          },
+          "to_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      },
+      "title": "Get transaction history"
+    },
+    "cap_account_list": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "title": "List accounts"
+    },
+    "cap_account_preferences_get": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "title": "Get account preferences"
+    },
+    "cap_account_preferences_set": {
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "hedging_mode": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "leverages": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "integer"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      },
+      "title": "Update account preferences"
+    },
+    "cap_market_get": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "epic": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "epic"
+        ],
+        "type": "object"
+      },
+      "title": "Get market details"
+    },
+    "cap_market_navigation_node": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "node_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "node_id"
+        ],
+        "type": "object"
+      },
+      "title": "Browse market category"
+    },
+    "cap_market_navigation_root": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "title": "Browse market categories"
+    },
+    "cap_market_prices": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "epic": {
+            "type": "string"
+          },
+          "from_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "max": {
+            "default": 200,
+            "type": "integer"
+          },
+          "resolution": {
+            "default": "MINUTE_15",
+            "type": "string"
+          },
+          "to_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "required": [
+          "epic"
+        ],
+        "type": "object"
+      },
+      "title": "Get historical prices"
+    },
+    "cap_market_search": {
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "epics": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "limit": {
+            "default": 50,
+            "type": "integer"
+          },
+          "search_term": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          }
+        },
+        "type": "object"
+      },
+      "title": "Search markets"
     },
     "cap_market_sentiment": {
-      "additionalProperties": false,
-      "properties": {
-        "market_id": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "market_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "market_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "market_id"
+        ],
+        "type": "object"
+      },
+      "title": "Get client sentiment"
     },
     "cap_session_login": {
-      "additionalProperties": false,
-      "properties": {
-        "account_id": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "force": {
-          "default": false,
-          "type": "boolean"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "force": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "type": "object"
+      },
+      "title": "Log in"
     },
     "cap_session_logout": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "title": "Log out"
     },
     "cap_session_ping": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "title": "Ping session"
     },
     "cap_session_status": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "title": "Get session status"
     },
     "cap_session_switch_account": {
-      "additionalProperties": false,
-      "properties": {
-        "account_id": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "account_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "account_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "account_id"
+        ],
+        "type": "object"
+      },
+      "title": "Switch account"
     },
     "cap_stream_alerts": {
-      "additionalProperties": false,
-      "properties": {
-        "alerts": {
-          "additionalProperties": {
-            "additionalProperties": true,
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "alerts": {
+            "additionalProperties": {
+              "additionalProperties": true,
+              "type": "object"
+            },
             "type": "object"
           },
-          "type": "object"
+          "auto_close": {
+            "default": false,
+            "type": "boolean"
+          },
+          "duration_s": {
+            "default": 300.0,
+            "type": "number"
+          }
         },
-        "auto_close": {
-          "default": false,
-          "type": "boolean"
-        },
-        "duration_s": {
-          "default": 300.0,
-          "type": "number"
-        }
+        "required": [
+          "alerts"
+        ],
+        "type": "object"
       },
-      "required": [
-        "alerts"
-      ],
-      "type": "object"
+      "title": "Stream price alerts"
     },
     "cap_stream_candles": {
-      "additionalProperties": false,
-      "properties": {
-        "bar_type": {
-          "default": "classic",
-          "type": "string"
-        },
-        "duration_s": {
-          "default": 300.0,
-          "type": "number"
-        },
-        "epics": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "resolutions": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "update_interval_s": {
-          "default": 1.0,
-          "type": "number"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "epics",
-        "resolutions"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "bar_type": {
+            "default": "classic",
+            "type": "string"
+          },
+          "duration_s": {
+            "default": 300.0,
+            "type": "number"
+          },
+          "epics": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "resolutions": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "update_interval_s": {
+            "default": 1.0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "epics",
+          "resolutions"
+        ],
+        "type": "object"
+      },
+      "title": "Stream live candles"
     },
     "cap_stream_portfolio": {
-      "additionalProperties": false,
-      "properties": {
-        "duration_s": {
-          "default": 300.0,
-          "type": "number"
-        },
-        "update_interval_s": {
-          "default": 5.0,
-          "type": "number"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_s": {
+            "default": 300.0,
+            "type": "number"
+          },
+          "update_interval_s": {
+            "default": 5.0,
+            "type": "number"
+          }
+        },
+        "type": "object"
+      },
+      "title": "Stream portfolio updates"
     },
     "cap_stream_prices": {
-      "additionalProperties": false,
-      "properties": {
-        "duration_s": {
-          "default": 300.0,
-          "type": "number"
-        },
-        "epics": {
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "update_interval_s": {
-          "default": 1.0,
-          "type": "number"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "epics"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "duration_s": {
+            "default": 300.0,
+            "type": "number"
+          },
+          "epics": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "update_interval_s": {
+            "default": 1.0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "epics"
+        ],
+        "type": "object"
+      },
+      "title": "Stream live prices"
     },
     "cap_trade_confirm_get": {
-      "additionalProperties": false,
-      "properties": {
-        "deal_reference": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "deal_reference"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "deal_reference": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deal_reference"
+        ],
+        "type": "object"
+      },
+      "title": "Get deal confirmation"
     },
     "cap_trade_confirm_wait": {
-      "additionalProperties": false,
-      "properties": {
-        "deal_reference": {
-          "type": "string"
-        },
-        "poll_interval_ms": {
-          "default": 500,
-          "type": "integer"
-        },
-        "timeout_s": {
-          "default": 15.0,
-          "type": "number"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "deal_reference"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "deal_reference": {
+            "type": "string"
+          },
+          "poll_interval_ms": {
+            "default": 500,
+            "type": "integer"
+          },
+          "timeout_s": {
+            "default": 15.0,
+            "type": "number"
+          }
+        },
+        "required": [
+          "deal_reference"
+        ],
+        "type": "object"
+      },
+      "title": "Wait for deal confirmation"
     },
     "cap_trade_execute_position": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "preview_id": {
-          "type": "string"
-        },
-        "timeout_s": {
-          "default": 15.0,
-          "type": "number"
-        },
-        "wait_for_confirm": {
-          "default": true,
-          "type": "boolean"
-        }
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "preview_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "preview_id": {
+            "type": "string"
+          },
+          "timeout_s": {
+            "default": 15.0,
+            "type": "number"
+          },
+          "wait_for_confirm": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "preview_id"
+        ],
+        "type": "object"
+      },
+      "title": "Execute previewed position"
     },
     "cap_trade_execute_working_order": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "preview_id": {
-          "type": "string"
-        },
-        "timeout_s": {
-          "default": 15.0,
-          "type": "number"
-        },
-        "wait_for_confirm": {
-          "default": true,
-          "type": "boolean"
-        }
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "preview_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "preview_id": {
+            "type": "string"
+          },
+          "timeout_s": {
+            "default": 15.0,
+            "type": "number"
+          },
+          "wait_for_confirm": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "preview_id"
+        ],
+        "type": "object"
+      },
+      "title": "Execute previewed working order"
     },
     "cap_trade_orders_amend": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "deal_id": {
-          "type": "string"
-        },
-        "good_till_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "level": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "profit_distance": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "profit_level": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "stop_distance": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "stop_level": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "timeout_s": {
-          "default": 15.0,
-          "type": "number"
-        },
-        "wait_for_confirm": {
-          "default": true,
-          "type": "boolean"
-        }
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "deal_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "deal_id": {
+            "type": "string"
+          },
+          "good_till_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profit_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profit_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "timeout_s": {
+            "default": 15.0,
+            "type": "number"
+          },
+          "wait_for_confirm": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deal_id"
+        ],
+        "type": "object"
+      },
+      "title": "Amend working order"
     },
     "cap_trade_orders_cancel": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "deal_id": {
-          "type": "string"
-        },
-        "timeout_s": {
-          "default": 15.0,
-          "type": "number"
-        },
-        "wait_for_confirm": {
-          "default": true,
-          "type": "boolean"
-        }
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "deal_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "deal_id": {
+            "type": "string"
+          },
+          "timeout_s": {
+            "default": 15.0,
+            "type": "number"
+          },
+          "wait_for_confirm": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deal_id"
+        ],
+        "type": "object"
+      },
+      "title": "Cancel working order"
     },
     "cap_trade_orders_list": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "title": "List working orders"
     },
     "cap_trade_positions_amend": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "deal_id": {
-          "type": "string"
-        },
-        "guaranteed_stop": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "profit_distance": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "profit_level": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "stop_distance": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "stop_level": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "timeout_s": {
-          "default": 15.0,
-          "type": "number"
-        },
-        "trailing_stop": {
-          "anyOf": [
-            {
-              "type": "boolean"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "wait_for_confirm": {
-          "default": true,
-          "type": "boolean"
-        }
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "deal_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "deal_id": {
+            "type": "string"
+          },
+          "guaranteed_stop": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profit_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profit_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "timeout_s": {
+            "default": 15.0,
+            "type": "number"
+          },
+          "trailing_stop": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "wait_for_confirm": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deal_id"
+        ],
+        "type": "object"
+      },
+      "title": "Amend position"
     },
     "cap_trade_positions_close": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "deal_id": {
-          "type": "string"
-        },
-        "timeout_s": {
-          "default": 15.0,
-          "type": "number"
-        },
-        "wait_for_confirm": {
-          "default": true,
-          "type": "boolean"
-        }
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "deal_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "deal_id": {
+            "type": "string"
+          },
+          "timeout_s": {
+            "default": 15.0,
+            "type": "number"
+          },
+          "wait_for_confirm": {
+            "default": true,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deal_id"
+        ],
+        "type": "object"
+      },
+      "title": "Close position"
     },
     "cap_trade_positions_get": {
-      "additionalProperties": false,
-      "properties": {
-        "deal_id": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "deal_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "deal_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "deal_id"
+        ],
+        "type": "object"
+      },
+      "title": "Get position"
     },
     "cap_trade_positions_list": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "title": "List open positions"
     },
     "cap_trade_preview_position": {
-      "additionalProperties": false,
-      "properties": {
-        "direction": {
-          "type": "string"
-        },
-        "epic": {
-          "type": "string"
-        },
-        "guaranteed_stop": {
-          "default": false,
-          "type": "boolean"
-        },
-        "profit_amount": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "profit_distance": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "profit_level": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "size": {
-          "type": "number"
-        },
-        "stop_amount": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "stop_distance": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "stop_level": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "trailing_stop": {
-          "default": false,
-          "type": "boolean"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "epic",
-        "direction",
-        "size"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "type": "string"
+          },
+          "epic": {
+            "type": "string"
+          },
+          "guaranteed_stop": {
+            "default": false,
+            "type": "boolean"
+          },
+          "profit_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profit_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profit_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "size": {
+            "type": "number"
+          },
+          "stop_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trailing_stop": {
+            "default": false,
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "epic",
+          "direction",
+          "size"
+        ],
+        "type": "object"
+      },
+      "title": "Preview position"
     },
     "cap_trade_preview_working_order": {
-      "additionalProperties": false,
-      "properties": {
-        "direction": {
-          "type": "string"
-        },
-        "epic": {
-          "type": "string"
-        },
-        "good_till_date": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "guaranteed_stop": {
-          "default": false,
-          "type": "boolean"
-        },
-        "level": {
-          "type": "number"
-        },
-        "profit_amount": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "profit_distance": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "profit_level": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "size": {
-          "type": "number"
-        },
-        "stop_amount": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "stop_distance": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "stop_level": {
-          "anyOf": [
-            {
-              "type": "number"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "trailing_stop": {
-          "default": false,
-          "type": "boolean"
-        },
-        "type": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "epic",
-        "direction",
-        "type",
-        "level",
-        "size"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "direction": {
+            "type": "string"
+          },
+          "epic": {
+            "type": "string"
+          },
+          "good_till_date": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "guaranteed_stop": {
+            "default": false,
+            "type": "boolean"
+          },
+          "level": {
+            "type": "number"
+          },
+          "profit_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profit_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "profit_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "size": {
+            "type": "number"
+          },
+          "stop_amount": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop_distance": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "stop_level": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "trailing_stop": {
+            "default": false,
+            "type": "boolean"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "epic",
+          "direction",
+          "type",
+          "level",
+          "size"
+        ],
+        "type": "object"
+      },
+      "title": "Preview working order"
     },
     "cap_watchlists_add_market": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "epic": {
-          "type": "string"
-        },
-        "watchlist_id": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "watchlist_id",
-        "epic"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "epic": {
+            "type": "string"
+          },
+          "watchlist_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "watchlist_id",
+          "epic"
+        ],
+        "type": "object"
+      },
+      "title": "Add market to watchlist"
     },
     "cap_watchlists_create": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "name": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "name"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "title": "Create watchlist"
     },
     "cap_watchlists_delete": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "watchlist_id": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "watchlist_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "watchlist_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "watchlist_id"
+        ],
+        "type": "object"
+      },
+      "title": "Delete watchlist"
     },
     "cap_watchlists_get": {
-      "additionalProperties": false,
-      "properties": {
-        "watchlist_id": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "watchlist_id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "watchlist_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "watchlist_id"
+        ],
+        "type": "object"
+      },
+      "title": "Get watchlist"
     },
     "cap_watchlists_list": {
-      "additionalProperties": false,
-      "properties": {},
-      "type": "object"
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
+      },
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {},
+        "type": "object"
+      },
+      "title": "List watchlists"
     },
     "cap_watchlists_remove_market": {
-      "additionalProperties": false,
-      "properties": {
-        "confirm": {
-          "default": false,
-          "type": "boolean"
-        },
-        "epic": {
-          "type": "string"
-        },
-        "watchlist_id": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": true,
+        "idempotentHint": false,
+        "openWorldHint": true,
+        "readOnlyHint": false
       },
-      "required": [
-        "watchlist_id",
-        "epic"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "confirm": {
+            "default": false,
+            "type": "boolean"
+          },
+          "epic": {
+            "type": "string"
+          },
+          "watchlist_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "watchlist_id",
+          "epic"
+        ],
+        "type": "object"
+      },
+      "title": "Remove market from watchlist"
     },
     "fetch": {
-      "additionalProperties": false,
-      "properties": {
-        "id": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "id"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "title": "Fetch market (ChatGPT)"
     },
     "search": {
-      "additionalProperties": false,
-      "properties": {
-        "query": {
-          "type": "string"
-        }
+      "annotations": {
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true,
+        "readOnlyHint": true
       },
-      "required": [
-        "query"
-      ],
-      "type": "object"
+      "input_schema": {
+        "additionalProperties": false,
+        "properties": {
+          "query": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "type": "object"
+      },
+      "title": "Search markets (ChatGPT)"
     }
   }
 }

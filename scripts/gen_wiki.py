@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import types
+import typing
 from pathlib import Path
 
 WIKI = Path(__file__).resolve().parents[1] / "wiki"
@@ -42,6 +44,20 @@ def _cell(value: object) -> str:
     return str(value).replace("|", "\\|")
 
 
+def _type_name(annotation: object) -> str:
+    """Render a type the same way on every Python version.
+
+    A union such as ``str | None`` has no ``__name__`` before Python 3.14 and
+    the name ``Union`` from 3.14 on, so unions are spelled out from their members.
+    """
+    members = typing.get_args(annotation)
+    if members and typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        return " | ".join(_type_name(m) for m in members)
+    if annotation is type(None):
+        return "None"
+    return getattr(annotation, "__name__", str(annotation))
+
+
 def _schema_type(spec: dict) -> str:
     if "type" in spec:
         return str(spec["type"])
@@ -68,6 +84,15 @@ def _params_table(input_schema: dict | None) -> str:
     return "\n".join(rows) + "\n"
 
 
+def _marker(t) -> str:
+    ann = t.annotations
+    if ann is not None and ann.read_only_hint:
+        return "Read-only"
+    if ann is not None and ann.destructive_hint:
+        return "Changes state (destructive)"
+    return "Changes state"
+
+
 async def _tools_page(client) -> str:
     tools = sorted(await client.list_tools(), key=lambda t: (_category(t.name), t.name))
     out = [
@@ -81,7 +106,11 @@ async def _tools_page(client) -> str:
         if cat != current:
             out += ["", f"## {cat}", ""]
             current = cat
-        out += [f"### `{t.name}`", "", (t.description or "").strip(), "", _params_table(t.inputSchema)]
+        out += [
+            f"### `{t.name}`", "",
+            f"**{t.title}** · {_marker(t)}", "",
+            (t.description or "").strip(), "", _params_table(t.input_schema),
+        ]
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -95,8 +124,8 @@ async def _resources_page(client) -> str:
     ]
     for r in sorted(resources, key=lambda r: str(r.uri)):
         out.append(f"| `{r.uri}` | {_cell((r.description or '').strip())} |")
-    for t in sorted(templates, key=lambda t: t.uriTemplate):
-        out.append(f"| `{t.uriTemplate}` | {_cell((t.description or '').strip())} |")
+    for t in sorted(templates, key=lambda t: t.uri_template):
+        out.append(f"| `{t.uri_template}` | {_cell((t.description or '').strip())} |")
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -137,7 +166,7 @@ def _config_page() -> str:
         "| Env var | Type | Default | Description |", "| --- | --- | --- | --- |",
     ]
     for name, field in CapitalComConfig.model_fields.items():
-        ann = getattr(field.annotation, "__name__", str(field.annotation))
+        ann = _type_name(field.annotation)
         desc = (field.description or "").strip() or "—"
         if name == "cap_preview_reuse":
             desc += " In this release `ask` behaves like `block`."

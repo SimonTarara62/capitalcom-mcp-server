@@ -10,6 +10,8 @@ The server exposes these MCP tools. Mutating tools require `confirm=true`; trade
 
 ### `cap_account_demo_topup`
 
+**Top up demo account** · Changes state
+
 Top up the demo account balance (DEMO ONLY). The SDK enforces demo + confirm.
 
 | Parameter | Type | Required | Default |
@@ -18,6 +20,8 @@ Top up the demo account balance (DEMO ONLY). The SDK enforces demo + confirm.
 | `confirm` | boolean | no | `False` |
 
 ### `cap_account_history_activity`
+
+**Get account activity history** · Read-only
 
 Get account activity history (deals, orders, updates). detailed adds fields; deal_id filters.
 
@@ -31,6 +35,8 @@ Get account activity history (deals, orders, updates). detailed adds fields; dea
 
 ### `cap_account_history_transactions`
 
+**Get transaction history** · Read-only
+
 Get transaction history (deposits, withdrawals, P&L). Optional type filter.
 
 | Parameter | Type | Required | Default |
@@ -42,17 +48,23 @@ Get transaction history (deposits, withdrawals, P&L). Optional type filter.
 
 ### `cap_account_list`
 
+**List accounts** · Read-only
+
 List all trading accounts (balance, currency, type). Requires authentication.
 
 _No parameters._
 
 ### `cap_account_preferences_get`
 
+**Get account preferences** · Read-only
+
 Get account preferences (hedging mode, per-asset-class leverage).
 
 _No parameters._
 
 ### `cap_account_preferences_set`
+
+**Update account preferences** · Changes state (destructive)
 
 Set account preferences (TRADE-GATED). Requires confirm=true when configured.
 
@@ -67,6 +79,8 @@ Set account preferences (TRADE-GATED). Requires confirm=true when configured.
 
 ### `fetch`
 
+**Fetch market (ChatGPT)** · Read-only
+
 ChatGPT Deep Research: fetch a market's details. Returns {id,title,text,url,metadata}.
 
 | Parameter | Type | Required | Default |
@@ -74,6 +88,8 @@ ChatGPT Deep Research: fetch a market's details. Returns {id,title,text,url,meta
 | `id` | string | **yes** | — |
 
 ### `search`
+
+**Search markets (ChatGPT)** · Read-only
 
 ChatGPT Deep Research: search Capital.com markets. Returns {results:[{id,title,url}]}.
 
@@ -86,6 +102,8 @@ ChatGPT Deep Research: search Capital.com markets. Returns {results:[{id,title,u
 
 ### `cap_market_get`
 
+**Get market details** · Read-only
+
 Get full market details and dealing rules for an EPIC.
 
 | Parameter | Type | Required | Default |
@@ -93,6 +111,8 @@ Get full market details and dealing rules for an EPIC.
 | `epic` | string | **yes** | — |
 
 ### `cap_market_navigation_node`
+
+**Browse market category** · Read-only
 
 Get child nodes/markets under a navigation node.
 
@@ -102,11 +122,15 @@ Get child nodes/markets under a navigation node.
 
 ### `cap_market_navigation_root`
 
+**Browse market categories** · Read-only
+
 Get the root market-navigation tree (categories).
 
 _No parameters._
 
 ### `cap_market_prices`
+
+**Get historical prices** · Read-only
 
 Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY.
 
@@ -120,6 +144,8 @@ Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY.
 
 ### `cap_market_search`
 
+**Search markets** · Read-only
+
 Search markets by term or EPIC list. limit truncates results client-side.
 
 | Parameter | Type | Required | Default |
@@ -129,6 +155,8 @@ Search markets by term or EPIC list. limit truncates results client-side.
 | `limit` | integer | no | `50` |
 
 ### `cap_market_sentiment`
+
+**Get client sentiment** · Read-only
 
 Get client sentiment (long vs short %) for a market.
 
@@ -141,6 +169,8 @@ Get client sentiment (long vs short %) for a market.
 
 ### `cap_session_login`
 
+**Log in** · Changes state
+
 Create or verify a session. force=true re-logs in; account_id switches account.
 
 | Parameter | Type | Required | Default |
@@ -150,11 +180,15 @@ Create or verify a session. force=true re-logs in; account_id switches account.
 
 ### `cap_session_logout`
 
+**Log out** · Changes state
+
 End the session and clear tokens. Requires authentication.
 
 _No parameters._
 
 ### `cap_session_ping`
+
+**Ping session** · Read-only
 
 Keep the session alive (extends timeout). Requires authentication.
 
@@ -162,11 +196,15 @@ _No parameters._
 
 ### `cap_session_status`
 
+**Get session status** · Read-only
+
 Get current session status (login state, account, token expiry). No auth required.
 
 _No parameters._
 
 ### `cap_session_switch_account`
+
+**Switch account** · Changes state
 
 Switch the active trading account by ID. Requires authentication.
 
@@ -179,7 +217,11 @@ Switch the active trading account by ID. Requires authentication.
 
 ### `cap_stream_alerts`
 
+**Stream price alerts** · Read-only
+
 Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE|BELOW}}.
+
+auto_close stops monitoring once every alert has triggered; it never closes a position.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -188,6 +230,8 @@ Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE
 | `auto_close` | boolean | no | `False` |
 
 ### `cap_stream_candles`
+
+**Stream live candles** · Read-only
 
 Stream live OHLC bars for up to 40 EPICs at the given resolutions (WebSocket).
 
@@ -203,6 +247,8 @@ resolutions e.g. ["MINUTE", "HOUR"]; bar_type "classic" or "heikin-ashi".
 
 ### `cap_stream_portfolio`
 
+**Stream portfolio updates** · Read-only
+
 Stream live portfolio snapshots for open positions for duration_s seconds (WebSocket).
 
 | Parameter | Type | Required | Default |
@@ -211,6 +257,8 @@ Stream live portfolio snapshots for open positions for duration_s seconds (WebSo
 | `update_interval_s` | number | no | `5.0` |
 
 ### `cap_stream_prices`
+
+**Stream live prices** · Read-only
 
 Stream live bid/offer for up to 40 EPICs for duration_s seconds (WebSocket).
 
@@ -225,6 +273,8 @@ Stream live bid/offer for up to 40 EPICs for duration_s seconds (WebSocket).
 
 ### `cap_trade_confirm_get`
 
+**Get deal confirmation** · Read-only
+
 Get deal-confirmation status (ACCEPTED/REJECTED/pending) for a deal reference.
 
 | Parameter | Type | Required | Default |
@@ -232,6 +282,8 @@ Get deal-confirmation status (ACCEPTED/REJECTED/pending) for a deal reference.
 | `deal_reference` | string | **yes** | — |
 
 ### `cap_trade_confirm_wait`
+
+**Wait for deal confirmation** · Read-only
 
 Poll the confirmation endpoint until ACCEPTED/REJECTED or timeout.
 
@@ -242,6 +294,8 @@ Poll the confirmation endpoint until ACCEPTED/REJECTED or timeout.
 | `poll_interval_ms` | integer | no | `500` |
 
 ### `cap_trade_execute_position`
+
+**Execute previewed position** · Changes state (destructive)
 
 Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gates.
 
@@ -254,6 +308,8 @@ Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gat
 
 ### `cap_trade_execute_working_order`
 
+**Execute previewed working order** · Changes state (destructive)
+
 Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safety gates.
 
 | Parameter | Type | Required | Default |
@@ -264,6 +320,8 @@ Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safet
 | `timeout_s` | number | no | `15.0` |
 
 ### `cap_trade_orders_amend`
+
+**Amend working order** · Changes state (destructive)
 
 Amend a working order's level/expiry/stops-limits (SIDE EFFECT). Requires confirm.
 
@@ -282,6 +340,8 @@ Amend a working order's level/expiry/stops-limits (SIDE EFFECT). Requires confir
 
 ### `cap_trade_orders_cancel`
 
+**Cancel working order** · Changes state (destructive)
+
 Cancel a working order (SIDE EFFECT). Requires confirm + trading enabled.
 
 | Parameter | Type | Required | Default |
@@ -293,11 +353,15 @@ Cancel a working order (SIDE EFFECT). Requires confirm + trading enabled.
 
 ### `cap_trade_orders_list`
 
+**List working orders** · Read-only
+
 List all working orders (pending LIMIT/STOP that haven't triggered).
 
 _No parameters._
 
 ### `cap_trade_positions_amend`
+
+**Amend position** · Changes state (destructive)
 
 Amend stop-loss / take-profit on an open position (SIDE EFFECT). Requires confirm.
 
@@ -316,6 +380,8 @@ Amend stop-loss / take-profit on an open position (SIDE EFFECT). Requires confir
 
 ### `cap_trade_positions_close`
 
+**Close position** · Changes state (destructive)
+
 Close an open position (SIDE EFFECT). Requires confirm + trading enabled.
 
 | Parameter | Type | Required | Default |
@@ -327,6 +393,8 @@ Close an open position (SIDE EFFECT). Requires confirm + trading enabled.
 
 ### `cap_trade_positions_get`
 
+**Get position** · Read-only
+
 Get a single position's details by deal ID.
 
 | Parameter | Type | Required | Default |
@@ -335,11 +403,15 @@ Get a single position's details by deal ID.
 
 ### `cap_trade_positions_list`
 
+**List open positions** · Read-only
+
 List all open positions (P&L, direction, size, attached orders).
 
 _No parameters._
 
 ### `cap_trade_preview_position`
+
+**Preview position** · Read-only
 
 Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns preview_id.
 
@@ -358,6 +430,8 @@ Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns previ
 | `profit_amount` | number | no | `None` |
 
 ### `cap_trade_preview_working_order`
+
+**Preview working order** · Read-only
 
 Preview a working order (NO SIDE EFFECTS). type is LIMIT or STOP. Returns preview_id.
 
@@ -383,6 +457,8 @@ Preview a working order (NO SIDE EFFECTS). type is LIMIT or STOP. Returns previe
 
 ### `cap_watchlists_add_market`
 
+**Add market to watchlist** · Changes state
+
 Add a market (EPIC) to a watchlist. Requires confirm when configured.
 
 | Parameter | Type | Required | Default |
@@ -393,6 +469,8 @@ Add a market (EPIC) to a watchlist. Requires confirm when configured.
 
 ### `cap_watchlists_create`
 
+**Create watchlist** · Changes state
+
 Create a new watchlist (1-100 chars). Requires confirm when configured.
 
 | Parameter | Type | Required | Default |
@@ -401,6 +479,8 @@ Create a new watchlist (1-100 chars). Requires confirm when configured.
 | `confirm` | boolean | no | `False` |
 
 ### `cap_watchlists_delete`
+
+**Delete watchlist** · Changes state (destructive)
 
 Delete a watchlist. Requires confirm when configured.
 
@@ -411,6 +491,8 @@ Delete a watchlist. Requires confirm when configured.
 
 ### `cap_watchlists_get`
 
+**Get watchlist** · Read-only
+
 Get a watchlist's details including its markets.
 
 | Parameter | Type | Required | Default |
@@ -419,11 +501,15 @@ Get a watchlist's details including its markets.
 
 ### `cap_watchlists_list`
 
+**List watchlists** · Read-only
+
 List all watchlists (IDs and names).
 
 _No parameters._
 
 ### `cap_watchlists_remove_market`
+
+**Remove market from watchlist** · Changes state (destructive)
 
 Remove a market (EPIC) from a watchlist. Requires confirm when configured.
 

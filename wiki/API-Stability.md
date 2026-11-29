@@ -41,12 +41,14 @@ The surface is locked by an automated snapshot
 accidental change to a tool schema, resource URI, or prompt argument fails CI
 until it's either reverted or deliberately re-frozen with a CHANGELOG entry.
 
+Tool titles and annotations (read-only, destructive, idempotent and open-world hints) are part of the snapshot; they describe the tool and may be corrected in a minor release.
+
 ## Pinning is a separate, stronger guarantee
 
 Version stability is a promise about *major* versions — a `1.x` release can
 still add tools between `1.0` and `1.4`. To pin against **any** change at
 all, including additive ones, pin the exact package version in your client
-config (`capitalcom-mcp==0.5.0`) — see [[Client Setup]].
+config (`capitalcom-mcp==0.6.0`) — see [[Client Setup]].
 
 ## See also
 
