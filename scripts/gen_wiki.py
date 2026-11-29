@@ -104,10 +104,17 @@ def _params_table(input_schema: dict | None) -> str:
     required = set(schema.get("required", []))
     if not props:
         return "_No parameters._\n"
-    rows = ["| Parameter | Type | Required | Default |", "| --- | --- | --- | --- |"]
+    rows = [
+        "| Parameter | Type | Required | Default | Description |",
+        "| --- | --- | --- | --- | --- |",
+    ]
     for pname, spec in props.items():
         req = "**yes**" if pname in required else "no"
-        rows.append(f"| `{pname}` | {_cell(_schema_type(spec))} | {req} | {_cell(_schema_default(spec))} |")
+        desc = " ".join(str(spec.get("description", "")).split())
+        rows.append(
+            f"| `{pname}` | {_cell(_schema_type(spec))} | {req} | "
+            f"{_cell(_schema_default(spec))} | {_cell(desc)} |"
+        )
     return "\n".join(rows) + "\n"
 
 

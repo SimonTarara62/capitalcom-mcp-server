@@ -98,10 +98,12 @@
         "additionalProperties": false,
         "properties": {
           "amount": {
+            "description": "Amount of virtual money to add, in the demo account's currency.",
             "type": "number"
           },
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           }
         },
@@ -131,10 +133,12 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Only return activity for this deal id."
           },
           "detailed": {
             "default": false,
+            "description": "true asks the broker for the full details of each activity.",
             "type": "boolean"
           },
           "from_date": {
@@ -146,10 +150,12 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
           },
           "last_period": {
             "default": 600,
+            "description": "Look-back window in seconds ending now (default 600). Use from_date/to_date for older periods.",
             "type": "integer"
           },
           "to_date": {
@@ -161,7 +167,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
           }
         },
         "type": "object"
@@ -187,10 +194,12 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
           },
           "last_period": {
             "default": 600,
+            "description": "Look-back window in seconds ending now (default 600). Use from_date/to_date for older periods.",
             "type": "integer"
           },
           "to_date": {
@@ -202,7 +211,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
           },
           "type": {
             "anyOf": [
@@ -213,7 +223,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Transaction type to filter by, passed to the broker as given (e.g. DEPOSIT, WITHDRAWAL, TRADE, SWAP); omit for all types."
           }
         },
         "type": "object"
@@ -260,6 +271,7 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "hedging_mode": {
@@ -271,7 +283,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "true turns hedging mode on, false turns it off; omit to leave it unchanged."
           },
           "leverages": {
             "anyOf": [
@@ -285,7 +298,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Leverage per asset class, e.g. {\"SHARES\": 5}; classes: SHARES, CURRENCIES, INDICES, CRYPTOCURRENCIES, COMMODITIES. Omit to leave leverage unchanged."
           }
         },
         "type": "object"
@@ -303,6 +317,7 @@
         "additionalProperties": false,
         "properties": {
           "epic": {
+            "description": "Instrument identifier (EPIC) from cap_market_search, e.g. GOLD.",
             "type": "string"
           }
         },
@@ -324,6 +339,7 @@
         "additionalProperties": false,
         "properties": {
           "node_id": {
+            "description": "Category node id from cap_market_navigation_root or from a previous cap_market_navigation_node result.",
             "type": "string"
           }
         },
@@ -359,10 +375,12 @@
         "additionalProperties": false,
         "properties": {
           "epic": {
+            "description": "Instrument identifier (EPIC) from cap_market_search, e.g. GOLD.",
             "type": "string"
           },
           "format": {
             "default": "compact",
+            "description": "compact (default): mid-price columns t,o,h,l,c,v; full: the broker's complete bid/ask candles.",
             "enum": [
               "compact",
               "full"
@@ -378,14 +396,17 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
           },
           "max": {
             "default": 50,
+            "description": "Maximum number of candles (default 50; the broker allows up to 1000).",
             "type": "integer"
           },
           "resolution": {
             "default": "MINUTE_15",
+            "description": "Candle size: MINUTE, MINUTE_5, MINUTE_15, MINUTE_30, HOUR, HOUR_4, DAY or WEEK (default MINUTE_15).",
             "type": "string"
           },
           "to_date": {
@@ -397,7 +418,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
           }
         },
         "required": [
@@ -429,10 +451,12 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Exact EPICs to look up, e.g. [\"GOLD\", \"SILVER\"]."
           },
           "limit": {
             "default": 50,
+            "description": "Maximum number of markets to return (default 50), applied after the broker responds.",
             "type": "integer"
           },
           "search_term": {
@@ -444,7 +468,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Free-text name or keyword, e.g. gold or Tesla. Omit when using epics."
           }
         },
         "type": "object"
@@ -462,6 +487,7 @@
         "additionalProperties": false,
         "properties": {
           "market_id": {
+            "description": "Market id to look up; on Capital.com this is normally the EPIC (e.g. GOLD) from cap_market_search.",
             "type": "string"
           }
         },
@@ -491,10 +517,12 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Account to make active after a fresh login (ids from cap_account_list); ignored when the existing session is reused."
           },
           "force": {
             "default": false,
+            "description": "Log in again even if the current session is still valid (default false).",
             "type": "boolean"
           }
         },
@@ -555,6 +583,7 @@
         "additionalProperties": false,
         "properties": {
           "account_id": {
+            "description": "Target account id, as listed by cap_account_list.",
             "type": "string"
           }
         },
@@ -580,14 +609,17 @@
               "additionalProperties": true,
               "type": "object"
             },
+            "description": "Up to 40 entries mapping an EPIC (from cap_market_search) to {\"level\": price, \"direction\": \"ABOVE\" or \"BELOW\"}, e.g. {\"GOLD\": {\"level\": 2400, \"direction\": \"ABOVE\"}}.",
             "type": "object"
           },
           "auto_close": {
             "default": false,
+            "description": "true records the first hit per EPIC and stops once every alert has hit; false records every qualifying tick. It never closes a position.",
             "type": "boolean"
           },
           "duration_s": {
             "default": 30.0,
+            "description": "How long to stream, in seconds: 1 to 600 (default 30).",
             "type": "number"
           }
         },
@@ -610,19 +642,23 @@
         "properties": {
           "bar_type": {
             "default": "classic",
+            "description": "classic (default) or heikin-ashi.",
             "type": "string"
           },
           "duration_s": {
             "default": 30.0,
+            "description": "How long to stream, in seconds: 1 to 600 (default 30).",
             "type": "number"
           },
           "epics": {
+            "description": "1 to 40 instrument identifiers (EPICs) from cap_market_search, e.g. [\"GOLD\"].",
             "items": {
               "type": "string"
             },
             "type": "array"
           },
           "resolutions": {
+            "description": "Bar sizes to subscribe to, e.g. [\"MINUTE\", \"MINUTE_5\", \"HOUR\"]; at least one.",
             "items": {
               "type": "string"
             },
@@ -630,6 +666,7 @@
           },
           "update_interval_s": {
             "default": 1.0,
+            "description": "Minimum seconds between kept bars (default 1); bars arriving sooner are dropped.",
             "type": "number"
           }
         },
@@ -653,10 +690,12 @@
         "properties": {
           "duration_s": {
             "default": 30.0,
+            "description": "How long to stream, in seconds: 1 to 600 (default 30).",
             "type": "number"
           },
           "update_interval_s": {
             "default": 5.0,
+            "description": "Minimum seconds between snapshots (default 5).",
             "type": "number"
           }
         },
@@ -676,9 +715,11 @@
         "properties": {
           "duration_s": {
             "default": 30.0,
+            "description": "How long to stream, in seconds: 1 to 600 (default 30).",
             "type": "number"
           },
           "epics": {
+            "description": "1 to 40 instrument identifiers (EPICs) from cap_market_search, e.g. [\"GOLD\"].",
             "items": {
               "type": "string"
             },
@@ -686,6 +727,7 @@
           },
           "update_interval_s": {
             "default": 1.0,
+            "description": "Minimum seconds between kept ticks (default 1); ticks arriving sooner are dropped.",
             "type": "number"
           }
         },
@@ -707,6 +749,7 @@
         "additionalProperties": false,
         "properties": {
           "deal_reference": {
+            "description": "dealReference returned by an execute, close, cancel or amend call (e.g. o_...).",
             "type": "string"
           }
         },
@@ -728,14 +771,17 @@
         "additionalProperties": false,
         "properties": {
           "deal_reference": {
+            "description": "dealReference returned by an execute, close, cancel or amend call (e.g. o_...).",
             "type": "string"
           },
           "poll_interval_ms": {
             "default": 500,
+            "description": "Milliseconds between polls (default 500).",
             "type": "integer"
           },
           "timeout_s": {
             "default": 15.0,
+            "description": "Seconds to keep polling before returning TIMEOUT (default 15).",
             "type": "number"
           }
         },
@@ -758,17 +804,21 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "preview_id": {
+            "description": "preview_id of a passing cap_trade_preview_position result.",
             "type": "string"
           },
           "timeout_s": {
             "default": 15.0,
+            "description": "Seconds to wait for the confirmation (default 15). TIMEOUT does not mean the request failed; reconcile before retrying.",
             "type": "number"
           },
           "wait_for_confirm": {
             "default": true,
+            "description": "Wait for the broker's deal confirmation before returning (default true); the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT.",
             "type": "boolean"
           }
         },
@@ -791,17 +841,21 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "preview_id": {
+            "description": "preview_id of a passing cap_trade_preview_working_order result.",
             "type": "string"
           },
           "timeout_s": {
             "default": 15.0,
+            "description": "Seconds to wait for the confirmation (default 15). TIMEOUT does not mean the request failed; reconcile before retrying.",
             "type": "number"
           },
           "wait_for_confirm": {
             "default": true,
+            "description": "Wait for the broker's deal confirmation before returning (default true); the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT.",
             "type": "boolean"
           }
         },
@@ -824,9 +878,11 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "deal_id": {
+            "description": "Deal id of a working order, from cap_trade_orders_list.",
             "type": "string"
           },
           "good_till_date": {
@@ -838,7 +894,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."
           },
           "level": {
             "anyOf": [
@@ -849,7 +906,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New trigger price level."
           },
           "profit_distance": {
             "anyOf": [
@@ -860,7 +918,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New take-profit distance, in price units. Alternative to profit_level."
           },
           "profit_level": {
             "anyOf": [
@@ -871,7 +930,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New take-profit price level. Alternative to profit_distance."
           },
           "stop_distance": {
             "anyOf": [
@@ -882,7 +942,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New stop-loss distance, in price units. Alternative to stop_level."
           },
           "stop_level": {
             "anyOf": [
@@ -893,14 +954,17 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New stop-loss price level. Alternative to stop_distance."
           },
           "timeout_s": {
             "default": 15.0,
+            "description": "Seconds to wait for the confirmation (default 15). TIMEOUT does not mean the request failed; reconcile before retrying.",
             "type": "number"
           },
           "wait_for_confirm": {
             "default": true,
+            "description": "Wait for the broker's deal confirmation before returning (default true); the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT.",
             "type": "boolean"
           }
         },
@@ -923,17 +987,21 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "deal_id": {
+            "description": "Deal id of a working order, from cap_trade_orders_list.",
             "type": "string"
           },
           "timeout_s": {
             "default": 15.0,
+            "description": "Seconds to wait for the confirmation (default 15). TIMEOUT does not mean the request failed; reconcile before retrying.",
             "type": "number"
           },
           "wait_for_confirm": {
             "default": true,
+            "description": "Wait for the broker's deal confirmation before returning (default true); the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT.",
             "type": "boolean"
           }
         },
@@ -970,9 +1038,11 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "deal_id": {
+            "description": "Deal id of an open position, from cap_trade_positions_list.",
             "type": "string"
           },
           "guaranteed_stop": {
@@ -984,7 +1054,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "true switches to a guaranteed stop, false to a normal one; omit to leave unchanged."
           },
           "profit_distance": {
             "anyOf": [
@@ -995,7 +1066,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New take-profit distance from the current price, in price units. Alternative to profit_level."
           },
           "profit_level": {
             "anyOf": [
@@ -1006,7 +1078,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New take-profit price level. Alternative to profit_distance."
           },
           "stop_distance": {
             "anyOf": [
@@ -1017,7 +1090,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New stop-loss distance from the current price, in price units. Alternative to stop_level."
           },
           "stop_level": {
             "anyOf": [
@@ -1028,10 +1102,12 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "New stop-loss price level. Alternative to stop_distance."
           },
           "timeout_s": {
             "default": 15.0,
+            "description": "Seconds to wait for the confirmation (default 15). TIMEOUT does not mean the request failed; reconcile before retrying.",
             "type": "number"
           },
           "trailing_stop": {
@@ -1043,10 +1119,12 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "true makes the stop trailing (give stop_distance), false turns trailing off; omit to leave unchanged."
           },
           "wait_for_confirm": {
             "default": true,
+            "description": "Wait for the broker's deal confirmation before returning (default true); the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT.",
             "type": "boolean"
           }
         },
@@ -1069,17 +1147,21 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "deal_id": {
+            "description": "Deal id of an open position, from cap_trade_positions_list.",
             "type": "string"
           },
           "timeout_s": {
             "default": 15.0,
+            "description": "Seconds to wait for the confirmation (default 15). TIMEOUT does not mean the request failed; reconcile before retrying.",
             "type": "number"
           },
           "wait_for_confirm": {
             "default": true,
+            "description": "Wait for the broker's deal confirmation before returning (default true); the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT.",
             "type": "boolean"
           }
         },
@@ -1101,6 +1183,7 @@
         "additionalProperties": false,
         "properties": {
           "deal_id": {
+            "description": "Deal id of an open position, from cap_trade_positions_list or a deal confirmation (dealId).",
             "type": "string"
           }
         },
@@ -1136,13 +1219,16 @@
         "additionalProperties": false,
         "properties": {
           "direction": {
+            "description": "BUY or SELL (case-insensitive).",
             "type": "string"
           },
           "epic": {
+            "description": "Instrument identifier (EPIC) from cap_market_search, e.g. GOLD.",
             "type": "string"
           },
           "guaranteed_stop": {
             "default": false,
+            "description": "true asks the broker for a guaranteed stop (set a stop with it).",
             "type": "boolean"
           },
           "profit_amount": {
@@ -1154,7 +1240,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Take-profit given as the profit amount in the account currency. Alternative to profit_level and profit_distance."
           },
           "profit_distance": {
             "anyOf": [
@@ -1165,7 +1252,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Take-profit distance from the current price, in price units. Alternative to profit_level and profit_amount."
           },
           "profit_level": {
             "anyOf": [
@@ -1176,9 +1264,11 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Take-profit price level. Alternative to profit_distance and profit_amount."
           },
           "size": {
+            "description": "Deal size in the instrument's units; must be within the market's min/max deal size and a multiple of its size increment (see cap_market_get).",
             "type": "number"
           },
           "stop_amount": {
@@ -1190,7 +1280,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Stop-loss given as the loss amount in the account currency. Alternative to stop_level and stop_distance."
           },
           "stop_distance": {
             "anyOf": [
@@ -1201,7 +1292,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Stop-loss distance from the current price, in price units. Alternative to stop_level and stop_amount."
           },
           "stop_level": {
             "anyOf": [
@@ -1212,10 +1304,12 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Stop-loss price level. Alternative to stop_distance and stop_amount."
           },
           "trailing_stop": {
             "default": false,
+            "description": "true makes the stop a trailing stop; give the stop as stop_distance.",
             "type": "boolean"
           }
         },
@@ -1239,9 +1333,11 @@
         "additionalProperties": false,
         "properties": {
           "direction": {
+            "description": "BUY or SELL (case-insensitive).",
             "type": "string"
           },
           "epic": {
+            "description": "Instrument identifier (EPIC) from cap_market_search, e.g. GOLD.",
             "type": "string"
           },
           "good_till_date": {
@@ -1253,13 +1349,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Optional expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."
           },
           "guaranteed_stop": {
             "default": false,
+            "description": "true asks the broker for a guaranteed stop (set a stop with it).",
             "type": "boolean"
           },
           "level": {
+            "description": "Price level at which the order triggers.",
             "type": "number"
           },
           "profit_amount": {
@@ -1271,7 +1370,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Take-profit given as the profit amount in the account currency. Alternative to profit_level and profit_distance."
           },
           "profit_distance": {
             "anyOf": [
@@ -1282,7 +1382,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Take-profit distance from the current price, in price units. Alternative to profit_level and profit_amount."
           },
           "profit_level": {
             "anyOf": [
@@ -1293,9 +1394,11 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Take-profit price level. Alternative to profit_distance and profit_amount."
           },
           "size": {
+            "description": "Deal size in the instrument's units; must be within the market's min/max deal size and a multiple of its size increment (see cap_market_get).",
             "type": "number"
           },
           "stop_amount": {
@@ -1307,7 +1410,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Stop-loss given as the loss amount in the account currency. Alternative to stop_level and stop_distance."
           },
           "stop_distance": {
             "anyOf": [
@@ -1318,7 +1422,8 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Stop-loss distance from the current price, in price units. Alternative to stop_level and stop_amount."
           },
           "stop_level": {
             "anyOf": [
@@ -1329,13 +1434,16 @@
                 "type": "null"
               }
             ],
-            "default": null
+            "default": null,
+            "description": "Stop-loss price level. Alternative to stop_distance and stop_amount."
           },
           "trailing_stop": {
             "default": false,
+            "description": "true makes the stop a trailing stop; give the stop as stop_distance.",
             "type": "boolean"
           },
           "type": {
+            "description": "LIMIT or STOP (case-insensitive).",
             "type": "string"
           }
         },
@@ -1362,12 +1470,15 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "epic": {
+            "description": "Instrument identifier (EPIC) from cap_market_search, e.g. GOLD.",
             "type": "string"
           },
           "watchlist_id": {
+            "description": "Watchlist id from cap_watchlists_list.",
             "type": "string"
           }
         },
@@ -1391,9 +1502,11 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "name": {
+            "description": "Name of the new watchlist.",
             "type": "string"
           }
         },
@@ -1416,9 +1529,11 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "watchlist_id": {
+            "description": "Watchlist id from cap_watchlists_list.",
             "type": "string"
           }
         },
@@ -1440,6 +1555,7 @@
         "additionalProperties": false,
         "properties": {
           "watchlist_id": {
+            "description": "Watchlist id from cap_watchlists_list.",
             "type": "string"
           }
         },
@@ -1476,12 +1592,15 @@
         "properties": {
           "confirm": {
             "default": false,
+            "description": "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED.",
             "type": "boolean"
           },
           "epic": {
+            "description": "Instrument identifier (EPIC) from cap_market_search, e.g. GOLD.",
             "type": "string"
           },
           "watchlist_id": {
+            "description": "Watchlist id from cap_watchlists_list.",
             "type": "string"
           }
         },
@@ -1504,6 +1623,7 @@
         "additionalProperties": false,
         "properties": {
           "id": {
+            "description": "EPIC to fetch, as returned in a search or cap_market_search result.",
             "type": "string"
           }
         },
@@ -1525,6 +1645,7 @@
         "additionalProperties": false,
         "properties": {
           "query": {
+            "description": "Market name or keyword to search for, e.g. gold or Tesla.",
             "type": "string"
           }
         },
