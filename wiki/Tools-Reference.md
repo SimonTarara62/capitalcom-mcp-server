@@ -134,13 +134,18 @@ _No parameters._
 
 Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY.
 
+Returns the latest 50 candles by default (raise `max` for a longer lookback).
+format="compact" (default) gives mid-price columns t,o,h,l,c,v;
+format="full" returns the broker's complete bid/ask candles.
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `epic` | string | **yes** | — |
 | `resolution` | string | no | `'MINUTE_15'` |
-| `max` | integer | no | `200` |
+| `max` | integer | no | `50` |
 | `from_date` | string | no | `None` |
 | `to_date` | string | no | `None` |
+| `format` | string | no | `'compact'` |
 
 ### `cap_market_search`
 

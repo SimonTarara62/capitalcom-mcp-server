@@ -361,6 +361,10 @@
           "epic": {
             "type": "string"
           },
+          "format": {
+            "default": "compact",
+            "type": "string"
+          },
           "from_date": {
             "anyOf": [
               {
@@ -373,7 +377,7 @@
             "default": null
           },
           "max": {
-            "default": 200,
+            "default": 50,
             "type": "integer"
           },
           "resolution": {

@@ -1,0 +1,87 @@
+import json
+
+from capital_mcp.shaping import compact_candles
+
+
+def _candle(t, o, h, low, c, v=7):
+    def side(x):
+        return {"bid": x, "ask": x + 0.2}
+
+    return {
+        "snapshotTimeUTC": t,
+        "openPrice": side(o),
+        "highPrice": side(h),
+        "lowPrice": side(low),
+        "closePrice": side(c),
+        "lastTradedVolume": v,
+    }
+
+
+def test_compact_shape():
+    raw = {
+        "prices": [
+            _candle("2026-11-27T10:00:00", 1.0, 2.0, 0.5, 1.5),
+            _candle("2026-11-27T10:15:00", 1.5, 2.5, 1.0, 2.0, v=9),
+        ],
+        "instrumentType": "COMMODITIES",
+    }
+    assert compact_candles(raw, epic="GOLD", resolution="MINUTE_15") == {
+        "epic": "GOLD",
+        "resolution": "MINUTE_15",
+        "format": "compact",
+        "count": 2,
+        "columns": ["t", "o", "h", "l", "c", "v"],
+        "candles": [
+            ["2026-11-27T10:00:00", 1.1, 2.1, 0.6, 1.6, 7],
+            ["2026-11-27T10:15:00", 1.6, 2.6, 1.1, 2.1, 9],
+        ],
+    }
+
+
+def test_compact_rounds_to_5_decimals():
+    raw = {"prices": [_candle("t", 1.0, 1.0, 1.0, 1.0)]}
+    raw["prices"][0]["openPrice"] = {"bid": 1.123456, "ask": 1.123461}
+    out = compact_candles(raw, epic="EURUSD", resolution="HOUR")
+    assert out["candles"][0][1] == 1.12346
+
+
+def test_compact_one_side_missing_uses_the_other():
+    raw = {"prices": [_candle("t", 1.0, 1.0, 1.0, 1.0)]}
+    raw["prices"][0]["openPrice"] = {"bid": 3.5}
+    raw["prices"][0]["closePrice"] = {"ask": 4.5, "bid": None}
+    out = compact_candles(raw, epic="X", resolution="HOUR")
+    assert out["candles"][0][1] == 3.5
+    assert out["candles"][0][4] == 4.5
+
+
+def test_compact_both_sides_missing_gives_none():
+    raw = {"prices": [_candle("t", 1.0, 1.0, 1.0, 1.0)]}
+    raw["prices"][0]["openPrice"] = {}
+    del raw["prices"][0]["lowPrice"]
+    out = compact_candles(raw, epic="X", resolution="HOUR")
+    assert out["candles"][0][1] is None
+    assert out["candles"][0][3] is None
+
+
+def test_compact_empty_prices():
+    out = compact_candles({"prices": []}, epic="X", resolution="DAY")
+    assert out["count"] == 0
+    assert out["candles"] == []
+    assert compact_candles({}, epic="X", resolution="DAY")["count"] == 0
+
+
+def test_compact_50_gold_like_candles_under_6000_chars():
+    prices = [
+        _candle(
+            f"2026-11-27T{10 + i // 4:02d}:{(i % 4) * 15:02d}:00",
+            4012.37 + i,
+            4015.81 + i,
+            4010.12 + i,
+            4013.55 + i,
+            1234 + i,
+        )
+        for i in range(50)
+    ]
+    out = compact_candles({"prices": prices}, epic="GOLD", resolution="MINUTE_15")
+    assert out["count"] == 50
+    assert len(json.dumps(out)) < 6000

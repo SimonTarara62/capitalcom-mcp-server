@@ -26,6 +26,9 @@ from mcp.types import ToolAnnotations
 from . import __version__
 from .context import get_app, lifespan
 from .serialization import preview_to_dict
+from .shaping import compact_candles
+
+_PRICE_FORMATS = ("compact", "full")
 
 logger = logging.getLogger(__name__)
 
@@ -221,16 +224,27 @@ async def cap_market_navigation_node(node_id: str) -> dict[str, Any]:
 async def cap_market_prices(
     epic: str,
     resolution: str = "MINUTE_15",
-    max: int = 200,
+    max: int = 50,
     from_date: str | None = None,
     to_date: str | None = None,
+    format: str = "compact",  # noqa: A002 - public parameter name
 ) -> dict[str, Any]:
-    """Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY."""
+    """Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY.
+
+    Returns the latest 50 candles by default (raise `max` for a longer lookback).
+    format="compact" (default) gives mid-price columns t,o,h,l,c,v;
+    format="full" returns the broker's complete bid/ask candles.
+    """
+    if format not in _PRICE_FORMATS:
+        raise ToolError(f"Invalid format {format!r}: use 'compact' or 'full'.")
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.markets.prices(
+    raw = await app.markets.prices(
         epic, resolution=resolution, max_candles=max, from_date=from_date, to_date=to_date
     )
+    if format == "full":
+        return raw
+    return compact_candles(raw, epic=epic, resolution=resolution)
 
 
 @mcp.tool(title="Get client sentiment", annotations=_READ_ONLY)
@@ -1420,7 +1434,7 @@ async def live_price_monitor(
         "---\n\n"
         "**Step 2: Fetch Initial Prices**\n"
         "Get baseline prices for comparison:\n"
-        "- For each EPIC, call `cap_market_prices` with resolution=MINUTE and max=1\n"
+        "- For each EPIC, call `cap_market_prices` with resolution=MINUTE, max=1 and format=full\n"
         "- Record current bid/offer/mid prices\n"
         "- This establishes the starting point for threshold alerts\n\n"
         "**Step 3: [STREAM] Start Real-Time Monitoring**\n"
