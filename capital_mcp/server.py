@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Literal
 
-from capital_cli.core.errors import CapitalCLIError
+from capital_cli.core.errors import CapitalCLIError, ErrorCode
 from capital_cli.core.models import (
     Direction,
     PreviewPositionRequest,
@@ -26,6 +27,15 @@ from mcp.types import ToolAnnotations
 from . import __version__
 from .context import get_app, lifespan
 from .serialization import preview_to_dict
+from .shaping import (
+    DEFAULT_STREAM_DURATION_S,
+    MAX_STREAM_DURATION_S,
+    compact_candles,
+    invalid_duration,
+    with_account,
+)
+
+_PRICE_FORMATS = ("compact", "full")
 
 logger = logging.getLogger(__name__)
 
@@ -44,7 +54,9 @@ WHAT YOU CAN DO
   cap_session_switch_account (change the active account).
 - Watchlists: cap_watchlists_list/get/create/add_market/remove_market/delete.
 - Positions/orders (read): cap_trade_positions_list/get, cap_trade_orders_list.
-- Live data (WebSocket; needs CAP_WS_ENABLED): cap_stream_prices (ticks),
+- cap_market_prices returns 50 compact candles by default (format="full" for
+  the bid/ask candles).
+- Live data (WebSocket; needs CAP_WS_ENABLED; streams default to 30 s, max 600 s): cap_stream_prices (ticks),
   cap_stream_candles (OHLC bars), cap_stream_alerts (price-level crossings),
   cap_stream_portfolio (open-position ticks).
 
@@ -83,6 +95,14 @@ mcp = FastMCP(
 )
 
 
+_CONFIRM_REQUIRED_MESSAGE = "Explicit confirmation required: call the tool again with confirm=true."
+
+
+def _error_code(exc: BaseException) -> str | None:
+    """The SDK error code of `exc`, or None when it is not an SDK error."""
+    return exc.code if isinstance(exc, CapitalCLIError) else None
+
+
 class _SdkErrorCodes(Middleware):
     """Put the SDK's machine-readable error code in front of the message.
 
@@ -96,7 +116,11 @@ class _SdkErrorCodes(Middleware):
         except Exception as exc:
             sdk = exc if isinstance(exc, CapitalCLIError) else exc.__cause__
             if isinstance(sdk, CapitalCLIError):
-                raise ToolError(f"{sdk.code}: {sdk.message}") from sdk
+                message = sdk.message
+                if sdk.code == ErrorCode.CONFIRM_REQUIRED:
+                    # The SDK text names its CLI flag; tool callers pass a parameter.
+                    message = _CONFIRM_REQUIRED_MESSAGE
+                raise ToolError(f"{sdk.code}: {message}") from sdk
             raise
 
 
@@ -221,16 +245,27 @@ async def cap_market_navigation_node(node_id: str) -> dict[str, Any]:
 async def cap_market_prices(
     epic: str,
     resolution: str = "MINUTE_15",
-    max: int = 200,
+    max: int = 50,
     from_date: str | None = None,
     to_date: str | None = None,
+    format: Literal["compact", "full"] = "compact",  # noqa: A002 - public parameter name
 ) -> dict[str, Any]:
-    """Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY."""
+    """Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY.
+
+    Returns the latest 50 candles by default (raise `max` for a longer lookback).
+    format="compact" (default) gives mid-price columns t,o,h,l,c,v;
+    format="full" returns the broker's complete bid/ask candles.
+    """
+    if format not in _PRICE_FORMATS:
+        raise ToolError(f"INVALID_REQUEST: format must be 'compact' or 'full' (got {format!r}).")
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.markets.prices(
+    raw = await app.markets.prices(
         epic, resolution=resolution, max_candles=max, from_date=from_date, to_date=to_date
     )
+    if format == "full":
+        return raw
+    return compact_candles(raw, epic=epic, resolution=resolution)
 
 
 @mcp.tool(title="Get client sentiment", annotations=_READ_ONLY)
@@ -375,6 +410,19 @@ async def cap_trade_confirm_wait(
 # ============================================================
 
 
+def _marked(result: dict[str, Any], *, placed: bool = False) -> dict[str, Any]:
+    """Add the account marker (environment + current account id, read at call time)."""
+    app = get_app()
+    environment = app.config.cap_env.value
+    account_id = app.session.get_status().account_id
+    if placed and "account" in result:
+        # The order is already placed at this point: never turn that into a tool
+        # error over a key collision; keep the SDK result and add the marker aside.
+        marker = with_account({}, environment=environment, account_id=account_id)["account"]
+        return {**result, "account_marker": marker}
+    return with_account(result, environment=environment, account_id=account_id)
+
+
 @mcp.tool(title="Preview position", annotations=_READ_ONLY)
 async def cap_trade_preview_position(
     epic: str,
@@ -389,7 +437,10 @@ async def cap_trade_preview_position(
     profit_distance: float | None = None,
     profit_amount: float | None = None,
 ) -> dict[str, Any]:
-    """Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns preview_id."""
+    """Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns preview_id.
+
+    The result carries an `account` marker (environment demo/live and account id).
+    """
     app = get_app()
     await app.session.ensure_logged_in()
     request = PreviewPositionRequest(
@@ -406,7 +457,7 @@ async def cap_trade_preview_position(
         profit_amount=profit_amount,
     )
     preview = await app.trading.preview_position(request)
-    return preview_to_dict(preview)
+    return _marked(preview_to_dict(preview))
 
 
 @mcp.tool(title="Preview working order", annotations=_READ_ONLY)
@@ -426,7 +477,10 @@ async def cap_trade_preview_working_order(
     profit_amount: float | None = None,
     good_till_date: str | None = None,
 ) -> dict[str, Any]:
-    """Preview a working order (NO SIDE EFFECTS). type is LIMIT or STOP. Returns preview_id."""
+    """Preview a working order (NO SIDE EFFECTS). type is LIMIT or STOP. Returns preview_id.
+
+    The result carries an `account` marker (environment demo/live and account id).
+    """
     app = get_app()
     await app.session.ensure_logged_in()
     request = PreviewWorkingOrderRequest(
@@ -446,7 +500,7 @@ async def cap_trade_preview_working_order(
         good_till_date=good_till_date,
     )
     preview = await app.trading.preview_working_order(request)
-    return preview_to_dict(preview)
+    return _marked(preview_to_dict(preview))
 
 
 # ============================================================
@@ -461,12 +515,16 @@ async def cap_trade_execute_position(
     wait_for_confirm: bool = True,
     timeout_s: float = 15.0,
 ) -> dict[str, Any]:
-    """Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gates."""
+    """Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gates.
+
+    The result carries an `account` marker (environment demo/live and account id).
+    """
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.trading.execute_position(
+    result = await app.trading.execute_position(
         preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
+    return _marked(result, placed=True)
 
 
 @mcp.tool(title="Execute previewed working order", annotations=_DESTRUCTIVE)
@@ -476,12 +534,16 @@ async def cap_trade_execute_working_order(
     wait_for_confirm: bool = True,
     timeout_s: float = 15.0,
 ) -> dict[str, Any]:
-    """Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safety gates."""
+    """Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safety gates.
+
+    The result carries an `account` marker (environment demo/live and account id).
+    """
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.trading.execute_working_order(
+    result = await app.trading.execute_working_order(
         preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
+    return _marked(result, placed=True)
 
 
 @mcp.tool(title="Close position", annotations=_DESTRUCTIVE)
@@ -652,10 +714,16 @@ async def cap_watchlists_delete(watchlist_id: str, confirm: bool = False) -> dic
 @mcp.tool(title="Stream live prices", annotations=_READ_ONLY)
 async def cap_stream_prices(
     epics: list[str],
-    duration_s: float = 300.0,
+    duration_s: float = DEFAULT_STREAM_DURATION_S,
     update_interval_s: float = 1.0,
 ) -> dict[str, Any]:
-    """Stream live bid/offer for up to 40 EPICs for duration_s seconds (WebSocket)."""
+    """Stream live bid/offer for up to 40 EPICs for duration_s seconds (WebSocket).
+
+    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+    calls. Your client's own tool timeout must be longer than duration_s.
+    """
+    if (bad := invalid_duration(duration_s)) is not None:
+        return bad
     if not epics:
         return {"error": "No EPICs provided", "message": "Specify at least one EPIC."}
     if len(epics) > 40:
@@ -682,7 +750,12 @@ async def cap_stream_prices(
             "ticks": ticks[-100:],
         }
     except Exception as e:  # surface streaming errors as data
-        return {"error": "Streaming failed", "message": str(e), "ticks_before_error": len(ticks)}
+        return {
+            "error": "Streaming failed",
+            "code": _error_code(e),
+            "message": str(e),
+            "ticks_before_error": len(ticks),
+        }
 
 
 @mcp.tool(title="Stream live candles", annotations=_READ_ONLY)
@@ -690,13 +763,17 @@ async def cap_stream_candles(
     epics: list[str],
     resolutions: list[str],
     bar_type: str = "classic",
-    duration_s: float = 300.0,
+    duration_s: float = DEFAULT_STREAM_DURATION_S,
     update_interval_s: float = 1.0,
 ) -> dict[str, Any]:
     """Stream live OHLC bars for up to 40 EPICs at the given resolutions (WebSocket).
 
     resolutions e.g. ["MINUTE", "HOUR"]; bar_type "classic" or "heikin-ashi".
+    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+    calls. Your client's own tool timeout must be longer than duration_s.
     """
+    if (bad := invalid_duration(duration_s)) is not None:
+        return bad
     if not epics:
         return {"error": "No EPICs provided", "message": "Specify at least one EPIC."}
     if len(epics) > 40:
@@ -727,19 +804,28 @@ async def cap_stream_candles(
             "bars": bars[-100:],
         }
     except Exception as e:  # noqa: BLE001
-        return {"error": "Streaming failed", "message": str(e), "bars_before_error": len(bars)}
+        return {
+            "error": "Streaming failed",
+            "code": _error_code(e),
+            "message": str(e),
+            "bars_before_error": len(bars),
+        }
 
 
 @mcp.tool(title="Stream price alerts", annotations=_READ_ONLY)
 async def cap_stream_alerts(
     alerts: dict[str, dict[str, Any]],
-    duration_s: float = 300.0,
+    duration_s: float = DEFAULT_STREAM_DURATION_S,
     auto_close: bool = False,
 ) -> dict[str, Any]:
     """Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE|BELOW}}.
 
     auto_close stops monitoring once every alert has triggered; it never closes a position.
+    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+    calls. Your client's own tool timeout must be longer than duration_s.
     """
+    if (bad := invalid_duration(duration_s)) is not None:
+        return bad
     if not alerts:
         return {"error": "No alerts configured", "message": "Specify at least one alert."}
     epics = list(alerts.keys())
@@ -782,6 +868,7 @@ async def cap_stream_alerts(
     except Exception as e:  # noqa: BLE001
         return {
             "error": "Alert monitoring failed",
+            "code": _error_code(e),
             "message": str(e),
             "triggered_alerts": triggered,
         }
@@ -789,10 +876,16 @@ async def cap_stream_alerts(
 
 @mcp.tool(title="Stream portfolio updates", annotations=_READ_ONLY)
 async def cap_stream_portfolio(
-    duration_s: float = 300.0,
+    duration_s: float = DEFAULT_STREAM_DURATION_S,
     update_interval_s: float = 5.0,
 ) -> dict[str, Any]:
-    """Stream live portfolio snapshots for open positions for duration_s seconds (WebSocket)."""
+    """Stream live portfolio snapshots for open positions for duration_s seconds (WebSocket).
+
+    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+    calls. Your client's own tool timeout must be longer than duration_s.
+    """
+    if (bad := invalid_duration(duration_s)) is not None:
+        return bad
     app = get_app()
     await app.session.ensure_logged_in()
     try:
@@ -828,7 +921,11 @@ async def cap_stream_portfolio(
             "snapshots": snapshots[-20:],
         }
     except Exception as e:  # noqa: BLE001
-        return {"error": "Portfolio streaming failed", "message": str(e)}
+        return {
+            "error": "Portfolio streaming failed",
+            "code": _error_code(e),
+            "message": str(e),
+        }
 
 
 # ============================================================
@@ -1085,7 +1182,7 @@ async def trade_proposal(
         "- **preview_id** (save this for execution)\n\n"
         "**Important Safety Notes:**\n"
         "- This workflow does NOT execute the trade\n"
-        "- The preview_id is valid for 2 minutes\n"
+        "- The preview_id is valid for about 2 minutes by default (`CAP_PREVIEW_CACHE_TTL_S`)\n"
         "- Review all details before considering execution\n"
         "- Use the 'execute_trade' prompt with the preview_id to execute\n\n"
         "**Output Format:**\n"
@@ -1142,7 +1239,7 @@ async def execute_trade(preview_id: str = "") -> str:
             "**How to get a preview_id:**\n"
             "1. Use the `trade_proposal` prompt to create a trade proposal\n"
             "2. That workflow will call `cap_trade_preview_position`\n"
-            "3. The preview returns a preview_id (valid for 2 minutes)\n"
+            "3. The preview returns a preview_id (valid for about 2 minutes by default, `CAP_PREVIEW_CACHE_TTL_S`)\n"
             "4. Use that preview_id with this prompt to execute\n\n"
             "**Example workflow:**\n"
             "```\n"
@@ -1164,7 +1261,7 @@ async def execute_trade(preview_id: str = "") -> str:
         "**Pre-Execution Checklist:**\n"
         "- [ ] Trading is enabled (CAP_ALLOW_TRADING=true)\n"
         "- [ ] Market EPIC is in allowlist (CAP_ALLOWED_EPICS)\n"
-        "- [ ] Preview is not expired (generated < 2 minutes ago)\n"
+        "- [ ] Preview is not expired (a preview lasts about 2 minutes by default, `CAP_PREVIEW_CACHE_TTL_S`)\n"
         "- [ ] Trade details were reviewed and approved by user\n"
         "- [ ] Risk management is appropriate\n\n"
         "**Step 1: Execute Position**\n"
@@ -1201,7 +1298,7 @@ async def execute_trade(preview_id: str = "") -> str:
         "Possible errors:\n"
         "- `TRADING_DISABLED`: CAP_ALLOW_TRADING is false\n"
         "- `EPIC_NOT_ALLOWED`: Market not in allowlist\n"
-        "- `PREVIEW_EXPIRED`: Preview is older than 2 minutes\n"
+        "- `PREVIEW_EXPIRED`: Preview is older than its lifetime (about 2 minutes by default, `CAP_PREVIEW_CACHE_TTL_S`)\n"
         "- `PREVIEW_ALREADY_USED`: This preview was already executed — create a new preview\n"
         "- `PREVIEW_NOT_FOUND`: Invalid preview_id\n"
         "- `UPSTREAM_ERROR`: Broker API error\n\n"
@@ -1355,10 +1452,31 @@ async def position_review() -> str:
     )
 
 
+_NON_POSITIVE_DURATION = (
+    "# Duration needed\n\n"
+    "duration_minutes must be a positive number (maximum 10 minutes). "
+    "Call this prompt again with a duration such as `duration_minutes=1.0`.\n\n---\n"
+    "_Capital.com MCP — demo account recommended; this is not financial advice._"
+)
+
+
+def _limit_minutes(requested: float) -> tuple[float, str]:
+    """Limit a prompt's duration to the stream maximum; the notice says when it did."""
+    limit = MAX_STREAM_DURATION_S / 60
+    if not math.isfinite(requested) or requested < 1 / 60:
+        return 0.0, ""  # callers answer with the "positive duration needed" message
+    if requested > limit:
+        return limit, (
+            f"> Requested {requested:g} minutes exceeds the {limit:g}-minute stream maximum; "
+            f"limited to {limit:g} minutes — run consecutive streams for longer monitoring.\n\n"
+        )
+    return requested, ""
+
+
 @mcp.prompt()
 async def live_price_monitor(
     epics: list[str] | None = None,
-    duration_minutes: float = 5.0,
+    duration_minutes: float = 1.0,
     threshold_percent: float = 1.0,
 ) -> str:
     """
@@ -1369,7 +1487,7 @@ async def live_price_monitor(
 
     Args:
         epics: List of market EPICs to monitor (leave empty to search/select, max 40)
-        duration_minutes: How long to monitor (default: 5 minutes, max: 10 minutes)
+        duration_minutes: How long to monitor (default: 1 minute, max: 10 minutes)
         threshold_percent: Alert when price moves > this % (default: 1.0%)
 
     Workflow:
@@ -1388,11 +1506,14 @@ async def live_price_monitor(
     - "Watch BTC for next 5 minutes, alert on 2% moves"
     - "Track my watchlist in real-time"
     """
+    duration_minutes, notice = _limit_minutes(duration_minutes)
+    if duration_minutes <= 0:
+        return _NON_POSITIVE_DURATION
     if epics is None:
         epics = []
     if not epics:
         return (
-            "# 📊 Live Price Monitor Workflow\n\n"
+            f"# 📊 Live Price Monitor Workflow\n\n{notice}"
             "**Real-time price tracking with WebSocket streaming**\n\n"
             "---\n\n"
             "**Step 1: Select Markets**\n"
@@ -1411,7 +1532,7 @@ async def live_price_monitor(
         )
 
     return (
-        "# 📊 Live Price Monitor\n\n"
+        f"# 📊 Live Price Monitor\n\n{notice}"
         f"**Monitoring:** {', '.join(epics[:5])}"
         + (f" (+{len(epics) - 5} more)" if len(epics) > 5 else "")
         + "\n"
@@ -1420,13 +1541,14 @@ async def live_price_monitor(
         "---\n\n"
         "**Step 2: Fetch Initial Prices**\n"
         "Get baseline prices for comparison:\n"
-        "- For each EPIC, call `cap_market_prices` with resolution=MINUTE and max=1\n"
+        "- For each EPIC, call `cap_market_prices` with resolution=MINUTE, max=1 and format=full\n"
         "- Record current bid/offer/mid prices\n"
         "- This establishes the starting point for threshold alerts\n\n"
         "**Step 3: [STREAM] Start Real-Time Monitoring**\n"
         f"Call `cap_stream_prices` to start WebSocket streaming:\n"
         f"- epics: {epics}\n"
         f"- duration_s: {duration_minutes * 60}\n"
+        "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
         "- update_interval_s: 1.0 (updates every second)\n\n"
         "⚡ **While streaming:**\n"
         "- Display live price board (update continuously as ticks arrive)\n"
@@ -1467,7 +1589,7 @@ async def live_price_monitor(
 @mcp.prompt()
 async def real_time_alerts(
     alert_config: dict[str, float] | None = None,
-    duration_minutes: float = 5.0,
+    duration_minutes: float = 1.0,
     auto_stop: bool = True,
 ) -> str:
     """
@@ -1478,7 +1600,7 @@ async def real_time_alerts(
 
     Args:
         alert_config: Alert levels per EPIC (e.g., {"GOLD": 2050.0, "SILVER": 28.5})
-        duration_minutes: Maximum monitoring duration (default: 5 minutes)
+        duration_minutes: Maximum monitoring duration (default: 1 minute)
         auto_stop: Stop monitoring after first alert? (default: true)
 
     Workflow:
@@ -1495,11 +1617,14 @@ async def real_time_alerts(
     - "Notify when SILVER drops below 28"
     - "Watch breakout levels for BTC and ETH"
     """
+    duration_minutes, notice = _limit_minutes(duration_minutes)
+    if duration_minutes <= 0:
+        return _NON_POSITIVE_DURATION
     if alert_config is None:
         alert_config = {}
     if not alert_config:
         return (
-            "# ⚡ Real-Time Alerts Setup\n\n"
+            f"# ⚡ Real-Time Alerts Setup\n\n{notice}"
             "**Instant notifications when markets hit your target levels**\n\n"
             "---\n\n"
             "**Step 1: Identify Target Markets & Levels**\n"
@@ -1532,7 +1657,7 @@ async def real_time_alerts(
         )
 
     return (
-        "# ⚡ Real-Time Alert Monitoring\n\n"
+        f"# ⚡ Real-Time Alert Monitoring\n\n{notice}"
         f"**Configured alerts:** {len(alert_config)} markets\n"
         f"**Duration:** {duration_minutes} minutes | "
         f"**Auto-stop after alert:** {'Yes' if auto_stop else 'No'}\n\n"
@@ -1561,6 +1686,7 @@ async def real_time_alerts(
         + "\n}\n"
         "```\n\n"
         f"- duration_s: {duration_minutes * 60}\n"
+        "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
         f"- auto_close: {auto_stop}\n\n"
         "⚡ **While monitoring:**\n"
         "- WebSocket streams live price updates\n"
@@ -1603,7 +1729,7 @@ async def real_time_alerts(
 
 @mcp.prompt()
 async def live_portfolio_monitor(
-    duration_minutes: float = 5.0,
+    duration_minutes: float = 1.0,
     alert_pnl_threshold: float = 100.0,
 ) -> str:
     """
@@ -1613,7 +1739,7 @@ async def live_portfolio_monitor(
     Get instant alerts when total P&L crosses thresholds.
 
     Args:
-        duration_minutes: Monitoring duration (default: 5 minutes, max: 10 minutes)
+        duration_minutes: Monitoring duration (default: 1 minute, max: 10 minutes)
         alert_pnl_threshold: Alert when total P&L exceeds this amount (default: $100)
 
     Workflow:
@@ -1630,8 +1756,11 @@ async def live_portfolio_monitor(
     - "Watch positions in real-time, alert at $500 P&L"
     - "Track live portfolio performance"
     """
+    duration_minutes, notice = _limit_minutes(duration_minutes)
+    if duration_minutes <= 0:
+        return _NON_POSITIVE_DURATION
     return (
-        "# 💼 Live Portfolio Monitor\n\n"
+        f"# 💼 Live Portfolio Monitor\n\n{notice}"
         f"**Duration:** {duration_minutes} minutes | "
         f"**P&L alert threshold:** ${alert_pnl_threshold:,.2f}\n\n"
         "---\n\n"
@@ -1648,6 +1777,7 @@ async def live_portfolio_monitor(
         "**Step 3: [STREAM] Monitor Portfolio in Real-Time**\n"
         f"Call `cap_stream_portfolio`:\n"
         f"- duration_s: {duration_minutes * 60}\n"
+        "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
         "- update_interval_s: 5.0 (updates every 5 seconds)\n\n"
         "📊 **While streaming:**\n"
         "- WebSocket streams price updates for all position markets\n"

@@ -64,3 +64,16 @@ def test_type_name_is_stable_across_python_versions():
     assert gen._type_name(str | None) == "str | None"
     assert gen._type_name(typing.Optional[int]) == "int | None"  # noqa: UP045
     assert gen._type_name(bool) == "bool"
+
+
+def test_error_page_has_meaning_for_every_sdk_code(tmp_path, monkeypatch):
+    from capital_cli.core import errors as errmod
+
+    md = (_run(tmp_path, monkeypatch) / "Error-Reference.md").read_text(encoding="utf-8")
+    assert "| Code | Meaning |" in md
+    codes = [v for k, v in vars(errmod.ErrorCode).items() if k.isupper()]
+    for code in codes:
+        rows = [ln for ln in md.splitlines() if ln.startswith(f"| `{code}` |")]
+        assert len(rows) == 1, code
+        meaning = rows[0].split("|")[2].strip()
+        assert meaning, code

@@ -35,11 +35,10 @@ Release does.
 ## Release
 
 7. Merge to `main` and wait for CI, including the end-to-end job, to go green.
-8. **Glama, before publishing:** Glama builds from the checked-out source
-   (build step `uv venv /opt/capvenv && uv pip install --python /opt/capvenv/bin/python .`),
-   so there is no version to edit. `ci/glama-repro.Dockerfile` builds the same
-   way. Do not press "Build & Release": Glama's Auto-Release builds on every
-   GitHub Release, and a manual press creates a second, wrongly numbered release.
+8. **Glama, before publishing:** nothing to do. Glama builds from the checked-out
+   source (build step `uv venv /opt/capvenv && uv pip install --python /opt/capvenv/bin/python .`),
+   so there is no version to edit; `ci/glama-repro.Dockerfile` builds the same
+   way and has no pin to edit.
 9. Publish a GitHub Release with the tag `vX.Y.Z`. The publish workflow uploads
    to PyPI and then updates the MCP Registry.
 
@@ -50,11 +49,12 @@ Release does.
     (`https://registry.modelcontextprotocol.io/v0/servers?search=capitalcom-mcp-server`).
 11. `make wiki-publish` — only now, so the wiki never describes an unreleased
     version.
-12. **Glama, after publishing:** the Releases page in the Glama admin shows the
-    new version with a passing build test. If the automatic build ran before
-    PyPI had the package and failed, use "Build" on the Dockerfile page to
-    retry. The version label Glama shows is its own counter and can differ from
-    the package version.
+12. **Glama, after publishing the GitHub Release:** open the Glama admin page,
+    Repository, "Sync Server". With Auto-Release on, Glama then builds the new
+    commit and publishes the release with the right version and the GitHub
+    notes within a few minutes; check it on the Releases page. Do not use
+    "Build & Release" or the "Create Release" form: its version field is
+    pre-filled with Glama's own guess.
 13. Spot-check the directories that follow the registry or scrape the
     repository (PulseMCP, mcpmarket). The awesome-mcp-servers entry carries no
     version and needs nothing.

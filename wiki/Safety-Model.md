@@ -66,8 +66,11 @@ The daily-order limit is checked when a preview is created, and the
 open-position limit when a position is executed. A repeat after the first
 order filled the open-position cap returns `RISK_LIMIT`, not
 `PREVIEW_ALREADY_USED`. Errors from broker-backed tools reach the client as
-`<CODE>: <message>`; the `cap_stream_*` tools return errors as data (an `error`
-field), and resource reads are not prefixed.
+`<CODE>: <message>`; the `cap_stream_*` tools return errors as data (with `error`, `code`
+and `message`), and resource reads are not prefixed.
+
+If an execute result ever already has an `account` key, the marker is added as
+`account_marker` instead, so the broker's own data is never overwritten.
 
 ## Caps
 

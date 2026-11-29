@@ -49,6 +49,7 @@ The project is still on `0.x`. The guarantees above take **full effect at
   tool's default behavior. Every such change is listed under **Changed** in
   [CHANGELOG.md](../CHANGELOG.md).
 - A **patch** release (`0.x.y`) changes behavior only to fix a bug.
+- 0.7.0 carries the last planned default changes before 1.0.0.
 
 If you depend on exact behavior today, pin the exact version — see "Pinning"
 below.

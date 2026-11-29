@@ -1,5 +1,6 @@
 """E2E (opt-in): read + safe-mutation MCP tools against the demo API."""
 
+import json
 import os
 
 import pytest
@@ -73,7 +74,23 @@ async def test_e2e_market_prices(mcp_client):
     data = await _call(
         mcp_client, "cap_market_prices", {"epic": EPIC, "resolution": "HOUR", "max": 5}
     )
-    assert data.get("prices")
+    assert data.get("candles")
+
+
+async def test_e2e_prices_default_is_compact_and_small(mcp_client):
+    data = await _call(mcp_client, "cap_market_prices", {"epic": EPIC})
+    assert data["format"] == "compact"
+    assert data["count"] <= 50
+    size = len(json.dumps(data))
+    print(f"default GOLD prices response: {size} chars")
+    assert size < 6000
+
+
+async def test_e2e_prices_full_format(mcp_client):
+    data = await _call(
+        mcp_client, "cap_market_prices", {"epic": EPIC, "max": 3, "format": "full"}
+    )
+    assert data["prices"][0]["openPrice"]["bid"] is not None
 
 
 async def test_e2e_market_sentiment(mcp_client):

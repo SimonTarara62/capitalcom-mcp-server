@@ -171,3 +171,89 @@ async def test_other_sdk_error_code_is_prefixed(client, fake_app):
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
     assert str(exc.value).startswith("PREVIEW_EXPIRED:")
+
+
+_MARKER = {"environment": "demo", "account_id": "TEST123"}
+
+
+def _preview_stub():
+    from types import SimpleNamespace
+
+    async def fake_preview(req):
+        return SimpleNamespace(
+            preview_id="pv-1",
+            normalized_request={},
+            checks=[],
+            all_checks_passed=True,
+            estimated_entry=1.0,
+            estimated_risk_notes=None,
+        )
+
+    return fake_preview
+
+
+async def _call_marked(client, fake_app, tool):
+    if tool == "cap_trade_preview_position":
+        fake_app.trading.preview_position = _preview_stub()
+        args = {"epic": "GOLD", "direction": "buy", "size": 1}
+    elif tool == "cap_trade_preview_working_order":
+        fake_app.trading.preview_working_order = _preview_stub()
+        args = {"epic": "GOLD", "direction": "buy", "type": "LIMIT", "level": 1.0, "size": 1}
+    elif tool == "cap_trade_execute_position":
+        fake_app.trading.execute_position.return_value = {"dealReference": "o_1"}
+        args = {"preview_id": "pv-1", "confirm": True}
+    else:
+        fake_app.trading.execute_working_order.return_value = {"dealReference": "o_2"}
+        args = {"preview_id": "pv-1", "confirm": True}
+    return (await client.call_tool(tool, args)).data
+
+
+_MARKED_TOOLS = [
+    "cap_trade_preview_position",
+    "cap_trade_preview_working_order",
+    "cap_trade_execute_position",
+    "cap_trade_execute_working_order",
+]
+
+
+@pytest.mark.parametrize("tool", _MARKED_TOOLS)
+async def test_trade_tools_carry_account_marker(client, fake_app, tool):
+    data = await _call_marked(client, fake_app, tool)
+    assert data["account"] == _MARKER
+
+
+@pytest.mark.parametrize("tool", _MARKED_TOOLS)
+async def test_account_marker_is_read_at_call_time(client, fake_app, tool):
+    fake_app.session.get_status.return_value.account_id = "OTHER9"
+    data = await _call_marked(client, fake_app, tool)
+    assert data["account"] == {"environment": "demo", "account_id": "OTHER9"}
+
+
+@pytest.mark.parametrize("tool", ["cap_trade_execute_position", "cap_trade_execute_working_order"])
+async def test_execute_with_colliding_account_key_still_succeeds(client, fake_app, tool):
+    method = getattr(fake_app.trading, tool.removeprefix("cap_trade_"))
+    method.return_value = {"dealReference": "o_9", "account": "x"}
+    result = await client.call_tool(tool, {"preview_id": "pv-1", "confirm": True})
+    assert result.data["account"] == "x"
+    assert result.data["dealReference"] == "o_9"
+    assert result.data["account_marker"] == _MARKER
+
+
+@pytest.mark.parametrize("tool", _MARKED_TOOLS)
+async def test_account_marker_with_unknown_account_id_is_none(client, fake_app, tool):
+    fake_app.session.get_status.return_value.account_id = None
+    data = await _call_marked(client, fake_app, tool)
+    assert data["account"] == {"environment": "demo", "account_id": None}
+
+
+async def test_confirm_required_message_names_the_tool_parameter(client, fake_app):
+    from capital_cli.core.errors import ConfirmRequiredError
+    from fastmcp.exceptions import ToolError
+
+    fake_app.trading.execute_position.side_effect = ConfirmRequiredError()
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
+    text = str(exc.value)
+    assert text.startswith("CONFIRM_REQUIRED: ")
+    assert "confirm=true" in text
+    assert "--yes" not in text

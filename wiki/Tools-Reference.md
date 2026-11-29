@@ -134,13 +134,18 @@ _No parameters._
 
 Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY.
 
+Returns the latest 50 candles by default (raise `max` for a longer lookback).
+format="compact" (default) gives mid-price columns t,o,h,l,c,v;
+format="full" returns the broker's complete bid/ask candles.
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `epic` | string | **yes** | — |
 | `resolution` | string | no | `'MINUTE_15'` |
-| `max` | integer | no | `200` |
+| `max` | integer | no | `50` |
 | `from_date` | string | no | `None` |
 | `to_date` | string | no | `None` |
+| `format` | string | no | `'compact'` |
 
 ### `cap_market_search`
 
@@ -222,11 +227,13 @@ Switch the active trading account by ID. Requires authentication.
 Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE|BELOW}}.
 
 auto_close stops monitoring once every alert has triggered; it never closes a position.
+duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+calls. Your client's own tool timeout must be longer than duration_s.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `alerts` | object | **yes** | — |
-| `duration_s` | number | no | `300.0` |
+| `duration_s` | number | no | `30.0` |
 | `auto_close` | boolean | no | `False` |
 
 ### `cap_stream_candles`
@@ -236,13 +243,15 @@ auto_close stops monitoring once every alert has triggered; it never closes a po
 Stream live OHLC bars for up to 40 EPICs at the given resolutions (WebSocket).
 
 resolutions e.g. ["MINUTE", "HOUR"]; bar_type "classic" or "heikin-ashi".
+duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+calls. Your client's own tool timeout must be longer than duration_s.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `epics` | array | **yes** | — |
 | `resolutions` | array | **yes** | — |
 | `bar_type` | string | no | `'classic'` |
-| `duration_s` | number | no | `300.0` |
+| `duration_s` | number | no | `30.0` |
 | `update_interval_s` | number | no | `1.0` |
 
 ### `cap_stream_portfolio`
@@ -251,9 +260,12 @@ resolutions e.g. ["MINUTE", "HOUR"]; bar_type "classic" or "heikin-ashi".
 
 Stream live portfolio snapshots for open positions for duration_s seconds (WebSocket).
 
+duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+calls. Your client's own tool timeout must be longer than duration_s.
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
-| `duration_s` | number | no | `300.0` |
+| `duration_s` | number | no | `30.0` |
 | `update_interval_s` | number | no | `5.0` |
 
 ### `cap_stream_prices`
@@ -262,10 +274,13 @@ Stream live portfolio snapshots for open positions for duration_s seconds (WebSo
 
 Stream live bid/offer for up to 40 EPICs for duration_s seconds (WebSocket).
 
+duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+calls. Your client's own tool timeout must be longer than duration_s.
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `epics` | array | **yes** | — |
-| `duration_s` | number | no | `300.0` |
+| `duration_s` | number | no | `30.0` |
 | `update_interval_s` | number | no | `1.0` |
 
 
@@ -299,6 +314,8 @@ Poll the confirmation endpoint until ACCEPTED/REJECTED or timeout.
 
 Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gates.
 
+The result carries an `account` marker (environment demo/live and account id).
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `preview_id` | string | **yes** | — |
@@ -311,6 +328,8 @@ Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gat
 **Execute previewed working order** · Changes state (destructive)
 
 Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safety gates.
+
+The result carries an `account` marker (environment demo/live and account id).
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
@@ -415,6 +434,8 @@ _No parameters._
 
 Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns preview_id.
 
+The result carries an `account` marker (environment demo/live and account id).
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `epic` | string | **yes** | — |
@@ -434,6 +455,8 @@ Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns previ
 **Preview working order** · Read-only
 
 Preview a working order (NO SIDE EFFECTS). type is LIMIT or STOP. Returns preview_id.
+
+The result carries an `account` marker (environment demo/live and account id).
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |

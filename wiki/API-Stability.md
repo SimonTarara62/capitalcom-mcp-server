@@ -31,8 +31,8 @@ human-readable descriptions.
 The project is still on `0.x`, and the contract takes full effect at 1.0.0.
 Names are already stable. Until then a minor release (`0.x.0`) may still
 change a default — always listed under **Changed** in the CHANGELOG — and a
-patch release only fixes bugs. Pin an exact version if you depend on today's
-behavior.
+patch release only fixes bugs. 0.7.0 carries the last planned default changes before 1.0.0. Pin an exact
+version if you depend on today's behavior.
 
 ## How it's enforced
 
@@ -48,7 +48,7 @@ Tool titles and annotations (read-only, destructive, idempotent and open-world h
 Version stability is a promise about *major* versions — a `1.x` release can
 still add tools between `1.0` and `1.4`. To pin against **any** change at
 all, including additive ones, pin the exact package version in your client
-config (`capitalcom-mcp==0.6.0`) — see [[Client Setup]].
+config (`capitalcom-mcp==0.7.0`) — see [[Client Setup]].
 
 ## See also
 

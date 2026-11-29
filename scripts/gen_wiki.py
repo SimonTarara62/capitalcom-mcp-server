@@ -32,6 +32,33 @@ _CATEGORIES = [
 ]
 
 
+# One plain sentence per SDK error code. A code without an entry fails generation,
+# so a new SDK code cannot ship undocumented.
+_CODE_MEANINGS = {
+    "CONFIG_MISSING": "Required credentials (`CAP_API_KEY`, `CAP_IDENTIFIER`, `CAP_API_PASSWORD`) are not configured.",
+    "CONFIG_INVALID": "A configuration value is present but invalid, or a `CAP_*_CMD` credential command failed.",
+    "TRADING_DISABLED": "Trading is switched off; set `CAP_ALLOW_TRADING=true` to enable it.",
+    "DRY_RUN_ENABLED": "Dry-run mode is on, so executions are refused; set `CAP_DRY_RUN=false` to allow them.",
+    "CONFIRM_REQUIRED": "The call needs explicit confirmation; call the tool again with `confirm=true`.",
+    "EPIC_NOT_ALLOWED": "Reserved by the SDK for an instrument outside `CAP_ALLOWED_EPICS`; today such a preview fails its `epic_allowed` check and executing it returns `PREVIEW_CHECKS_FAILED`.",
+    "RISK_LIMIT": "The account already holds the maximum number of open positions (`CAP_MAX_OPEN_POSITIONS`).",
+    "SESSION_EXPIRED": "The broker session could not be established or kept, or the WebSocket stream is unavailable (streaming disabled with `CAP_WS_ENABLED` off, or not connected).",
+    "SESSION_NOT_INITIALIZED": "There is no logged-in session yet (\"Not logged in\").",
+    "AUTH_FAILED": "The broker answered 401 or 403, even after one automatic re-login on read requests.",
+    "RATE_LIMITED_LOCAL": "The local rate limiter could not grant a request slot in time; slow down and retry.",
+    "BROKER_REJECTED": "Reserved by the SDK for broker rejections; these currently surface as `UPSTREAM_ERROR` with the HTTP status in the message.",
+    "UPSTREAM_ERROR": "The Capital.com API returned an HTTP error response (including broker rejections, shown as `HTTP 4xx: ...`), or the request failed after its retries (timeouts included), or the WebSocket connection failed.",
+    "UPSTREAM_TIMEOUT": "Reserved by the SDK for an upstream timeout; request timeouts currently surface as `UPSTREAM_ERROR`.",
+    "PREVIEW_NOT_FOUND": "No preview exists with that id.",
+    "PREVIEW_EXPIRED": "The preview is older than its lifetime (`CAP_PREVIEW_CACHE_TTL_S`); create a new one.",
+    "PREVIEW_CHECKS_FAILED": "The preview's safety checks did not all pass (for example the size limit or the allowlist), so it cannot be executed.",
+    "PREVIEW_ALREADY_USED": "The preview was already executed; create a new preview to trade again.",
+    "INVALID_REQUEST": "Reserved by the SDK for arguments that fail validation.",
+    "NOT_FOUND": "Reserved by the SDK for a requested item that does not exist.",
+    "INTERNAL_ERROR": "An unexpected local error, for example the shared SDK state file is locked by another process.",
+}
+
+
 def _category(name: str) -> str:
     for prefix, title in _CATEGORIES:
         if name.startswith(prefix):
@@ -196,18 +223,23 @@ def _errors_page() -> str:
     for name in sorted(seen):
         out.append(f"| `{name}` | {_cell(seen[name] or '—')} |")
     codes = [v for k, v in vars(errmod.ErrorCode).items() if k.isupper()]
+    missing = [c for c in codes if not _CODE_MEANINGS.get(c)]
+    if missing:
+        raise SystemExit(f"gen_wiki: no meaning for SDK error code(s): {', '.join(missing)}")
     out += [
         "",
         "## Error codes",
         "",
         "Errors from broker-backed tools reach the client as `<CODE>: <message>`, "
         "for example `PREVIEW_ALREADY_USED: Preview … was already executed …`. "
-        "The `cap_stream_*` tools return errors as data (an `error` field), and "
-        "resource reads are not prefixed. Match on the code rather than the message text.",
+        "The `cap_stream_*` tools return errors as data (`error`, `code`, `message`; "
+        "`code` is the same SDK code, or `null` when the failure was not an SDK error), "
+        "and resource reads are not prefixed. Match on the code rather than the "
+        "message text.",
         "",
-        "| Code |", "| --- |",
+        "| Code | Meaning |", "| --- | --- |",
     ]
-    out += [f"| `{c}` |" for c in codes]
+    out += [f"| `{c}` | {_CODE_MEANINGS[c]} |" for c in codes]
     return "\n".join(out).rstrip() + "\n"
 
 

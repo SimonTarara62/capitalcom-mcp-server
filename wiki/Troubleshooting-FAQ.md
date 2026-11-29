@@ -53,6 +53,16 @@ defaults to `false`. Set it, restart the server (via your client), and
 confirm with `uvx capitalcom-mcp config` that `CAP_WS_ENABLED = True`. See
 [[Configuration Reference]] and the streaming recipe in [[Recipes]].
 
+## `INTERNAL_ERROR: State file is locked`
+
+Another process of the same user is holding the SDK state file (it stores
+previews and session state). The file is shared by every server instance and
+by the SDK's own CLI, so a second client, a script or a running `capctl`
+command can hold it. The SDK waits about 10 seconds for the lock before failing and takes
+over a lock older than about 5 seconds, so wait a moment and retry. If no
+other process is running and it persists, remove the lock file named in the
+message.
+
 ## A trade returned `TIMEOUT` — what do I do?
 
 A deal confirmation can come back `TIMEOUT` when the server genuinely doesn't
@@ -75,8 +85,8 @@ actually happened. See "Ambiguous confirmations" in [[Safety Model]].
 `uvx capitalcom-mcp` (no version) always runs the **latest** published
 release — convenient for trying things out, but an upstream update could
 change behavior under you. For production or real-money use, pin the exact
-version in your client config, e.g. `"args": ["capitalcom-mcp==0.6.0"]` (CLI:
-`uvx capitalcom-mcp==0.6.0 run …`). Pin to a version you've reviewed and bump
+version in your client config, e.g. `"args": ["capitalcom-mcp==0.7.0"]` (CLI:
+`uvx capitalcom-mcp==0.7.0 run …`). Pin to a version you've reviewed and bump
 deliberately after reading the CHANGELOG.
 
 Separately from pinning, the tool **surface** itself (names, parameters,

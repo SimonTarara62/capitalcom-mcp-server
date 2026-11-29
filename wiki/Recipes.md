@@ -61,7 +61,8 @@ cap_stream_prices(
 ```
 
 This streams live bid/ask updates for the given EPICs for `duration_s`
-seconds. If you want threshold-based notifications instead of a raw feed, use
+seconds (default 30, maximum 600; longer values are refused with
+`INVALID_DURATION`). If you want threshold-based notifications instead of a raw feed, use
 `cap_stream_alerts` with an `alerts` map (`{EPIC: {level, direction}}`), or
 launch the guided `live_price_monitor` / `real_time_alerts` prompts, which
 wrap the same streaming tools with movement-alert logic.

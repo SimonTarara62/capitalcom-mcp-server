@@ -25,7 +25,7 @@ minor release may still change a default (always noted in the changelog); from
   execution, with a setting for what happens on a repeat.
 - **0.6 — Current runtime.** ✅ shipped. FastMCP 4, Python 3.11–3.14, and read-only /
   changes-state annotations on every tool so clients can label them.
-- **0.7 — Leaner responses.** Smaller default price history, a compact candle
+- **0.7 — Leaner responses.** ✅ shipped. Smaller default price history, a compact candle
   format, a shorter default stream duration, and the account (demo or live)
   shown on every trade preview and result. The last release that changes a
   default.
