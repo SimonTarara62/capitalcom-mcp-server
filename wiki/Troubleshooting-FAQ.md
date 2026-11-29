@@ -76,28 +76,39 @@ Trading is refused unless **both**:
 - the instrument's EPIC is in `CAP_ALLOWED_EPICS` (comma-separated), or that
   variable is `ALL`.
 
-An EPIC missing from the allowlist raises `EpicNotAllowedError` even with
-trading enabled; missing/false `CAP_ALLOW_TRADING` raises
-`TradingDisabledError`. Both checks run on every mutating call, and this is
-intentional — read-only tools (market data, positions, history) keep working
-regardless. Set both env vars (e.g. `CAP_ALLOW_TRADING=true`,
-`CAP_ALLOWED_EPICS=BTCUSD,GOLD`) and re-check with `uvx capitalcom-mcp
-config`. Full details in [[Safety Model]].
+An EPIC missing from the allowlist fails the preview check `epic_allowed`, and
+is refused at execute with `EPIC_NOT_ALLOWED`, even with trading enabled;
+missing/false `CAP_ALLOW_TRADING` gives `TRADING_DISABLED`. Trading on/off is
+checked on every trading call (preview, execute, close, cancel, amend). The
+allowlist is checked when a preview is made and again when it is executed;
+close, cancel and amend are **not** checked against the allowlist, so you can
+always manage what is already open. Read-only tools (market data, positions,
+history) keep working regardless. Set both env vars (e.g.
+`CAP_ALLOW_TRADING=true`, `CAP_ALLOWED_EPICS=BTCUSD,GOLD`) and re-check with
+`uvx capitalcom-mcp config`. In the Claude Desktop extension, turn on **Allow
+trading** and fill in **Allowed EPICs** in the extension's settings instead; the
+message then names that form field. Full details in [[Safety Model]] and
+[[Bundle Settings]].
 
 ## Streaming tools do nothing / hang / aren't available
 
 The four `cap_stream_*` tools (`cap_stream_prices`, `cap_stream_candles`,
-`cap_stream_alerts`, `cap_stream_portfolio`) need `CAP_WS_ENABLED=true` — it
-defaults to `false`. Set it, restart the server (via your client), and
-confirm with `uvx capitalcom-mcp config` that `CAP_WS_ENABLED = True`. See
-[[Configuration Reference]] and the streaming recipe in [[Recipes]].
+`cap_stream_alerts`, `cap_stream_portfolio`) need streaming on. On the command
+line that is `CAP_WS_ENABLED=true`, which defaults to `false`: set it, restart
+the server (via your client), and confirm with `uvx capitalcom-mcp config` that
+`CAP_WS_ENABLED = True`. In the Claude Desktop extension streaming is **on by
+default** (the **Live streaming** form field); if it was turned off, turn it on
+and restart the extension. See [[Configuration Reference]], [[Bundle Settings]]
+and the streaming recipe in [[Recipes]].
 
 ## `INTERNAL_ERROR: State file is locked`
 
 Another process of the same user is holding the SDK state file (it stores
-previews and session state). The file is shared by every server instance and
-by the SDK's own CLI, so a second client, a script or a running `capctl`
-command can hold it. The SDK waits about 10 seconds for the lock before failing and takes
+previews and session state). On a command-line install the file is shared by
+every server instance and by the SDK's own CLI, so a second client, a script or
+a running `capctl` command can hold it. The Claude Desktop extension has its
+own file (`~/.config/capital-mcp/bundle-state.json`) that nothing else uses, so
+there only a second copy of the extension can hold it. The SDK waits about 10 seconds for the lock before failing and takes
 over a lock older than about 5 seconds, so wait a moment and retry. If no
 other process is running and it persists, remove the lock file named in the
 message.

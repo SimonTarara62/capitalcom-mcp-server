@@ -68,13 +68,53 @@ installed on your machine, because Claude Desktop uses it to start the server.
   `CAP_DEFAULT_ACCOUNT_ID` pin still takes precedence.
 - **`cap_trade_orders_amend` is no longer marked idempotent** in its tool
   annotations.
-- **`cap_stream_portfolio` is throttled and keeps partial results.**
-  `update_interval_s` below 1 is treated as 1, because every snapshot re-reads
-  your open positions from the broker. When the stream fails, the error result
-  now returns the snapshots collected so far (`snapshots`, with their count in
-  `snapshots_before_error`).
+- **`cap_stream_portfolio` has a new result shape.** Each snapshot has
+  `timestamp` (ISO 8601 UTC ending in `Z`), `total_pnl` and `positions`, each
+  position with exactly `deal_id`, `epic`, `direction`, `size`, `open_level`,
+  `current_price`, `pnl` and `currency`. The first snapshot comes at once, then
+  at most one per `update_interval_s` as prices move, and every snapshot re-reads
+  your open positions from the broker (so `update_interval_s` below 1 is treated
+  as 1). The result keeps the last 20 snapshots; nothing open gives
+  `status: no_positions`. When the stream fails, the error result returns the
+  snapshots collected so far (`snapshots`, with their count in
+  `snapshots_before_error`). Update any code that read the old keys.
 - **`cap_stream_prices` and `cap_stream_candles` throttle per EPIC** (candles: per
   EPIC and resolution) instead of with one shared clock.
+- **Limits are checked again at execute.** `cap_trade_execute_position` and
+  `cap_trade_execute_working_order` re-check the allowed markets, the daily order
+  limit and the size limit against the settings in force when you execute,
+  before anything is sent. A preview made in advance, or before a restart with
+  tighter settings, is refused with `EPIC_NOT_ALLOWED` or `RISK_LIMIT` (for
+  example `Daily order limit reached (2/2 today, …)`) instead of being placed.
+  Every refusal the SDK gave before (`TRADING_DISABLED`, `DRY_RUN_ENABLED`,
+  `CONFIRM_REQUIRED`, `PREVIEW_EXPIRED`, `PREVIEW_ALREADY_USED`,
+  `PREVIEW_ACCOUNT_MISMATCH`, …) still comes first, unchanged. A stored preview
+  that cannot be read is refused (`RISK_LIMIT: this preview cannot be re-checked
+  …`).
+- **A working-order amend no longer silently removes a distance-based stop or
+  take-profit.** If the order holds its stop (or take-profit) as a distance and
+  the amend does not mention that side, it is refused with `INVALID_REQUEST`
+  and nothing is sent: pass `stop_distance` / `profit_distance` again, or
+  `remove_stop` / `remove_profit`.
+- **A problem in the bundle form is reported by every tool** instead of a
+  disconnect. A value that does not parse, **Allow trading** on with **Allowed
+  EPICs** empty, or an unusable state folder no longer stops the server (the
+  client showed only "Connection closed"). The server starts with trading and
+  streaming off, and every tool answers `CONFIG_INVALID: <the problem> Change it
+  in the extension's settings, then restart the extension.`; the resources
+  return the same text as data. Nothing is sent to Capital.com in that mode.
+- **More messages name the bundle form field**: trading off ("Allow trading"),
+  a market outside the allowlist ("Allowed EPICs"), the account pin ("Default
+  account ID") and an invalid configuration. On live, "Allow trading" and
+  "Allowed EPICs" also say it is a real-money account.
+- **Stricter arguments.** `cap_stream_alerts` refuses an alert without a
+  positive `level` or with a `direction` other than `ABOVE` / `BELOW` (case does
+  not matter); `"UP"` used to run silently with no triggers. `cap_market_prices`
+  refuses `max` outside 1–1000 and a `from_date` / `to_date` that is not
+  `YYYY-MM-DDTHH:MM:SS` (UTC). The history tools refuse a `last_period` below 1.
+  All with `INVALID_REQUEST`, before any broker call.
+- **EPICs are upper-cased.** Every `epic` / `epics` argument is upper-cased
+  before use: `btcusd` used to pass the allowlist and then fail at the broker.
 - **Prompts describe what the tools really return.** `trade_proposal` no longer
   promises a margin figure or profit and loss. `live_price_monitor` says it
   returns once with the last ticks. `live_portfolio_monitor` reads prices and
@@ -87,8 +127,8 @@ installed on your machine, because Claude Desktop uses it to start the server.
   order size** (it sets both the position and the working-order limit), **Max
   open positions** and **Default account ID**. The limit fields start empty,
   which means the default for the environment. A value that is not a positive
-  number stops the server with a message naming the field (the value is not
-  echoed). The form links to a new wiki page,
+  number is reported by every tool with a message naming the field (the value
+  is not echoed). The form links to a new wiki page,
   [Bundle Settings](https://github.com/SimonTarara62/capitalcom-mcp-server/wiki/Bundle-Settings),
   which covers every field, the limits and each refusal message.
 - **The bundle keeps its own state file**, `~/.config/capital-mcp/bundle-state.json`
@@ -128,7 +168,8 @@ installed on your machine, because Claude Desktop uses it to start the server.
   increment: the nearest valid size.
 - New error codes `PREVIEW_ACCOUNT_MISMATCH` and `STREAMING_DISABLED`. Every
   stream failure returned as data carries a code: `INVALID_REQUEST` for a refused
-  call, `INTERNAL_ERROR` for an unexpected failure.
+  call, `INVALID_DURATION` for a `duration_s` outside 1–600, the SDK's own code
+  for an SDK error, and `INTERNAL_ERROR` for an unexpected failure.
 
 ### Fixed
 - Amending only a stop no longer drops the take-profit, and amending only a
@@ -147,6 +188,11 @@ installed on your machine, because Claude Desktop uses it to start the server.
   arguments.
 
 ### Security
+- **On a live account each install has its own daily order budget.** The
+  bundle keeps its own counter, so the bundle and a command-line install
+  together can place up to twice the daily limit, and after this upgrade the
+  bundle's counter starts at 0. This is a real-money account: keep that in mind
+  if you use both.
 - The bundle ignores every ambient `CAP_*` and `CAPCTL_*` setting. It reads only
   what you type in its form: the form values reach the server under bundle-only
   names and everything else is discarded, so a leftover environment variable or

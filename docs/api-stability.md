@@ -67,6 +67,12 @@ Beyond the tool surface, these are held stable within a major version:
   `CAP_ENV_FILE`, `./.env` and the `init` file; the environment/command
   precedence and the SDK default file are the SDK's own behaviour within the
   pinned `capitalcom-cli` range.
+- **Result keys the server adds.** The snake_case keys this server puts in
+  results (for example `account`, `position_deal_id`, `amend_request`, the
+  `cap://risk-policy` fields and the `cap_stream_*` envelope keys such as
+  `status`, `ticks` or `snapshots`) are not renamed or removed within a major
+  version; new keys may be added. Keys inside the broker's own data (camelCase,
+  such as `dealReference`) follow Capital.com.
 
 Some frozen error codes and settings come from the SDK, so the
 `capitalcom-cli` dependency stays pinned to a range that honours them
@@ -74,6 +80,9 @@ Some frozen error codes and settings come from the SDK, so the
 
 ## Not covered
 
+- **The bundle's internal variables.** `CAP_MCPB_*` and
+  `CAPITALCOM_MCP_BUNDLE*` are internal to the bundle and may change in any
+  release; set the form fields instead.
 - **The MCPB bundle.** Its format is still experimental upstream. It is
   provided as a convenience and may change or be withdrawn in a minor release.
 - **Data returned by the broker.** Values and shapes come from Capital.com.

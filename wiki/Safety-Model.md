@@ -19,11 +19,14 @@ are true:
 - the instrument's EPIC is present in `CAP_ALLOWED_EPICS` (a comma-separated
   allowlist), or that variable is set to `ALL`.
 
-Both conditions are checked on every mutating call. Leaving either unset — or
-misconfigured — keeps the account fully read-only from the server's
-perspective: market data, positions, orders, and history can still be read,
-but nothing can be opened, closed, or amended. An EPIC outside the allowlist
-raises `EpicNotAllowedError` even with trading enabled.
+`CAP_ALLOW_TRADING` is checked on every trading call (preview, execute, close,
+cancel, amend); with it off nothing can be opened, closed, or amended, while
+market data, positions, orders, and history can still be read. The allowlist
+is checked when a preview is made and again when it is executed: an EPIC
+outside it fails the preview check `epic_allowed`, and is refused at execute
+with `EPIC_NOT_ALLOWED`, even with trading enabled. Closing, cancelling and
+amending are not checked against the allowlist, so what is already open can
+always be managed.
 
 ## Two-phase execution
 
@@ -62,10 +65,13 @@ confirmation (the broker accepted the request and then rejected the deal) still
 uses the preview: create a new one.
 
 The mark is stored in the SDK's state file, so it survives a server restart.
-The daily-order limit is checked when a preview is created, and the
-open-position limit when a position is executed. A repeat after the first
-order filled the open-position cap returns `RISK_LIMIT`, not
-`PREVIEW_ALREADY_USED`. Errors from broker-backed tools reach the client as
+The daily-order limit, the size limits and the EPIC allowlist are checked when
+a preview is created **and again when it is executed**, against the settings
+in force at that moment: previews made in advance cannot add up past the daily
+limit, and a preview made before you narrowed a setting is refused at execute
+(`RISK_LIMIT` or `EPIC_NOT_ALLOWED`, nothing sent). The open-position limit is
+checked when a position is executed. A repeat after the first order filled the
+open-position cap returns `RISK_LIMIT`, not `PREVIEW_ALREADY_USED`. Errors from broker-backed tools reach the client as
 `<CODE>: <message>`; the `cap_stream_*` tools return errors as data (with `error`, `code`
 and `message`), and resource reads are not prefixed.
 
