@@ -18,10 +18,10 @@ minor release may still change a default (always noted in the changelog); from
 
 ## Now — toward 1.0.0
 
-- **0.4 — Catch up.** The `config` and `doctor --login` commands, the frozen,
+- **0.4 — Catch up.** ✅ shipped. The `config` and `doctor --login` commands, the frozen,
   CI-enforced tool surface, and contributor docs. A follow-up patch documents
   the audit log, adds release provenance and a written threat model.
-- **0.5 — One preview, one order.** A preview is consumed by its first
+- **0.5 — One preview, one order.** ✅ shipped. A preview is consumed by its first
   execution, with a setting for what happens on a repeat.
 - **0.6 — Current runtime.** FastMCP 4, Python 3.11–3.14, and read-only /
   changes-state annotations on every tool so clients can label them.

@@ -61,6 +61,13 @@ def test_no_public_file_claims_previews_are_reusable():
         assert needle in (ROOT / name).read_text(encoding="utf-8"), f"{name}: {needle}"
 
 
+def test_preview_docs_cover_rejected_and_stream_errors():
+    for name in ("wiki/Safety-Model.md", "README.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "REJECTED" in text, name
+    assert "cap_stream_" in (ROOT / "wiki/Error-Reference.md").read_text(encoding="utf-8")
+
+
 def test_config_page_says_ask_behaves_like_block():
     text = (ROOT / "wiki/Configuration-Reference.md").read_text(encoding="utf-8")
     row = next(line for line in text.splitlines() if line.startswith("| `CAP_PREVIEW_REUSE`"))

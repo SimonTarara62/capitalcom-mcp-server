@@ -171,9 +171,10 @@ def _errors_page() -> str:
         "",
         "## Error codes",
         "",
-        "Every error from the broker layer reaches the client as `<CODE>: <message>`, "
+        "Errors from broker-backed tools reach the client as `<CODE>: <message>`, "
         "for example `PREVIEW_ALREADY_USED: Preview … was already executed …`. "
-        "The codes are stable; match on the code, not on the message.",
+        "The `cap_stream_*` tools return errors as data (an `error` field), and "
+        "resource reads are not prefixed. Match on the code rather than the message text.",
         "",
         "| Code |", "| --- |",
     ]

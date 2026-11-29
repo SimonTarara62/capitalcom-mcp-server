@@ -307,7 +307,8 @@ their own.
   outcome of an execute call is unknown (timeout, network error, broker 5xx),
   the preview stays used: check positions and orders, then create a new
   preview. If the broker rejected the order (4xx), the preview can be executed
-  again. Tool errors from the broker layer start with their error code, as in
+  again. A `REJECTED` deal confirmation (the broker accepted the request and
+  then rejected the deal) still uses the preview: create a new one. Tool errors from the broker layer start with their error code, as in
   `PREVIEW_ALREADY_USED: ...`.
 
 ### Audit log (optional)

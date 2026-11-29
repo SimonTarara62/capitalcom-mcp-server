@@ -1,8 +1,7 @@
-# Faithful replica of Glama's CURRENT auto-generated build image (2026-06-20:
-# Glama replaced the broken `uv python clean` with `apt-get clean`). Now tests the
-# Glama builds from the checked-out source, so this image does the same: it copies
-# the repository and installs it from there. (The form's `python -m pip install`
-# fails with externally-managed-environment on the uv-managed python.)
+# Replica of Glama's auto-generated build image (as of 2026-06-20, with
+# `apt-get clean` in place of the broken `uv python clean`).
+# It installs the checked-out source into a fresh uv venv, as Glama's build does
+# (`python -m pip install` fails here with externally-managed-environment).
 FROM debian:trixie-slim
 
 ENV DEBIAN_FRONTEND=noninteractive \

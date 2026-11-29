@@ -17,3 +17,6 @@ archive
 .env
 .env.*
 !.env.example
+.claude/
+.superpowers/
+.ruff_cache/
