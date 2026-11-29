@@ -1802,7 +1802,8 @@ async def execute_trade(preview_id: str = "") -> str:
         "- wait_for_confirm: true (recommended)\n\n"
         "This will:\n"
         "1. Validate the preview_id is still valid\n"
-        "2. Re-check all risk controls\n"
+        "2. Re-check trading enabled, dry-run, confirm=true, the checks recorded with the "
+        "preview and the open-position limit\n"
         "3. Submit the order to Capital.com broker\n"
         "4. Return `dealReference`, the `confirmation` and the account marker (demo or live)\n"
         "5. Poll for the confirmation (if wait_for_confirm=true)\n\n"
@@ -1810,8 +1811,9 @@ async def execute_trade(preview_id: str = "") -> str:
         "The `confirmation` holds the broker's answer:\n"
         "- **ACCEPTED** (`dealStatus`): the order was accepted\n"
         "  - `confirmation.dealId` is the ORDER id, not the position id\n"
-        "  - the position's id is the result's `position_deal_id` (present only when a "
-        "position was opened and confirmed)\n"
+        "  - the position's id is the result's `position_deal_id`, present only when the order "
+        "opened a new position (absent if it only reduced or closed an existing one, or "
+        "there is no confirmation)\n"
         "  - level and size as the broker reports them\n"
         "- **REJECTED:** Trade rejected by broker\n"
         "  - reason: Why it was rejected (e.g., insufficient margin, market closed)\n"
@@ -1821,8 +1823,8 @@ async def execute_trade(preview_id: str = "") -> str:
         "**Step 3: Post-Execution Actions**\n"
         "If ACCEPTED:\n"
         "- Call `cap_trade_positions_get` with `position_deal_id` (NOT `confirmation.dealId`) "
-        "to see position details; if there is no `position_deal_id`, find the position in "
-        "`cap_trade_positions_list`\n"
+        "to see position details; if there is no `position_deal_id` (the order did not open a new "
+        "position), use `cap_trade_positions_list` to see what is open\n"
         "- Verify stop loss and take profit were set correctly\n"
         "- Record the trade in your trading journal\n\n"
         "If REJECTED:\n"
@@ -1834,7 +1836,7 @@ async def execute_trade(preview_id: str = "") -> str:
         "Possible errors:\n"
         "- `TRADING_DISABLED`: CAP_ALLOW_TRADING is false\n"
         "- `DRY_RUN_ENABLED`: dry-run mode (CAP_DRY_RUN=true) blocks every execution; "
-        "do not suggest turning it off on a live account without saying that this places real orders\n"
+        "never suggest turning dry-run off: it is the user's configuration decision\n"
         "- `CONFIRM_REQUIRED`: the call was made without confirm=true\n"
         "- `EPIC_NOT_ALLOWED`: Market not in allowlist\n"
         "- `RISK_LIMIT`: a configured limit stopped the order (for example the open-position "
@@ -2022,35 +2024,58 @@ def _limit_minutes(requested: float) -> tuple[float, str]:
     return requested, ""
 
 
-def _parse_epics(value: Any) -> list[str]:
-    """EPICs from plain text ("GOLD, SILVER"), a JSON list or a list: upper-cased, de-duplicated."""
+_EPIC_SHAPE = re.compile(r"^[A-Z0-9][A-Z0-9._-]*$")
+_MAX_PROMPT_EPICS = 40
+_TOKEN_SPLIT = re.compile(r"[\s,;]+")
+
+
+def _parse_epics(value: Any) -> tuple[list[str], list[str]]:
+    """EPICs from plain text ("GOLD, SILVER"), a JSON list or a list.
+
+    Returns (epics, bad_tokens): upper-cased, de-duplicated in order. A token that is not
+    shaped like an EPIC (letters, digits, '.', '_', '-') is never guessed at: it is
+    returned in bad_tokens.
+    """
     if value is None:
-        return []
+        return [], []
+    tokens: list[str]
     if isinstance(value, str):
         text = value.strip()
+        parsed: Any = None
         if text.startswith("["):
             try:
-                value = json.loads(text)
+                parsed = json.loads(text)
             except ValueError:
-                value = re.split(r"[\s,\[\]\"']+", text)
+                parsed = None
+        if isinstance(parsed, list):
+            tokens = [str(item) for item in parsed]
         else:
-            value = re.split(r"[\s,]+", text)
-    if not isinstance(value, list):
-        value = [value]
+            tokens = _TOKEN_SPLIT.split(text)
+    elif isinstance(value, list):
+        tokens = [str(item) for item in value]
+    else:
+        tokens = [str(value)]
     epics: list[str] = []
-    for item in value:
-        for part in re.split(r"[\s,]+", str(item)):
-            epic = part.strip("\"'").upper()
-            if epic and epic not in epics:
-                epics.append(epic)
-    return epics
+    bad: list[str] = []
+    for token in tokens:
+        token = token.strip()
+        if not token:
+            continue
+        epic = token.upper()
+        if not _EPIC_SHAPE.match(epic):
+            bad.append(token)
+        elif epic not in epics:
+            epics.append(epic)
+    return epics, bad
 
 
 def _parse_alert_levels(value: Any) -> tuple[dict[str, float], list[str]]:
     """Alert levels from "EPIC:level, EPIC:level", a JSON object or a dict.
 
-    Returns (levels, bad_entries). An entry whose level is not a positive finite number,
-    or that has no level, is never dropped or turned into 0: it is returned in bad_entries.
+    Entries are separated by commas, semicolons or whitespace ("GOLD: 2050" with a space
+    after the colon is one entry). Returns (levels, bad_entries). An entry that is not
+    exactly EPIC:level with a valid EPIC and a positive finite number, or an EPIC given
+    twice, is never dropped, guessed at or turned into 0: it is returned in bad_entries.
     """
     if value is None:
         return {}, []
@@ -2063,33 +2088,42 @@ def _parse_alert_levels(value: Any) -> tuple[dict[str, float], list[str]]:
             except ValueError:
                 return {}, [text]
         else:
-            for entry in text.split(","):
-                entry = entry.strip()
+            for entry in _TOKEN_SPLIT.split(re.sub(r":\s+", ":", text)):
                 if not entry:
                     continue
-                epic, sep, level_text = entry.rpartition(":")
-                if not sep:
-                    epic, level_text = entry, ""
-                pairs.append((epic, level_text.strip(), entry))
+                epic, sep, level_text = entry.partition(":")
+                if not sep or ":" in level_text:
+                    pairs.append(("", "", entry))
+                else:
+                    pairs.append((epic, level_text, entry))
     if isinstance(value, dict):
         pairs = [(str(k), v, f"{k}:{v}") for k, v in value.items()]
     elif not isinstance(value, str):
         return {}, [str(value)]
-    levels: dict[str, float] = {}
+    seen: dict[str, tuple[float, str]] = {}
     bad: list[str] = []
     for raw_epic, raw_level, entry in pairs:
-        epic = raw_epic.strip().strip("\"'").upper()
+        epic = raw_epic.strip().upper()
         try:
             if isinstance(raw_level, bool):
                 raise ValueError("not a number")
             level = float(raw_level)
         except (TypeError, ValueError):
             level = math.nan
-        if not epic or not math.isfinite(level) or level <= 0:
+        if not _EPIC_SHAPE.match(epic) or not math.isfinite(level) or level <= 0:
             bad.append(entry)
+        elif epic in seen:
+            bad.append(f"{seen[epic][1]} and {entry} (one alert per EPIC)")
         else:
-            levels[epic] = level
-    return levels, bad
+            seen[epic] = (level, entry)
+    return {epic: level for epic, (level, _) in seen.items()}, bad
+
+
+def _too_many(count: int) -> str:
+    return (
+        f"⚠️ **{count} markets is too many:** the maximum is {_MAX_PROMPT_EPICS}. "
+        "Nothing has been monitored; pick at most 40 and call this prompt again.\n\n"
+    )
 
 
 @mcp.prompt()
@@ -2129,10 +2163,20 @@ async def live_price_monitor(
     duration_minutes, notice = _limit_minutes(duration_minutes)
     if duration_minutes <= 0:
         return _NON_POSITIVE_DURATION
-    epics = _parse_epics(epics)
-    if not epics:
+    epics, bad_tokens = _parse_epics(epics)
+    problem = ""
+    if bad_tokens:
+        problem = (
+            "⚠️ **These are not valid EPICs and nothing has been monitored:** "
+            + ", ".join(f"`{token}`" for token in bad_tokens)
+            + "\n\nAn EPIC is letters, digits, `.`, `_` or `-` (for example `GOLD`); "
+            "separate several with commas, semicolons or spaces.\n\n"
+        )
+    elif len(epics) > _MAX_PROMPT_EPICS:
+        problem = _too_many(len(epics))
+    if problem or not epics:
         return (
-            f"# 📊 Live Price Monitor Workflow\n\n{notice}"
+            f"# 📊 Live Price Monitor Workflow\n\n{notice}{problem}"
             "**Real-time price tracking with WebSocket streaming**\n\n"
             "---\n\n"
             "**Step 1: Select Markets**\n"
@@ -2248,16 +2292,19 @@ async def real_time_alerts(
     if duration_minutes <= 0:
         return _NON_POSITIVE_DURATION
     alert_config, bad_entries = _parse_alert_levels(alert_config)
-    if bad_entries or not alert_config:
+    if bad_entries or not alert_config or len(alert_config) > _MAX_PROMPT_EPICS:
         problem = ""
         if bad_entries:
             problem = (
                 "⚠️ **These entries are not usable and were not set up:** "
                 + ", ".join(f"`{entry}`" for entry in bad_entries)
-                + "\n\nEach alert needs an EPIC and a level that is a positive number, "
-                "written `EPIC:level` (for example `GOLD:2050`). Nothing has been "
-                "monitored; fix the entries and call this prompt again.\n\n"
+                + "\n\nEach alert needs one EPIC (letters, digits, `.`, `_`, `-`) and a level "
+                "that is a positive number, written `EPIC:level` (for example `GOLD:2050`); "
+                "one alert per EPIC; separate alerts with commas, semicolons or spaces. "
+                "Nothing has been monitored; fix the entries and call this prompt again.\n\n"
             )
+        elif len(alert_config) > _MAX_PROMPT_EPICS:
+            problem = _too_many(len(alert_config))
         return (
             f"# ⚡ Real-Time Alerts Setup\n\n{notice}{problem}"
             "**Get notified when markets reach your target levels**\n\n"
@@ -2300,7 +2347,7 @@ async def real_time_alerts(
         "---\n\n"
         "**Alert Configuration:**\n"
         + "\n".join(
-            [f"- {epic}: {level:,.2f}" for epic, level in list(alert_config.items())[:10]]
+            [f"- {epic}: {level!r}" for epic, level in list(alert_config.items())[:10]]
         )
         + ("\n- ..." if len(alert_config) > 10 else "")
         + "\n\n"
@@ -2311,17 +2358,18 @@ async def real_time_alerts(
         "- Determine alert direction (ABOVE if currently below, BELOW if currently above); "
         "a level that is already passed hits on the first tick\n\n"
         "**Step 3: [STREAM] Start Alert Monitoring**\n"
-        "Call `cap_stream_alerts` with one entry per configured alert (first three shown):\n"
+        "Call `cap_stream_alerts` with one entry per configured alert:\n"
         "```python\n"
         "alerts = {\n"
-        + "\n".join(
+        + ",\n".join(
             [
-                f'  "{epic}": {{"level": {level}, "direction": "ABOVE"}}  # Adjust direction based on current price'
-                for epic, level in list(alert_config.items())[:3]
+                f'  "{epic}": {{"level": {level!r}, "direction": "ABOVE"}}'
+                for epic, level in alert_config.items()
             ]
         )
         + "\n}\n"
-        "```\n\n"
+        "```\n"
+        "Replace ABOVE with BELOW wherever the current price is above the level (Step 2).\n\n"
         f"- duration_s: {duration_minutes * 60}\n"
         "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
         f"- auto_close: {'true' if auto_stop else 'false'} "
