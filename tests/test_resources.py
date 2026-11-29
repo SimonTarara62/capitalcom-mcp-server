@@ -26,3 +26,23 @@ async def test_risk_policy_resource_includes_preview_reuse(client, fake_app):
     payload = json.loads(result[0].text)
     assert payload["preview_reuse"] == "allow"
     assert payload["description"] == "All trades require preview -> explicit execution"
+
+
+_RULES = {
+    "minDealSize": {"unit": "POINTS", "value": 0.1},
+    "maxDealSize": {"unit": "POINTS", "value": 500},
+    "minStepDistance": {"unit": "POINTS", "value": 0.05},
+}
+
+
+@pytest.mark.parametrize("where", ["top", "instrument"])
+async def test_market_cache_reports_dealing_rules(client, fake_app, where):
+    data = {"instrument": {"name": "Gold"}, "snapshot": {}}
+    if where == "top":
+        data["dealingRules"] = _RULES
+    else:
+        data["instrument"]["dealingRules"] = _RULES
+    fake_app.markets.get.return_value = data
+    result = await client.read_resource("cap://market-cache/GOLD")
+    dealing = json.loads(result[0].text)["dealing"]
+    assert dealing == {"min_size": 0.1, "max_size": 500, "min_step": 0.05}

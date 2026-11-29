@@ -1,3 +1,5 @@
+from datetime import UTC, datetime
+
 import pytest
 
 import capital_mcp.server as server
@@ -46,6 +48,7 @@ async def test_preview_position_builds_request_and_serializes(client, fake_app):
             all_checks_passed=True,
             estimated_entry=2000.0,
             estimated_risk_notes=None,
+            created_at=datetime.now(UTC),
         )
 
     fake_app.trading.preview_position = fake_preview
@@ -55,7 +58,7 @@ async def test_preview_position_builds_request_and_serializes(client, fake_app):
     )
     assert result.data["preview_id"] == "pv-1"
     assert result.data["all_checks_passed"] is True
-    assert result.data["expires_in_seconds"] == 120
+    assert 0 < result.data["expires_in_seconds"] <= 120
     assert str(captured["req"].direction).upper().endswith("BUY")
     assert captured["req"].size == 0.5
 
@@ -187,6 +190,7 @@ def _preview_stub():
             all_checks_passed=True,
             estimated_entry=1.0,
             estimated_risk_notes=None,
+            created_at=datetime.now(UTC),
         )
 
     return fake_preview
@@ -257,3 +261,58 @@ async def test_confirm_required_message_names_the_tool_parameter(client, fake_ap
     assert text.startswith("CONFIRM_REQUIRED: ")
     assert "confirm=true" in text
     assert "--yes" not in text
+
+
+async def test_preview_expiry_follows_configured_ttl(client, fake_app):
+    fake_app.config.cap_preview_cache_ttl_s = 45
+    fake_app.trading.preview_position = _preview_stub()
+    data = (
+        await client.call_tool(
+            "cap_trade_preview_position", {"epic": "GOLD", "direction": "buy", "size": 1}
+        )
+    ).data
+    assert 0 < data["expires_in_seconds"] <= 45
+
+
+async def test_preview_expiry_counts_down_from_creation(client, fake_app):
+    from datetime import timedelta
+
+    stub = _preview_stub()
+
+    async def aged(req):
+        p = await stub(req)
+        p.created_at = datetime.now(UTC) - timedelta(seconds=100)
+        return p
+
+    fake_app.trading.preview_position = aged
+    data = (
+        await client.call_tool(
+            "cap_trade_preview_position", {"epic": "GOLD", "direction": "buy", "size": 1}
+        )
+    ).data
+    assert 0 < data["expires_in_seconds"] <= 20
+
+
+@pytest.mark.parametrize(
+    ("tool", "service"),
+    [("cap_trade_positions_amend", "amend_position"), ("cap_trade_orders_amend", "amend_order")],
+)
+async def test_amend_with_nothing_to_change_is_refused(client, fake_app, tool, service):
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError, match=r"^INVALID_REQUEST: "):
+        await client.call_tool(tool, {"deal_id": "d1", "confirm": True})
+    fake_app.session.ensure_logged_in.assert_not_awaited()
+    getattr(fake_app.trading, service).assert_not_awaited()
+
+
+@pytest.mark.parametrize("flag", ["trailing_stop", "guaranteed_stop"])
+async def test_amend_position_sends_false_flag(client, fake_app, flag):
+    fake_app.trading.amend_position.return_value = {"dealReference": "o_4"}
+    await client.call_tool(
+        "cap_trade_positions_amend", {"deal_id": "d1", flag: False, "confirm": True}
+    )
+    key = "trailingStop" if flag == "trailing_stop" else "guaranteedStop"
+    fake_app.trading.amend_position.assert_awaited_once_with(
+        "d1", body={key: False}, confirm=True, wait=True, timeout_s=15.0
+    )

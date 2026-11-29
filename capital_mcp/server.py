@@ -30,9 +30,11 @@ from .context import get_app, lifespan
 from .serialization import preview_to_dict
 from .shaping import (
     DEFAULT_STREAM_DURATION_S,
+    MAX_ALERT_RESULTS,
     MAX_STREAM_DURATION_S,
     compact_candles,
     invalid_duration,
+    require_changes,
     with_account,
 )
 
@@ -301,20 +303,25 @@ async def cap_session_login(
         str | None,
         Field(
             description=(
-                "Account to make active after a fresh login (ids from cap_account_list); "
-                "ignored when the existing session is reused."
+                "Account to make active after login (ids from cap_account_list); "
+                "applied to a reused session too."
             )
         ),
     ] = None,
 ) -> dict[str, Any]:
     """Log in to Capital.com with the credentials configured on the server, or confirm that the
-    current session is still valid. Rarely needed: the other tools log in on demand. account_id
-    is applied only when a new login happens (no session yet, or force=true); to change the
-    account of a live session use cap_session_switch_account. Returns the broker's login
+    current session is still valid. Rarely needed: the other tools log in on demand. With
+    account_id the session always ends on that account, whether it is a new login or a reused
+    session (cap_session_switch_account does the same switch alone). Returns the broker's login
     response plus active_account_id."""
     app = get_app()
     data = await app.session.login(force=force, account_id=account_id)
-    data["active_account_id"] = app.session.get_status().account_id
+    active = app.session.get_status().account_id
+    if account_id is not None and str(active) != str(account_id):
+        # A reused session skips the account step of login; switch explicitly.
+        await app.session.switch_account(account_id)
+        active = app.session.get_status().account_id
+    data["active_account_id"] = active
     return data
 
 
@@ -534,7 +541,12 @@ async def cap_account_preferences_set(
     This changes the real account's settings and affects margin on later trades. Needs
     confirm=true; it does not need trading to be enabled, but dry-run mode blocks it. Pass only
     what you want to change, and read the current values first with
-    cap_account_preferences_get."""
+    cap_account_preferences_get. With nothing to change it is refused with INVALID_REQUEST."""
+    leverages = leverages or None  # an empty mapping changes nothing
+    require_changes(
+        {"hedging_mode": hedging_mode, "leverages": leverages},
+        tool="cap_account_preferences_set",
+    )
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.accounts.set_preferences(
@@ -746,7 +758,7 @@ async def cap_trade_preview_position(
         profit_amount=profit_amount,
     )
     preview = await app.trading.preview_position(request)
-    return _marked(preview_to_dict(preview))
+    return _marked(preview_to_dict(preview, app.config.cap_preview_cache_ttl_s))
 
 
 @mcp.tool(title="Preview working order", annotations=_READ_ONLY)
@@ -791,7 +803,7 @@ async def cap_trade_preview_working_order(
         good_till_date=good_till_date,
     )
     preview = await app.trading.preview_working_order(request)
-    return _marked(preview_to_dict(preview))
+    return _marked(preview_to_dict(preview, app.config.cap_preview_cache_ttl_s))
 
 
 # ============================================================
@@ -917,10 +929,21 @@ async def cap_trade_positions_amend(
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
     """Change the stop-loss and/or take-profit of an open position on the configured account.
-    Changes a real position. Pass at least one field to change; only those are sent to the
+    Changes a real position. Pass at least one field to change (none is refused with INVALID_REQUEST); only those are sent to the
     broker. There is no preview step and no allowlist or size check; confirm=true and enabled
     trading are still required (dry-run mode blocks it). For a pending order use cap_trade_orders_amend. Check the result with
     cap_trade_positions_get."""
+    require_changes(
+        {
+            "stop_level": stop_level,
+            "stop_distance": stop_distance,
+            "profit_level": profit_level,
+            "profit_distance": profit_distance,
+            "guaranteed_stop": guaranteed_stop,
+            "trailing_stop": trailing_stop,
+        },
+        tool="cap_trade_positions_amend",
+    )
     app = get_app()
     await app.session.ensure_logged_in()
     body: dict[str, Any] = {}
@@ -969,10 +992,21 @@ async def cap_trade_orders_amend(
 ) -> dict[str, Any]:
     """Change a working order that has not triggered yet: its trigger level, expiry and/or
     attached stop-loss and take-profit. Changes a real working order. Pass at least one
-    field to change; only those are sent to the broker. There is no preview step and no allowlist
+    field to change (none is refused with INVALID_REQUEST); only those are sent to the broker. There is no preview step and no allowlist
     or size check; confirm=true and enabled trading are still required (dry-run mode blocks it).
     For an open position use cap_trade_positions_amend.
     Check the result with cap_trade_orders_list."""
+    require_changes(
+        {
+            "level": level,
+            "stop_level": stop_level,
+            "stop_distance": stop_distance,
+            "profit_level": profit_level,
+            "profit_distance": profit_distance,
+            "good_till_date": good_till_date,
+        },
+        tool="cap_trade_orders_amend",
+    )
     app = get_app()
     await app.session.ensure_logged_in()
     body: dict[str, Any] = {}
@@ -1202,10 +1236,11 @@ async def cap_stream_alerts(
 ) -> dict[str, Any]:
     """Watch up to 40 EPICs over a WebSocket and report ticks whose mid price ((bid+offer)/2) is
     at or above (ABOVE) or at or below (BELOW) each alert's level; a level already passed hits
-    on the first tick. Holds the call open for up to duration_s seconds (default 30, max 600);
-    with auto_close=true it returns once every alert has triggered. Monitoring only: it never
-    places, amends or closes anything. Needs CAP_WS_ENABLED=true, and your client's tool timeout
-    must exceed duration_s. Read-only; errors come back in the result."""
+    on the first tick. Waits up to duration_s seconds (default 30, max 600); auto_close=true
+    returns once every alert has triggered. Returns at most 100 triggered_alerts (truncated=true
+    when more fired; alerts_triggered counts all). Monitoring only: it never trades. Needs
+    CAP_WS_ENABLED=true; your client's tool timeout must exceed duration_s. Read-only; errors
+    come back in the result."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not alerts:
@@ -1216,6 +1251,7 @@ async def cap_stream_alerts(
     app = get_app()
     await app.session.ensure_logged_in()
     triggered: list[dict[str, Any]] = []
+    triggered_count = 0
     triggered_epics: set[str] = set()
     try:
         async for tick in app.stream.prices(epics, duration=duration_s):
@@ -1229,22 +1265,25 @@ async def cap_stream_alerts(
             mid = (tick.bid + tick.offer) / 2
             hit = (direction == "ABOVE" and mid >= level) or (direction == "BELOW" and mid <= level)
             if hit:
-                triggered.append(
-                    {
-                        "epic": tick.epic,
-                        "condition": f"LEVEL_{direction}",
-                        "trigger_price": level,
-                        "current_price": mid,
-                    }
-                )
+                triggered_count += 1
+                if len(triggered) < MAX_ALERT_RESULTS:
+                    triggered.append(
+                        {
+                            "epic": tick.epic,
+                            "condition": f"LEVEL_{direction}",
+                            "trigger_price": level,
+                            "current_price": mid,
+                        }
+                    )
                 triggered_epics.add(tick.epic)
                 if auto_close and len(triggered_epics) == len(epics):
                     break
         return {
             "status": "completed",
             "alerts_configured": len(alerts),
-            "alerts_triggered": len(triggered),
+            "alerts_triggered": triggered_count,
             "triggered_alerts": triggered,
+            "truncated": triggered_count > len(triggered),
             "auto_close": auto_close,
         }
     except Exception as e:  # noqa: BLE001
@@ -1252,6 +1291,7 @@ async def cap_stream_alerts(
             "error": "Alert monitoring failed",
             "code": _error_code(e),
             "message": str(e),
+            "alerts_triggered": triggered_count,
             "triggered_alerts": triggered,
         }
 
@@ -1381,7 +1421,7 @@ async def cap_market_cache_resource(epic: str) -> dict[str, Any]:
     data = await app.markets.get(epic)
     snapshot = data.get("snapshot", {})
     instrument = data.get("instrument", {})
-    dealing = instrument.get("dealingRules", {})
+    dealing = data.get("dealingRules") or instrument.get("dealingRules") or {}
     return {
         "epic": epic,
         "instrument_name": instrument.get("name"),
