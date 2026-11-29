@@ -40,3 +40,20 @@ def test_e2e_runs_on_the_weekly_schedule():
 
 def test_e2e_not_triggered_by_pull_requests():
     assert "pull_request" not in E2E
+
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def test_matrix_matches_classifiers():
+    pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    classifiers = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', pyproject)
+    m = re.search(r"python-version:\s*\[([^\]]*)\]", CI)
+    assert m, "no python-version matrix found in ci.yml"
+    matrix = re.findall(r"3\.\d+", m.group(1))
+    assert matrix == classifiers == ["3.11", "3.12", "3.13", "3.14"]
+
+
+def test_setup_python_v7():
+    for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
+        assert "setup-python@v6" not in wf.read_text(encoding="utf-8"), wf.name

@@ -24,3 +24,13 @@ def test_build_backend_supports_pep_639():
 
 def test_sdk_pin():
     assert '"capitalcom-cli>=0.7,<0.8"' in PYPROJECT
+
+
+def test_python_range():
+    assert re.search(r'^requires-python = ">=3\.11"$', PYPROJECT, re.MULTILINE)
+    found = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', PYPROJECT)
+    assert found == ["3.11", "3.12", "3.13", "3.14"]
+
+
+def test_fastmcp_pin():
+    assert '"fastmcp>=4.2,<5"' in PYPROJECT

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Any
 
 from capital_cli.core.errors import CapitalCLIError
@@ -639,10 +639,10 @@ async def cap_stream_prices(
     app = get_app()
     await app.session.ensure_logged_in()
     ticks: list[dict[str, Any]] = []
-    last = datetime.now(timezone.utc)
+    last = datetime.now(UTC)
     try:
         async for tick in app.stream.prices(epics, duration=duration_s):
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if (now - last).total_seconds() >= update_interval_s:
                 ticks.append(tick.model_dump())
                 last = now
@@ -682,12 +682,12 @@ async def cap_stream_candles(
     app = get_app()
     await app.session.ensure_logged_in()
     bars: list[dict[str, Any]] = []
-    last = datetime.now(timezone.utc)
+    last = datetime.now(UTC)
     try:
         async for bar in app.stream.candles(
             epics, resolutions, bar_type=bar_type, duration=duration_s
         ):
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if (now - last).total_seconds() >= update_interval_s:
                 bars.append(bar.model_dump())
                 last = now
@@ -771,9 +771,9 @@ async def cap_stream_portfolio(
         epics = [p.get("market", {}).get("epic") or p.get("epic") for p in positions]
         epics = [e for e in epics if e]
         snapshots: list[dict[str, Any]] = []
-        last = datetime.now(timezone.utc)
+        last = datetime.now(UTC)
         async for _tick in app.stream.portfolio(epics, duration=duration_s):
-            now = datetime.now(timezone.utc)
+            now = datetime.now(UTC)
             if (now - last).total_seconds() < update_interval_s:
                 continue
             last = now
@@ -888,7 +888,7 @@ async def cap_market_cache_resource(epic: str) -> dict[str, Any]:
 
 
 # ============================================================
-# Prompts (workflow guidance; return plain strings for FastMCP 3.x)
+# Prompts (workflow guidance; return plain strings for FastMCP 4)
 # ============================================================
 
 

@@ -21,9 +21,9 @@ async def build_surface(client) -> dict:
     templates = await client.list_resource_templates()
     prompts = await client.list_prompts()
     return {
-        "tools": {t.name: t.inputSchema for t in sorted(tools, key=lambda x: x.name)},
+        "tools": {t.name: t.input_schema for t in sorted(tools, key=lambda x: x.name)},
         "resources": sorted(str(r.uri) for r in resources),
-        "resource_templates": sorted(t.uriTemplate for t in templates),
+        "resource_templates": sorted(t.uri_template for t in templates),
         "prompts": {
             p.name: sorted(
                 (

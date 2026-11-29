@@ -81,7 +81,7 @@ async def _tools_page(client) -> str:
         if cat != current:
             out += ["", f"## {cat}", ""]
             current = cat
-        out += [f"### `{t.name}`", "", (t.description or "").strip(), "", _params_table(t.inputSchema)]
+        out += [f"### `{t.name}`", "", (t.description or "").strip(), "", _params_table(t.input_schema)]
     return "\n".join(out).rstrip() + "\n"
 
 
@@ -95,8 +95,8 @@ async def _resources_page(client) -> str:
     ]
     for r in sorted(resources, key=lambda r: str(r.uri)):
         out.append(f"| `{r.uri}` | {_cell((r.description or '').strip())} |")
-    for t in sorted(templates, key=lambda t: t.uriTemplate):
-        out.append(f"| `{t.uriTemplate}` | {_cell((t.description or '').strip())} |")
+    for t in sorted(templates, key=lambda t: t.uri_template):
+        out.append(f"| `{t.uri_template}` | {_cell((t.description or '').strip())} |")
     return "\n".join(out).rstrip() + "\n"
 
 
