@@ -27,10 +27,13 @@ minor release may still change a default (always noted in the changelog); from
   changes-state annotations on every tool so clients can label them.
 - **0.7 — Leaner responses.** ✅ shipped. Smaller default price history, a compact candle
   format, a shorter default stream duration, and the account (demo or live)
-  shown on every trade preview and result. The last release that changes a
-  default.
+  shown on every trade preview and result.
 - **0.8 — Easy install.** ✅ shipped. A one-click bundle, install links for popular
   clients, and a `setup --client` helper.
+- **0.9 — Usable out of the box.** ✅ shipped. A bundle form with limits and
+  streaming, higher demo limits (live unchanged), amend that keeps what you do not
+  mention, stricter previews with clear refusals, and prices in the portfolio
+  stream. The last release that changes a default.
 - **1.0.0 — Freeze.** No new features: the stability contract takes full
   effect.
 

@@ -48,7 +48,7 @@ restart the extension if Claude Desktop asks you to.
 
 If you turn on **Allow trading** and leave **Allowed EPICs** empty, the
 extension does not start. It says
-`CAP_ALLOW_TRADING is true but CAP_ALLOWED_EPICS is empty`.<!-- SDK-0.8 -->
+`CAP_ALLOW_TRADING is true but CAP_ALLOWED_EPICS is empty. Specify allowed EPICs (or 'ALL' for unrestricted).`
 Fill in Allowed EPICs (or turn Allow trading off) and save.
 
 ## Limits and how to change them
@@ -58,9 +58,9 @@ default for your environment.** If you type a value, your value always wins.
 
 | Limit | Demo default | Live default |
 | --- | --- | --- |
-| Orders per day<!-- SDK-0.8 --> | 200 | 20 |
-| Open positions<!-- SDK-0.8 --> | 10 | 3 |
-| Order size<!-- SDK-0.8 --> | up to 100000 | 1.0 |
+| Orders per day | 200 | 20 |
+| Open positions | 10 | 3 |
+| Order size | 100000 | 1.0 |
 
 > ⚠️ **On a live account these limits protect real money.** Raising one raises
 > your real-money risk. Raise a live limit only if you understand what a
@@ -77,29 +77,38 @@ Good to know:
 
 ### Refusal messages
 
-These are the messages you can meet, quoted exactly.
+These are the messages you can meet. Numbers and the market name change from
+case to case. Inside the bundle each of the first four ends with a sentence
+naming the form field to change; on a **live** account, a message about a limit
+also ends with `This is a real-money account.`
 
-**`Daily order limit reached (20)`**<!-- SDK-0.8 -->
-You have placed as many orders today as the limit allows (the number in
-brackets is your limit). In a preview this is the check `daily_order_limit`.
-Wait until 00:00 UTC, or raise **Max orders per day** (`CAP_MAX_ORDERS_PER_DAY`).
+**`Daily order limit reached (20/20 today, resets at 00:00 UTC). The limit is set by CAP_MAX_ORDERS_PER_DAY.`**
+You have placed as many orders today as the limit allows (here 20 of 20). In a
+preview this is the check `daily_order_limit`. Wait until 00:00 UTC, or raise
+**Max orders per day**. The bundle adds:
+`In the Claude Desktop extension, change "Max orders per day" in the extension's settings.`
 
-**`Size 100.0 exceeds policy limit 1.0`**<!-- SDK-0.8 -->
+**`Size 100.0 exceeds the limit of 1.0 set by CAP_MAX_POSITION_SIZE.`**
 The order is bigger than the largest size allowed. In a preview the check is
 `max_position_size` (for a position) or `max_working_order_size` (for a
-working order). Send a smaller size, or raise **Max order size**
-(`CAP_MAX_POSITION_SIZE` and `CAP_MAX_WORKING_ORDER_SIZE`). On live, the
-default of 1.0 is deliberately small.
+working order, then the message names `CAP_MAX_WORKING_ORDER_SIZE`). Send a
+smaller size, or raise **Max order size**; the bundle adds
+`In the Claude Desktop extension, change "Max order size" in the extension's settings.`
+On live, the default of 1.0 is deliberately small. If the broker's minimum size
+for the market is above your limit, the message adds that the market cannot be
+traded under this limit.
 
-**`RISK_LIMIT: Open position limit reached (3/3). Close a position or raise CAP_MAX_OPEN_POSITIONS.`**<!-- SDK-0.8 -->
+**`RISK_LIMIT: Open position limit reached (3/3). Close a position or raise CAP_MAX_OPEN_POSITIONS.`**
 You already hold as many open positions as allowed (here 3 of 3). Close one,
-or raise **Max open positions**. In the bundle there is no `CAP_MAX_OPEN_POSITIONS`
-to set: use the form field.
+or raise **Max open positions**; the bundle adds
+`In the Claude Desktop extension, change "Max open positions" in the extension's settings.`
 
-**`WebSocket streaming is disabled. Set CAP_WS_ENABLED=true to enable.`**<!-- SDK-0.8 -->
+**`WebSocket streaming is disabled. Set CAP_WS_ENABLED=true to enable.`**
 A streaming tool was used while streaming is off. Turn on **Live streaming**
-in the form. (Command line: `CAP_WS_ENABLED=true`.) In the bundle you never
-set `CAP_WS_ENABLED` yourself.
+in the form; the bundle adds
+`In the Claude Desktop extension, change "Live streaming" in the extension's settings.`
+(Command line: `CAP_WS_ENABLED=true`.) In the bundle you never set
+`CAP_WS_ENABLED` yourself.
 
 **`Bundle setting "<Title>" must be a positive whole number.`**
 A limit field holds something that is not a number, or is zero or negative.
@@ -109,7 +118,7 @@ positions** need a whole number such as `5`. **Max order size** says
 Fix the value, or empty the field to get the default. The extension does not
 start until this is fixed.
 
-**`CAP_ALLOW_TRADING is true but CAP_ALLOWED_EPICS is empty`**<!-- SDK-0.8 -->
+**`CAP_ALLOW_TRADING is true but CAP_ALLOWED_EPICS is empty`**
 Allow trading is on, but no markets are allowed. Set **Allowed EPICs**, or turn
 **Allow trading** off.
 

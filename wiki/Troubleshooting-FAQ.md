@@ -35,11 +35,12 @@ The bundle runs through `uv`, and Claude Desktop does not install it. Install
 `uv` from <https://docs.astral.sh/uv/getting-started/installation/>, then quit
 and reopen Claude Desktop. See [[Bundle Settings]].
 
-## "Daily order limit reached", "Size ... exceeds policy limit", "Open position limit reached"
+## "Daily order limit reached", "Size ... exceeds the limit", "Open position limit reached"
 
-These are the risk limits doing their job. `Daily order limit reached (20)`:
-wait for 00:00 UTC or raise `CAP_MAX_ORDERS_PER_DAY`. `Size 100.0 exceeds
-policy limit 1.0`: send a smaller size or raise `CAP_MAX_POSITION_SIZE` /
+These are the risk limits doing their job. `Daily order limit reached (20/20
+today, resets at 00:00 UTC)`: wait for 00:00 UTC or raise
+`CAP_MAX_ORDERS_PER_DAY`. `Size 100.0 exceeds the limit of 1.0 set by
+CAP_MAX_POSITION_SIZE`: send a smaller size or raise `CAP_MAX_POSITION_SIZE` /
 `CAP_MAX_WORKING_ORDER_SIZE`. `Open position limit reached (3/3)`: close a
 position or raise `CAP_MAX_OPEN_POSITIONS`. In the Claude Desktop bundle, use
 the matching form fields instead. On a live account, raising a limit raises
@@ -64,7 +65,7 @@ of `uvx` in the entry's `command`: run `which uvx` in a terminal (for example
 
 The first launch of the bundle or of a `uvx` entry downloads Python packages,
 which can take longer than the client waits. Start it once in a terminal so the
-download is cached: `uvx capitalcom-mcp==0.8.1 doctor` (use the version your
+download is cached: `uvx capitalcom-mcp==0.9.0 doctor` (use the version your
 entry pins).
 
 ## "Trading is disabled" / `TradingDisabledError` or `EpicNotAllowedError`
@@ -124,7 +125,7 @@ actually happened. See "Ambiguous confirmations" in [[Safety Model]].
 it neither tracks the latest release nor stays fixed: what you get depends on
 what was cached. Use `uvx capitalcom-mcp@latest …` to refresh. For production
 or real-money use, pin the exact version in your client config, e.g.
-`"args": ["capitalcom-mcp==0.8.1"]` (CLI: `uvx capitalcom-mcp==0.8.1 run …`).
+`"args": ["capitalcom-mcp==0.9.0"]` (CLI: `uvx capitalcom-mcp==0.9.0 run …`).
 Pin to a version you've reviewed and bump deliberately after reading the
 CHANGELOG.
 

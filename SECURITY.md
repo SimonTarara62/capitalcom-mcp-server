@@ -9,8 +9,8 @@ The latest minor release line receives fixes.
 
 | Version | Supported |
 | ------- | --------- |
-| 0.8.x   | ✅        |
-| < 0.8   | ❌        |
+| 0.9.x   | ✅        |
+| < 0.9   | ❌        |
 
 0.5.x is the last line for Python 3.10 and receives no further updates.
 

@@ -93,13 +93,36 @@ you set always wins.
 
 | Limit | Setting | Demo | Live |
 | --- | --- | --- | --- |
-| Orders per day<!-- SDK-0.8 --> | `CAP_MAX_ORDERS_PER_DAY` | 200 | 20 |
-| Open positions<!-- SDK-0.8 --> | `CAP_MAX_OPEN_POSITIONS` | 10 | 3 |
-| Order size<!-- SDK-0.8 --> | `CAP_MAX_POSITION_SIZE`, `CAP_MAX_WORKING_ORDER_SIZE` | up to 100000 | 1.0 |
+| Orders per day | `CAP_MAX_ORDERS_PER_DAY` | 200 | 20 |
+| Open positions | `CAP_MAX_OPEN_POSITIONS` | 10 | 3 |
+| Order size | `CAP_MAX_POSITION_SIZE`, `CAP_MAX_WORKING_ORDER_SIZE` | 100000 | 1.0 |
 
 On a live account these limits protect real money; raising one raises your
 real-money risk. The Claude Desktop bundle sets them from its form: see
 [[Bundle Settings]].
+
+## What a preview checks, and what an amend keeps (0.9.0)
+
+- **A preview is tied to the account it was made on.** Executing it after you
+  switched account is refused with `PREVIEW_ACCOUNT_MISMATCH`; switch back or
+  create a new preview.
+- **A failed preview cannot be executed.** Executing one raises
+  `PREVIEW_CHECKS_FAILED`, and the message lists each failed check.
+- **Closed markets.** A position preview fails the `market_open` check when the
+  market is closed. A working-order preview does not: a working order can be
+  previewed and placed on a closed market (the broker accepts it). The SDK
+  could not verify this beyond the cases tried on release day.
+- **Conflicting stop or take-profit inputs** (a level together with a distance
+  or amount) fail the `exclusive_inputs` check before anything is sent to the
+  broker.
+- **Amend keeps what you do not mention.** `cap_trade_positions_amend` and
+  `cap_trade_orders_amend` now re-send the current stop, take-profit and
+  expiry for fields you leave out, because the broker removes anything an
+  amend omits. To remove a stop or take-profit, pass `remove_stop` or
+  `remove_profit`. Carrying a trailing stop through an amend is best effort:
+  the SDK could not verify it against the broker on release day, and the
+  re-sent distance is the current gap, which can be tighter than the original
+  trail. On a working order a trailing stop becomes a fixed stop.
 
 ## Dry run
 

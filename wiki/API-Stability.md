@@ -51,7 +51,8 @@ human-readable descriptions.
   behaviour within the pinned `capitalcom-cli` range.
 
 Some frozen error codes and settings come from the SDK, so the `capitalcom-cli`
-dependency stays pinned to a range that honours them.
+dependency stays pinned to a range that honours them (`capitalcom-cli>=0.8,<0.9`
+in 0.9.0).
 - **Credentials lookup order.** `CAP_ENV_FILE`, then `./.env` in the working
   directory, then the file `capitalcom-mcp init` writes
   (`~/.config/capital-mcp/.env`), then the SDK default
@@ -68,7 +69,7 @@ dependency stays pinned to a range that honours them.
 The project is still on `0.x`, and the contract takes full effect at 1.0.0.
 Names are already stable. Until then a minor release (`0.x.0`) may still
 change a default — always listed under **Changed** in the CHANGELOG — and a
-patch release only fixes bugs. 0.7.0 carries the last planned default changes before 1.0.0. Tool and parameter descriptions are documentation and may be improved in any release. Pin an exact
+patch release only fixes bugs. 0.9.0 carries the last planned default changes before 1.0.0. Tool and parameter descriptions are documentation and may be improved in any release. Pin an exact
 version if you depend on today's behavior.
 
 ## How it's enforced
@@ -95,7 +96,7 @@ Tool titles and annotations (read-only, destructive, idempotent and open-world h
 Version stability is a promise about *major* versions — a `1.x` release can
 still add tools between `1.0` and `1.4`. To pin against **any** change at
 all, including additive ones, pin the exact package version in your client
-config (`capitalcom-mcp==0.8.1`) — see [[Client Setup]].
+config (`capitalcom-mcp==0.9.0`) — see [[Client Setup]].
 
 ## See also
 

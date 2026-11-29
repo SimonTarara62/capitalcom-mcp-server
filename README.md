@@ -48,18 +48,21 @@ The first run is three steps, in this order:
 
 ### Claude Desktop bundle
 
-**New in 0.8.0.** Download `capitalcom-mcp-v0.8.1.mcpb`
+**New in 0.8.0.** Download `capitalcom-mcp-v0.9.0.mcpb`
 from the [latest GitHub Release](https://github.com/SimonTarara62/capitalcom-mcp-server/releases/latest)
 and open it in Claude Desktop (Settings → Extensions also works). Fill in the
 form: API key, identifier and API password, the environment (`demo` or
 `live`; **live is real money**, start with `demo`), and optionally trading.
-Trading is off by default and needs **Allowed EPICs** to be set. The bundle
+Trading is off by default and needs **Allowed EPICs** to be set. Live streaming
+is on by default (read-only), and three advanced fields set the limits (orders
+per day, order size, open positions); leave them empty to get the default for
+your environment (live stays strict: 20 orders, 3 positions, size 1.0). The bundle
 needs `uv` installed on your machine (Claude Desktop does not provide it; see the
 [official install page](https://docs.astral.sh/uv/getting-started/installation/)).
 Every field, the limits and what each refusal means are on the
 [Bundle Settings wiki page](https://github.com/SimonTarara62/capitalcom-mcp-server/wiki/Bundle-Settings).
-It uses only the values you enter in the form and never
-reads any `.env` file, so steps 1 and 2 do not apply to it.
+It uses only the values you enter in the form (no `.env` file or other
+environment setting is read), so steps 1 and 2 do not apply to it.
 The bundle is provided as a convenience and is not part of the stability promise; its format is still experimental upstream.
 
 ### Command line (`uvx`, `pipx`)
@@ -83,14 +86,14 @@ unexpected update can't change tool behavior under you:
   "mcpServers": {
     "capitalcom": {
       "command": "uvx",
-      "args": ["capitalcom-mcp==0.8.1"],
+      "args": ["capitalcom-mcp==0.9.0"],
       "env": { "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env" }
     }
   }
 }
 ```
 
-The CLI form is `uvx capitalcom-mcp==0.8.1 run …`. Pin to a version you have
+The CLI form is `uvx capitalcom-mcp==0.9.0 run …`. Pin to a version you have
 reviewed, and bump deliberately after reading the [CHANGELOG](CHANGELOG.md).
 `setup` generates this same entry, pinned to the version you have installed.
 
@@ -143,10 +146,10 @@ Cursor: paste this link into your browser's address bar; Cursor opens its
 install prompt.
 
 ```text
-cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC44LjEiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
+cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC45LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
 ```
 
-VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.8.1%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D).
+VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.9.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D).
 
 The links add the (unofficial) server entry only, pinned to this release, and
 carry no credentials.
@@ -157,7 +160,7 @@ file `.vscode/mcp.json` of the folder you run it in. Use one or the other, not
 both.
 
 The snippets below are the manual form of the same entry. `setup` generates it
-pinned to the installed version (`capitalcom-mcp==0.8.1`), which is recommended
+pinned to the installed version (`capitalcom-mcp==0.9.0`), which is recommended
 for real-money use (see [Pinning](#pinning-for-production--real-money-use)).
 Pasting `"CAP_ENV_FILE": "<path from init>"` keeps secrets out of the client
 file; or put `CAP_API_KEY`/`CAP_IDENTIFIER`/`CAP_API_PASSWORD` directly in `env`.

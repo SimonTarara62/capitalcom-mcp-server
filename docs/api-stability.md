@@ -69,7 +69,8 @@ Beyond the tool surface, these are held stable within a major version:
   pinned `capitalcom-cli` range.
 
 Some frozen error codes and settings come from the SDK, so the
-`capitalcom-cli` dependency stays pinned to a range that honours them.
+`capitalcom-cli` dependency stays pinned to a range that honours them
+(`capitalcom-cli>=0.8,<0.9` in 0.9.0).
 
 ## Not covered
 
@@ -90,7 +91,7 @@ The project is still on `0.x`. The guarantees above take **full effect at
   tool's default behavior. Every such change is listed under **Changed** in
   [CHANGELOG.md](../CHANGELOG.md).
 - A **patch** release (`0.x.y`) changes behavior only to fix a bug.
-- 0.7.0 carries the last planned default changes before 1.0.0.
+- 0.9.0 carries the last planned default changes before 1.0.0.
 - Tool and parameter descriptions are documentation and may be improved in any release.
 
 If you depend on exact behavior today, pin the exact version — see "Pinning"

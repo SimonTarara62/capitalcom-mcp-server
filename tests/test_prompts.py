@@ -241,7 +241,7 @@ async def test_portfolio_prompt_has_no_sdk_revisit_comment():
 
     import capital_mcp.server as server
 
-    assert "SDK-0.8" not in inspect.getsource(server)
+    assert "SDK-" + "0.8" not in inspect.getsource(server)
 
 
 @pytest.mark.parametrize(
