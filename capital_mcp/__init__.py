@@ -1,3 +1,3 @@
 """Capital.com MCP server — a thin FastMCP layer over the capital_cli SDK."""
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"

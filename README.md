@@ -51,14 +51,14 @@ version** so an unexpected update can't change tool behavior under you:
   "mcpServers": {
     "capitalcom": {
       "command": "uvx",
-      "args": ["capitalcom-mcp==0.6.0"],
+      "args": ["capitalcom-mcp==0.7.0"],
       "env": { "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env" }
     }
   }
 }
 ```
 
-The CLI form is `uvx capitalcom-mcp==0.6.0 run …`. Pin to a version you have
+The CLI form is `uvx capitalcom-mcp==0.7.0 run …`. Pin to a version you have
 reviewed, and bump deliberately after reading the [CHANGELOG](CHANGELOG.md).
 
 ## 1. Add your credentials (once)
@@ -221,7 +221,7 @@ The full surface is a stable contract — see [API stability](docs/api-stability
 | `cap_market_get` | Full market details + snapshot for an EPIC. |
 | `cap_market_navigation_root` | Top-level market navigation nodes. |
 | `cap_market_navigation_node` | Drill into a navigation node. |
-| `cap_market_prices` | Historical OHLC candles. |
+| `cap_market_prices` | Historical OHLC candles (50 by default, compact format; `format="full"` for the full response). |
 | `cap_market_sentiment` | Client long/short positioning. |
 
 ### Trading (read → preview → execute → manage)

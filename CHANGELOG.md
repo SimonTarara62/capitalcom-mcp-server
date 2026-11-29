@@ -6,6 +6,36 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-29
+
+0.7.0 carries the last planned default changes before 1.0.0.
+
+### Added
+- `format` parameter on `cap_market_prices`: `compact` (the default) returns the
+  columns `t`, `o`, `h`, `l`, `c`, `v` with mid prices, `full` returns the
+  previous response. The default response for GOLD is about 3,500 characters
+  instead of about 59,000.
+- An `account` marker (`{environment, account_id}`) on the results of
+  `cap_trade_preview_position`, `cap_trade_preview_working_order`,
+  `cap_trade_execute_position` and `cap_trade_execute_working_order`, so the
+  demo or live account is visible in every preview and result.
+- Stream error data (returned by the four `cap_stream_*` tools) now carries a
+  `code`. New code `INVALID_DURATION`.
+- A code-to-meaning table on the wiki Error Reference page, and a
+  troubleshooting entry for a locked state file.
+
+### Changed
+- **Default change:** `cap_market_prices` returns 50 candles (was 200) in the
+  compact format. For the previous response pass `format="full"` and `max=200`.
+- **Default change:** the four `cap_stream_*` tools stream for 30 seconds by
+  default (was 300). For the previous length pass `duration_s` explicitly (up to
+  600).
+- The `cap_stream_*` tools refuse a `duration_s` outside 1 to 600 seconds with
+  `INVALID_DURATION`, returned as data; the value is no longer clamped. The three
+  monitoring prompts say when a requested duration was limited to 10 minutes.
+- The `CONFIRM_REQUIRED` message now tells the caller to pass `confirm=true`.
+
+
 ## [0.6.0] - 2026-11-29
 
 ### Added
@@ -161,7 +191,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.0...v0.4.1
