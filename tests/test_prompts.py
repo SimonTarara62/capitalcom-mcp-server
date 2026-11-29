@@ -1,3 +1,6 @@
+import json
+import re
+
 import pytest
 
 pytestmark = pytest.mark.asyncio
@@ -63,3 +66,22 @@ async def test_execute_trade_happy_path_mentions_two_phase(client):
     text = result.messages[0].content.text.lower()
     assert "two-phase" in text
     assert "confirm=true" in text
+
+
+@pytest.mark.parametrize("minutes", [10, 30])
+@pytest.mark.parametrize(
+    ("name", "args"),
+    [
+        ("live_price_monitor", {"epics": ["GOLD"]}),
+        ("real_time_alerts", {"alert_config": {"GOLD": 2050.0}}),
+        ("live_portfolio_monitor", {}),
+    ],
+)
+async def test_monitor_prompts_never_exceed_stream_max(client, name, args, minutes):
+    result = await client.get_prompt(
+        name, {**{k: json.dumps(v) for k, v in args.items()}, "duration_minutes": str(minutes)}
+    )
+    text = result.messages[0].content.text
+    values = [float(v) for v in re.findall(r"duration_s:\s*([0-9.]+)", text)]
+    assert values, "prompt should name a duration_s"
+    assert max(values) <= 600

@@ -1,4 +1,5 @@
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -60,3 +61,47 @@ async def test_stream_alerts_triggers(client, fake_app):
         {"alerts": {"GOLD": {"level": 2049.0, "direction": "ABOVE"}}, "duration_s": 1.0},
     )
     assert result.data["alerts_triggered"] == 1
+
+
+_STREAM_CALLS = [
+    ("cap_stream_prices", {"epics": ["GOLD"]}, "prices"),
+    ("cap_stream_candles", {"epics": ["GOLD"], "resolutions": ["MINUTE"]}, "candles"),
+    (
+        "cap_stream_alerts",
+        {"alerts": {"GOLD": {"level": 1.0, "direction": "ABOVE"}}},
+        "prices",
+    ),
+    ("cap_stream_portfolio", {}, "portfolio"),
+]
+
+
+@pytest.mark.parametrize(("tool", "args", "method"), _STREAM_CALLS)
+async def test_stream_rejects_duration_over_max(client, fake_app, tool, args, method):
+    calls = []
+
+    def _spy(*a, **kw):
+        calls.append(kw)
+        return _aiter([])
+
+    setattr(fake_app.stream, method, _spy)
+    result = await client.call_tool(tool, {**args, "duration_s": 601})
+    assert result.data["code"] == "INVALID_DURATION"
+    assert result.data["error"] == "Invalid duration"
+    assert calls == []
+
+
+@pytest.mark.parametrize(("tool", "args", "method"), _STREAM_CALLS)
+async def test_stream_default_duration_is_30(client, fake_app, tool, args, method):
+    calls = []
+
+    def _spy(*a, **kw):
+        calls.append(kw)
+        return _aiter([])
+
+    setattr(fake_app.stream, method, _spy)
+    if method == "portfolio":
+        fake_app.trading.list_positions = AsyncMock(
+            return_value={"positions": [{"market": {"epic": "GOLD"}}]}
+        )
+    await client.call_tool(tool, args)
+    assert calls and calls[0]["duration"] == 30.0

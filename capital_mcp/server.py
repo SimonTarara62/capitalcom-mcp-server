@@ -26,7 +26,12 @@ from mcp.types import ToolAnnotations
 from . import __version__
 from .context import get_app, lifespan
 from .serialization import preview_to_dict
-from .shaping import compact_candles
+from .shaping import (
+    DEFAULT_STREAM_DURATION_S,
+    MAX_STREAM_DURATION_S,
+    compact_candles,
+    invalid_duration,
+)
 
 _PRICE_FORMATS = ("compact", "full")
 
@@ -666,10 +671,16 @@ async def cap_watchlists_delete(watchlist_id: str, confirm: bool = False) -> dic
 @mcp.tool(title="Stream live prices", annotations=_READ_ONLY)
 async def cap_stream_prices(
     epics: list[str],
-    duration_s: float = 300.0,
+    duration_s: float = DEFAULT_STREAM_DURATION_S,
     update_interval_s: float = 1.0,
 ) -> dict[str, Any]:
-    """Stream live bid/offer for up to 40 EPICs for duration_s seconds (WebSocket)."""
+    """Stream live bid/offer for up to 40 EPICs for duration_s seconds (WebSocket).
+
+    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+    calls. Your client's own tool timeout must be longer than duration_s.
+    """
+    if (bad := invalid_duration(duration_s)) is not None:
+        return bad
     if not epics:
         return {"error": "No EPICs provided", "message": "Specify at least one EPIC."}
     if len(epics) > 40:
@@ -704,13 +715,17 @@ async def cap_stream_candles(
     epics: list[str],
     resolutions: list[str],
     bar_type: str = "classic",
-    duration_s: float = 300.0,
+    duration_s: float = DEFAULT_STREAM_DURATION_S,
     update_interval_s: float = 1.0,
 ) -> dict[str, Any]:
     """Stream live OHLC bars for up to 40 EPICs at the given resolutions (WebSocket).
 
     resolutions e.g. ["MINUTE", "HOUR"]; bar_type "classic" or "heikin-ashi".
+    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+    calls. Your client's own tool timeout must be longer than duration_s.
     """
+    if (bad := invalid_duration(duration_s)) is not None:
+        return bad
     if not epics:
         return {"error": "No EPICs provided", "message": "Specify at least one EPIC."}
     if len(epics) > 40:
@@ -747,13 +762,17 @@ async def cap_stream_candles(
 @mcp.tool(title="Stream price alerts", annotations=_READ_ONLY)
 async def cap_stream_alerts(
     alerts: dict[str, dict[str, Any]],
-    duration_s: float = 300.0,
+    duration_s: float = DEFAULT_STREAM_DURATION_S,
     auto_close: bool = False,
 ) -> dict[str, Any]:
     """Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE|BELOW}}.
 
     auto_close stops monitoring once every alert has triggered; it never closes a position.
+    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+    calls. Your client's own tool timeout must be longer than duration_s.
     """
+    if (bad := invalid_duration(duration_s)) is not None:
+        return bad
     if not alerts:
         return {"error": "No alerts configured", "message": "Specify at least one alert."}
     epics = list(alerts.keys())
@@ -803,10 +822,16 @@ async def cap_stream_alerts(
 
 @mcp.tool(title="Stream portfolio updates", annotations=_READ_ONLY)
 async def cap_stream_portfolio(
-    duration_s: float = 300.0,
+    duration_s: float = DEFAULT_STREAM_DURATION_S,
     update_interval_s: float = 5.0,
 ) -> dict[str, Any]:
-    """Stream live portfolio snapshots for open positions for duration_s seconds (WebSocket)."""
+    """Stream live portfolio snapshots for open positions for duration_s seconds (WebSocket).
+
+    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+    calls. Your client's own tool timeout must be longer than duration_s.
+    """
+    if (bad := invalid_duration(duration_s)) is not None:
+        return bad
     app = get_app()
     await app.session.ensure_logged_in()
     try:
@@ -1402,6 +1427,7 @@ async def live_price_monitor(
     - "Watch BTC for next 5 minutes, alert on 2% moves"
     - "Track my watchlist in real-time"
     """
+    duration_minutes = min(duration_minutes, MAX_STREAM_DURATION_S / 60)
     if epics is None:
         epics = []
     if not epics:
@@ -1441,6 +1467,7 @@ async def live_price_monitor(
         f"Call `cap_stream_prices` to start WebSocket streaming:\n"
         f"- epics: {epics}\n"
         f"- duration_s: {duration_minutes * 60}\n"
+        "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
         "- update_interval_s: 1.0 (updates every second)\n\n"
         "⚡ **While streaming:**\n"
         "- Display live price board (update continuously as ticks arrive)\n"
@@ -1509,6 +1536,7 @@ async def real_time_alerts(
     - "Notify when SILVER drops below 28"
     - "Watch breakout levels for BTC and ETH"
     """
+    duration_minutes = min(duration_minutes, MAX_STREAM_DURATION_S / 60)
     if alert_config is None:
         alert_config = {}
     if not alert_config:
@@ -1575,6 +1603,7 @@ async def real_time_alerts(
         + "\n}\n"
         "```\n\n"
         f"- duration_s: {duration_minutes * 60}\n"
+        "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
         f"- auto_close: {auto_stop}\n\n"
         "⚡ **While monitoring:**\n"
         "- WebSocket streams live price updates\n"
@@ -1644,6 +1673,7 @@ async def live_portfolio_monitor(
     - "Watch positions in real-time, alert at $500 P&L"
     - "Track live portfolio performance"
     """
+    duration_minutes = min(duration_minutes, MAX_STREAM_DURATION_S / 60)
     return (
         "# 💼 Live Portfolio Monitor\n\n"
         f"**Duration:** {duration_minutes} minutes | "
@@ -1662,6 +1692,7 @@ async def live_portfolio_monitor(
         "**Step 3: [STREAM] Monitor Portfolio in Real-Time**\n"
         f"Call `cap_stream_portfolio`:\n"
         f"- duration_s: {duration_minutes * 60}\n"
+        "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
         "- update_interval_s: 5.0 (updates every 5 seconds)\n\n"
         "📊 **While streaming:**\n"
         "- WebSocket streams price updates for all position markets\n"

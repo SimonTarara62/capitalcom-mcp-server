@@ -583,7 +583,7 @@
             "type": "boolean"
           },
           "duration_s": {
-            "default": 300.0,
+            "default": 30.0,
             "type": "number"
           }
         },
@@ -609,7 +609,7 @@
             "type": "string"
           },
           "duration_s": {
-            "default": 300.0,
+            "default": 30.0,
             "type": "number"
           },
           "epics": {
@@ -648,7 +648,7 @@
         "additionalProperties": false,
         "properties": {
           "duration_s": {
-            "default": 300.0,
+            "default": 30.0,
             "type": "number"
           },
           "update_interval_s": {
@@ -671,7 +671,7 @@
         "additionalProperties": false,
         "properties": {
           "duration_s": {
-            "default": 300.0,
+            "default": 30.0,
             "type": "number"
           },
           "epics": {

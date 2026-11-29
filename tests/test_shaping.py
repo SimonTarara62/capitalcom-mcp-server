@@ -1,6 +1,6 @@
 import json
 
-from capital_mcp.shaping import compact_candles
+from capital_mcp.shaping import compact_candles, invalid_duration
 
 
 def _candle(t, o, h, low, c, v=7):
@@ -85,3 +85,20 @@ def test_compact_50_gold_like_candles_under_6000_chars():
     out = compact_candles({"prices": prices}, epic="GOLD", resolution="MINUTE_15")
     assert out["count"] == 50
     assert len(json.dumps(out)) < 6000
+
+
+def test_invalid_duration_accepts_valid():
+    for ok in (1, 30, 600):
+        assert invalid_duration(ok) is None
+
+
+def test_invalid_duration_rejects_out_of_range():
+    for bad in (0, -5, 600.0001, float("nan"), float("inf"), 10_000):
+        assert invalid_duration(bad) == {
+            "error": "Invalid duration",
+            "code": "INVALID_DURATION",
+            "message": (
+                f"duration_s must be between 1 and 600 seconds (requested: {bad}). "
+                "Run several shorter streams for longer monitoring."
+            ),
+        }

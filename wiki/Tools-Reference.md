@@ -227,11 +227,13 @@ Switch the active trading account by ID. Requires authentication.
 Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE|BELOW}}.
 
 auto_close stops monitoring once every alert has triggered; it never closes a position.
+duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+calls. Your client's own tool timeout must be longer than duration_s.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `alerts` | object | **yes** | — |
-| `duration_s` | number | no | `300.0` |
+| `duration_s` | number | no | `30.0` |
 | `auto_close` | boolean | no | `False` |
 
 ### `cap_stream_candles`
@@ -241,13 +243,15 @@ auto_close stops monitoring once every alert has triggered; it never closes a po
 Stream live OHLC bars for up to 40 EPICs at the given resolutions (WebSocket).
 
 resolutions e.g. ["MINUTE", "HOUR"]; bar_type "classic" or "heikin-ashi".
+duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+calls. Your client's own tool timeout must be longer than duration_s.
 
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `epics` | array | **yes** | — |
 | `resolutions` | array | **yes** | — |
 | `bar_type` | string | no | `'classic'` |
-| `duration_s` | number | no | `300.0` |
+| `duration_s` | number | no | `30.0` |
 | `update_interval_s` | number | no | `1.0` |
 
 ### `cap_stream_portfolio`
@@ -256,9 +260,12 @@ resolutions e.g. ["MINUTE", "HOUR"]; bar_type "classic" or "heikin-ashi".
 
 Stream live portfolio snapshots for open positions for duration_s seconds (WebSocket).
 
+duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+calls. Your client's own tool timeout must be longer than duration_s.
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
-| `duration_s` | number | no | `300.0` |
+| `duration_s` | number | no | `30.0` |
 | `update_interval_s` | number | no | `5.0` |
 
 ### `cap_stream_prices`
@@ -267,10 +274,13 @@ Stream live portfolio snapshots for open positions for duration_s seconds (WebSo
 
 Stream live bid/offer for up to 40 EPICs for duration_s seconds (WebSocket).
 
+duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
+calls. Your client's own tool timeout must be longer than duration_s.
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `epics` | array | **yes** | — |
-| `duration_s` | number | no | `300.0` |
+| `duration_s` | number | no | `30.0` |
 | `update_interval_s` | number | no | `1.0` |
 
 

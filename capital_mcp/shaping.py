@@ -2,7 +2,11 @@
 
 from __future__ import annotations
 
+import math
 from typing import Any
+
+MAX_STREAM_DURATION_S = 600.0
+DEFAULT_STREAM_DURATION_S = 30.0
 
 _PRICE_COLUMNS = ["t", "o", "h", "l", "c", "v"]
 
@@ -37,4 +41,18 @@ def compact_candles(raw: dict[str, Any], *, epic: str, resolution: str) -> dict[
         "count": len(candles),
         "columns": list(_PRICE_COLUMNS),
         "candles": candles,
+    }
+
+
+def invalid_duration(duration_s: float) -> dict[str, Any] | None:
+    """Error dict when duration_s is outside (0, MAX_STREAM_DURATION_S], else None."""
+    if math.isfinite(duration_s) and 0 < duration_s <= MAX_STREAM_DURATION_S:
+        return None
+    return {
+        "error": "Invalid duration",
+        "code": "INVALID_DURATION",
+        "message": (
+            f"duration_s must be between 1 and {int(MAX_STREAM_DURATION_S)} seconds "
+            f"(requested: {duration_s}). Run several shorter streams for longer monitoring."
+        ),
     }
