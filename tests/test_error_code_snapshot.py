@@ -32,6 +32,11 @@ def test_error_codes_are_a_superset_of_the_snapshot():
     )
 
 
+def test_snapshot_has_the_sdk_0_8_codes():
+    frozen = set(json.loads(SNAPSHOT.read_text()))
+    assert {"PREVIEW_ACCOUNT_MISMATCH", "STREAMING_DISABLED"} <= frozen
+
+
 def test_server_literal_codes_are_listed():
     """Any code the server writes as a literal must be in the collected list."""
     known = set(all_error_codes())

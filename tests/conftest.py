@@ -29,6 +29,9 @@ def _isolated_sdk_state(request, tmp_path_factory):
     state = tmp_path_factory.mktemp("sdk-state") / "state.json"
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv("CAPCTL_STATE_FILE", str(state))
+        # The bundle entry script sets this marker; record it so it is undone after the test.
+        mp.setenv("CAPITALCOM_MCP_BUNDLE", "")
+        mp.delenv("CAPITALCOM_MCP_BUNDLE")
         reset_state_store()
         yield
     reset_state_store()
@@ -71,6 +74,12 @@ def fake_app():
             require_explicit_confirm=True,
             dry_run=False,
             preview_reuse="block",
+            limit_sources={
+                "max_orders_per_day": "default",
+                "max_open_positions": "default",
+                "max_position_size": "default",
+                "max_working_order_size": "default",
+            },
         ),
     )
     return app

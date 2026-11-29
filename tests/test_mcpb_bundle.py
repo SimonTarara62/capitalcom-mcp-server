@@ -110,9 +110,60 @@ def _assert_safe_defaults(cfg):
     assert cfg.cap_allow_trading is False
     assert cfg.allowed_epics_list == []
     assert not cfg.is_epic_allowed("GOLD")
-    assert cfg.preview_single_use and cfg.cap_max_position_size == 1.0  # other keys not read either
+    assert cfg.preview_single_use  # other keys not read either: the planted size 999 is not used
+    assert cfg.effective_limits == _defaults(config.CapEnv.DEMO)
     for field in (cfg.cap_api_key, cfg.cap_identifier, cfg.cap_api_password):
         assert "planted" not in field
+
+
+def _defaults(env):
+    """The SDK's own default for each limit on `env`, every one reported as a default."""
+    return {
+        name: {"value": value, "source": "default"}
+        for name, value in config.ENV_LIMIT_DEFAULTS[env].items()
+    }
+
+
+def test_blank_form_on_demo_gets_the_demo_defaults(ambient, monkeypatch):
+    cfg = _prepared_config(BLANK, monkeypatch)
+    assert {k: v["value"] for k, v in cfg.effective_limits.items()} == {
+        "cap_max_orders_per_day": 200, "cap_max_open_positions": 10,
+        "cap_max_position_size": 100000.0, "cap_max_working_order_size": 100000.0,
+    }  # fmt: skip
+
+
+def test_blank_form_on_live_keeps_the_strict_live_defaults(ambient, monkeypatch):
+    cfg = _prepared_config({**BLANK, "CAP_ENV": "live"}, monkeypatch)
+    assert cfg.cap_env == config.CapEnv.LIVE
+    assert cfg.effective_limits == _defaults(config.CapEnv.LIVE)
+    assert {k: v["value"] for k, v in cfg.effective_limits.items()} == {
+        "cap_max_orders_per_day": 20, "cap_max_open_positions": 3,
+        "cap_max_position_size": 1.0, "cap_max_working_order_size": 1.0,
+    }  # fmt: skip
+
+
+def test_form_limits_on_live_count_as_set(ambient, monkeypatch):
+    values = {**BLANK, "CAP_ENV": "live", "CAP_MAX_OPEN_POSITIONS": "2"}
+    cfg = _prepared_config(values, monkeypatch)
+    assert cfg.effective_limits["cap_max_open_positions"] == {"value": 2, "source": "set"}
+    assert cfg.effective_limits["cap_max_position_size"] == {"value": 1.0, "source": "default"}
+
+
+def test_bundle_marker_is_set_and_survives_the_scrub(ambient, monkeypatch):
+    monkeypatch.delenv("CAPITALCOM_MCP_BUNDLE", raising=False)
+    _prepared_config(BLANK, monkeypatch)
+    assert os.environ["CAPITALCOM_MCP_BUNDLE"] == "1"
+
+
+def test_hint_titles_match_the_manifest_form():
+    from capital_mcp.shaping import BUNDLE_FORM_FIELDS
+
+    assert set(BUNDLE_FORM_FIELDS) == {
+        "CAP_MAX_ORDERS_PER_DAY", "CAP_MAX_POSITION_SIZE", "CAP_MAX_WORKING_ORDER_SIZE",
+        "CAP_MAX_OPEN_POSITIONS", "CAP_WS_ENABLED",
+    }  # fmt: skip
+    for setting, (key, title) in BUNDLE_FORM_FIELDS.items():
+        assert MANIFEST["user_config"][key]["title"] == title, setting
 
 
 def test_manifest_required_keys_and_identity():

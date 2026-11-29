@@ -9,6 +9,6 @@ Resources are read-only snapshots your client fetches by URI.
 | URI | What it returns |
 | --- | --- |
 | `cap://allowed-epics` | Trading allowlist. |
-| `cap://risk-policy` | Active risk-management policy. |
+| `cap://risk-policy` | Active risk-management policy: limits with their source, today's order count, streaming. |
 | `cap://status` | Server + session status snapshot. |
 | `cap://market-cache/{epic}` | Live market details for an EPIC (no real cache). |

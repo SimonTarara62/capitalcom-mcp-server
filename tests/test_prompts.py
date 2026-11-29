@@ -226,12 +226,22 @@ async def test_trade_proposal_does_not_promise_margin_or_pnl_from_preview(client
     assert "estimated_entry" in text
 
 
-async def test_live_portfolio_monitor_reads_pnl_from_positions_list(client):
+async def test_live_portfolio_monitor_reads_pnl_from_the_stream(client):
     text = await _text(client, "live_portfolio_monitor", {})
-    assert "cap_trade_positions_list" in text
-    assert "no prices" in text
+    assert "cap_stream_portfolio" in text
+    assert "current_price" in text and "total_pnl" in text and "`pnl`" in text
+    assert "no prices" not in text
+    assert "NOT in the stream" not in text
     assert "Recalculates P&L" not in text
     assert "Extract Position EPICs" not in text
+
+
+async def test_portfolio_prompt_has_no_sdk_revisit_comment():
+    import inspect
+
+    import capital_mcp.server as server
+
+    assert "SDK-0.8" not in inspect.getsource(server)
 
 
 @pytest.mark.parametrize(

@@ -118,7 +118,7 @@ _STREAM_CALLS = [
         {"alerts": {"GOLD": {"level": 1.0, "direction": "ABOVE"}}},
         "prices",
     ),
-    ("cap_stream_portfolio", {}, "portfolio"),
+    ("cap_stream_portfolio", {}, "portfolio_snapshots"),
 ]
 
 
@@ -146,7 +146,7 @@ async def test_stream_default_duration_is_30(client, fake_app, tool, args, metho
         return _aiter([])
 
     setattr(fake_app.stream, method, _spy)
-    if method == "portfolio":
+    if method == "portfolio_snapshots":
         fake_app.trading.list_positions = AsyncMock(
             return_value={"positions": [{"market": {"epic": "GOLD"}}]}
         )
@@ -170,7 +170,7 @@ async def test_stream_error_carries_sdk_code(client, fake_app, tool, args, metho
     from capital_cli.core.errors import SessionError
 
     setattr(fake_app.stream, method, _failing(SessionError("expired")))
-    if method == "portfolio":
+    if method == "portfolio_snapshots":
         fake_app.trading.list_positions = AsyncMock(
             return_value={"positions": [{"market": {"epic": "GOLD"}}]}
         )
@@ -184,7 +184,7 @@ async def test_stream_error_code_is_internal_error_for_other_exceptions(
     client, fake_app, tool, args, method
 ):
     setattr(fake_app.stream, method, _failing(RuntimeError("boom")))
-    if method == "portfolio":
+    if method == "portfolio_snapshots":
         fake_app.trading.list_positions = AsyncMock(
             return_value={"positions": [{"market": {"epic": "GOLD"}}]}
         )
@@ -269,3 +269,70 @@ async def test_stream_descriptions_say_per_epic(client):
             "update_interval_s"
         ]["description"]
         assert "per EPIC" in text, name
+
+
+_ROW = {
+    "deal_id": "D1", "epic": "GOLD", "direction": "BUY", "size": 0.5, "open_level": 2000.0,
+    "current_price": 2010.0, "pnl": 5.0, "currency": "USD",
+}  # fmt: skip
+
+
+def _snapshot(rows, total, ts):
+    from capital_cli.core.models import PortfolioSnapshot
+
+    return PortfolioSnapshot(positions=rows, total_pnl=total, timestamp=ts)
+
+
+async def test_stream_portfolio_returns_prices_and_pnl_per_position(client, fake_app):
+    calls = []
+    second = {**_ROW, "deal_id": "D2", "epic": "SILVER", "extra": "dropped"}
+
+    def snapshots(**kw):
+        calls.append(kw)
+        return _aiter([
+            _snapshot([_ROW], 5.0, "2026-11-29T10:00:00Z"),
+            _snapshot([_ROW, second], 10.0, "2026-11-29T10:00:05Z"),
+        ])  # fmt: skip
+
+    fake_app.stream.portfolio_snapshots = snapshots
+    data = (
+        await client.call_tool("cap_stream_portfolio", {"duration_s": 3, "update_interval_s": 2})
+    ).data
+    assert calls == [{"duration": 3.0, "interval": 2.0}]
+    assert data["status"] == "completed"
+    assert data["duration_s"] == 3.0
+    assert data["snapshots_collected"] == 2
+    assert data["positions_monitored"] == 2
+    assert data["snapshots"][0] == {
+        "timestamp": "2026-11-29T10:00:00Z", "total_pnl": 5.0, "positions": [_ROW]
+    }
+    assert data["snapshots"][1]["positions"][1] == {k: second[k] for k in _ROW}
+    fake_app.trading.list_positions.assert_not_awaited()
+
+
+async def test_stream_portfolio_keeps_the_last_20_snapshots(client, fake_app):
+    fake_app.stream.portfolio_snapshots = lambda **kw: _aiter(
+        [_snapshot([_ROW], float(i), f"t{i}") for i in range(25)]
+    )
+    data = (await client.call_tool("cap_stream_portfolio", {"duration_s": 1})).data
+    assert data["snapshots_collected"] == 25
+    assert [s["timestamp"] for s in data["snapshots"]] == [f"t{i}" for i in range(5, 25)]
+
+
+async def test_stream_portfolio_without_positions_says_so(client, fake_app):
+    fake_app.stream.portfolio_snapshots = lambda **kw: _aiter([])
+    data = (await client.call_tool("cap_stream_portfolio", {"duration_s": 1})).data
+    assert data == {"status": "no_positions", "message": "No open positions.", "positions": []}
+
+
+async def test_stream_portfolio_streaming_disabled_is_data_with_its_code(client, fake_app):
+    from capital_cli.core.errors import ErrorCode, SessionError
+
+    message = "WebSocket streaming is disabled. Set CAP_WS_ENABLED=true to enable."
+    fake_app.stream.portfolio_snapshots = _failing(
+        SessionError(message, code=ErrorCode.STREAMING_DISABLED)
+    )
+    data = (await client.call_tool("cap_stream_portfolio", {"duration_s": 1})).data
+    assert data["code"] == "STREAMING_DISABLED"
+    assert data["message"] == message
+    assert data["error"] == "Portfolio streaming failed"

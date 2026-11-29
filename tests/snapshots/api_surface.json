@@ -151,11 +151,11 @@
               }
             ],
             "default": null,
-            "description": "Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
           },
           "last_period": {
             "default": 600,
-            "description": "Look-back window in seconds ending now (default 600). Use from_date/to_date for older periods.",
+            "description": "Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods.",
             "type": "integer"
           },
           "to_date": {
@@ -168,7 +168,7 @@
               }
             ],
             "default": null,
-            "description": "End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
           }
         },
         "type": "object"
@@ -195,11 +195,11 @@
               }
             ],
             "default": null,
-            "description": "Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
           },
           "last_period": {
             "default": 600,
-            "description": "Look-back window in seconds ending now (default 600). Use from_date/to_date for older periods.",
+            "description": "Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods.",
             "type": "integer"
           },
           "to_date": {
@@ -212,7 +212,7 @@
               }
             ],
             "default": null,
-            "description": "End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
           },
           "type": {
             "anyOf": [
@@ -933,6 +933,16 @@
             "default": null,
             "description": "New take-profit price level. Alternative to profit_distance."
           },
+          "remove_profit": {
+            "default": false,
+            "description": "true removes the take-profit; cannot be combined with a new profit_level or profit_distance.",
+            "type": "boolean"
+          },
+          "remove_stop": {
+            "default": false,
+            "description": "true removes the stop-loss; cannot be combined with a new stop_level or stop_distance.",
+            "type": "boolean"
+          },
           "stop_distance": {
             "anyOf": [
               {
@@ -1080,6 +1090,16 @@
             ],
             "default": null,
             "description": "New take-profit price level. Alternative to profit_distance."
+          },
+          "remove_profit": {
+            "default": false,
+            "description": "true removes the take-profit; cannot be combined with a new profit_level or profit_distance.",
+            "type": "boolean"
+          },
+          "remove_stop": {
+            "default": false,
+            "description": "true removes the stop-loss; cannot be combined with a new stop_level or stop_distance.",
+            "type": "boolean"
           },
           "stop_distance": {
             "anyOf": [

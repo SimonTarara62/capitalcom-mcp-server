@@ -21,8 +21,10 @@ def preview_to_dict(preview: Any, ttl_seconds: int = 120) -> dict[str, Any]:
     """Serialize a capital_cli PreviewResult to the MCP tool's response shape.
 
     ttl_seconds is the server's configured preview lifetime (cap_preview_cache_ttl_s).
+    ``suggested_size`` (the nearest valid size after a failed size-increment check) is
+    present only when the SDK set it.
     """
-    return {
+    result = {
         "preview_id": preview.preview_id,
         "normalized_request": preview.normalized_request,
         "checks": [c.model_dump() for c in preview.checks],
@@ -31,3 +33,7 @@ def preview_to_dict(preview: Any, ttl_seconds: int = 120) -> dict[str, Any]:
         "estimated_risk_notes": preview.estimated_risk_notes,
         "expires_in_seconds": _seconds_left(preview, ttl_seconds),
     }
+    suggested = getattr(preview, "suggested_size", None)
+    if suggested is not None:
+        result["suggested_size"] = suggested
+    return result

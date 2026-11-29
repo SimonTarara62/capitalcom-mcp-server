@@ -34,7 +34,48 @@ def _fake_cfg(**over):
         "base_url": "https://demo-api-capital.backend-capital.com",
     }
     base.update(over)
+    sources = base.pop("limit_sources", {})
+    base["effective_limits"] = {
+        name: {"value": base[name], "source": sources.get(name, "default")}
+        for name in (
+            "cap_max_orders_per_day", "cap_max_open_positions",
+            "cap_max_position_size", "cap_max_working_order_size",
+        )
+    }  # fmt: skip
     return SimpleNamespace(**base)
+
+
+@pytest.mark.parametrize("command", ["config", "doctor"])
+def test_config_and_doctor_print_each_limit_with_its_source(monkeypatch, capsys, command):
+    cfg = _fake_cfg(cap_max_open_positions=7, limit_sources={"cap_max_open_positions": "set"})
+    monkeypatch.setattr(cli, "_load_config", lambda: cfg)
+    assert cli.main([command]) == 0
+    lines = capsys.readouterr().out.splitlines()
+
+    def line(name):
+        return next(x for x in lines if x.strip().startswith(name + " "))
+
+    assert line("max_open_positions").endswith("= 7 (set)")
+    assert line("max_orders_per_day").endswith("= 20 (default)")
+    assert line("max_position_size").endswith("= 1.0 (default)")
+    assert line("max_working_order_size").endswith("= 1.0 (default)")
+
+
+@pytest.mark.parametrize(
+    ("env", "expected"),
+    [("demo", ["200 (default)", "10 (default)", "100000.0 (default)"]),
+     ("live", ["20 (default)", "3 (default)", "1.0 (default)"])],
+)  # fmt: skip
+def test_config_shows_the_sdk_environment_defaults(monkeypatch, tmp_path, capsys, env, expected):
+    _real_config_env(monkeypatch, tmp_path)
+    monkeypatch.setenv("CAP_ENV", env)
+    for name in ("CAP_MAX_ORDERS_PER_DAY", "CAP_MAX_OPEN_POSITIONS", "CAP_MAX_POSITION_SIZE",
+                 "CAP_MAX_WORKING_ORDER_SIZE"):  # fmt: skip
+        monkeypatch.delenv(name, raising=False)
+    assert cli.cmd_config(cli.build_parser().parse_args(["config"])) == 0
+    out = capsys.readouterr().out
+    for text in expected:
+        assert text in out
 
 
 def test_build_parser_defaults():

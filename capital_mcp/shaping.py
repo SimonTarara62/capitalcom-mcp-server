@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import re
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -68,6 +69,51 @@ def with_account(
     if "account" in result:
         raise ValueError("result already has an 'account' key")
     return {**result, "account": {"environment": environment, "account_id": account_id}}
+
+
+# Set to "1" by the install bundle (mcpb/server.py). Not a CAP_* name: the bundle scrubs those.
+BUNDLE_MARKER = "CAPITALCOM_MCP_BUNDLE"
+
+# Setting -> (mcpb/manifest.json user_config key, that form field's title). Both size limits
+# are one form field. tests/test_mcpb_bundle.py checks the titles against the manifest.
+BUNDLE_FORM_FIELDS: dict[str, tuple[str, str]] = {
+    "CAP_MAX_ORDERS_PER_DAY": ("cap_max_orders_per_day", "Max orders per day"),
+    "CAP_MAX_POSITION_SIZE": ("cap_max_order_size", "Max order size"),
+    "CAP_MAX_WORKING_ORDER_SIZE": ("cap_max_order_size", "Max order size"),
+    "CAP_MAX_OPEN_POSITIONS": ("cap_max_open_positions", "Max open positions"),
+    "CAP_WS_ENABLED": ("cap_ws_enabled", "Live streaming"),
+}
+_MONEY_LIMITS = frozenset(BUNDLE_FORM_FIELDS) - {"CAP_WS_ENABLED"}
+_REAL_MONEY = "This is a real-money account."
+
+
+def named_settings(message: str) -> list[str]:
+    """The settings of BUNDLE_FORM_FIELDS that `message` names, in the order they appear."""
+    found = {
+        m.start(): name
+        for name in BUNDLE_FORM_FIELDS
+        if (m := re.search(rf"\b{name}\b", message)) is not None
+    }
+    return [found[i] for i in sorted(found)]
+
+
+def setting_hint(message: str, *, in_bundle: bool, live: bool) -> str:
+    """`message` plus where to change the setting(s) it names.
+
+    In the bundle: one sentence naming the install-form field(s). On live, a message that
+    names a limit also says the account is real money (in or out of the bundle).
+    """
+    named = named_settings(message)
+    if not named:
+        return message
+    extra = []
+    if in_bundle:
+        titles = " and ".join(f'"{t}"' for t in dict.fromkeys(BUNDLE_FORM_FIELDS[n][1] for n in named))
+        extra.append(f"In the Claude Desktop extension, change {titles} in the extension's settings.")
+    if live and _MONEY_LIMITS.intersection(named):
+        extra.append(_REAL_MONEY)
+    extra = [s for s in extra if s not in message]  # never twice
+    return " ".join([message.rstrip(), *extra]) if extra else message
 
 
 def require_changes(fields: dict[str, Any], *, tool: str) -> None:

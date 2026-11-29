@@ -8,8 +8,9 @@ from __future__ import annotations
 import json
 import logging
 import math
+import os
 import re
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Any, Literal
 
 from capital_cli.core.errors import CapitalCLIError, ErrorCode
@@ -30,14 +31,17 @@ from . import __version__
 from .context import get_app, lifespan
 from .serialization import preview_to_dict
 from .shaping import (
+    BUNDLE_MARKER,
     DEFAULT_STREAM_DURATION_S,
     MAX_ALERT_RESULTS,
     MAX_STREAM_DURATION_S,
     compact_candles,
     invalid_duration,
+    named_settings,
     position_deal_id,
     require_changes,
     require_positive_size,
+    setting_hint,
     short_repr,
     upper_case,
     with_account,
@@ -66,7 +70,7 @@ WHAT YOU CAN DO
   the bid/ask candles).
 - Live data (WebSocket; needs CAP_WS_ENABLED; streams default to 30 s, max 600 s): cap_stream_prices (ticks),
   cap_stream_candles (OHLC bars), cap_stream_alerts (price-level crossings),
-  cap_stream_portfolio (open-position ticks).
+  cap_stream_portfolio (open positions with prices and P&L).
 
 HOW TO TRADE — ALWAYS TWO PHASES, NEVER SKIP THE PREVIEW
 1. PREVIEW (no side effects): cap_trade_preview_position (market order) or
@@ -104,6 +108,19 @@ mcp = FastMCP(
 
 
 _CONFIRM_REQUIRED_MESSAGE = "Explicit confirmation required: call the tool again with confirm=true."
+
+
+def _hinted(message: str) -> str:
+    """`message` with the setting hint for this install (bundle form field, live warning)."""
+    if not named_settings(message):
+        return message
+    try:
+        environment = get_app().config.cap_env.value
+    except Exception:  # noqa: BLE001 - unknown environment: warn as for live
+        environment = "live"
+    return setting_hint(
+        message, in_bundle=os.environ.get(BUNDLE_MARKER) == "1", live=environment != "demo"
+    )
 
 
 def _error_code(exc: BaseException) -> str:
@@ -155,9 +172,9 @@ class _SdkErrorCodes(Middleware):
             if isinstance(sdk, CapitalCLIError):
                 message = sdk.message
                 if sdk.code == ErrorCode.CONFIRM_REQUIRED:
-                    # The SDK text names its CLI flag; tool callers pass a parameter.
+                    # The SDK text is neutral; tool callers need the parameter to pass.
                     message = _CONFIRM_REQUIRED_MESSAGE
-                raise ToolError(f"{sdk.code}: {message}") from sdk
+                raise ToolError(f"{sdk.code}: {_hinted(message)}") from sdk
             raise
 
 
@@ -237,12 +254,15 @@ StreamDuration = Annotated[
 _ISO_DATE = "ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
 FromDate = Annotated[str | None, Field(description=f"Start of the period, {_ISO_DATE}")]
 ToDate = Annotated[str | None, Field(description=f"End of the period, {_ISO_DATE}")]
+_UTC_DATE = "ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
+HistoryFrom = Annotated[str | None, Field(description=f"Start of the period, {_UTC_DATE}")]
+HistoryTo = Annotated[str | None, Field(description=f"End of the period, {_UTC_DATE}")]
 LastPeriod = Annotated[
     int,
     Field(
         description=(
-            "Look-back window in seconds ending now (default 600). "
-            "Use from_date/to_date for older periods."
+            "Look-back window in seconds ending now (default 600, at most 86400); ignored "
+            "when from_date or to_date is given. Use from_date/to_date for older periods."
         )
     ),
 ]
@@ -316,6 +336,14 @@ Size = Annotated[
             "size and a multiple of its size increment (see cap_market_get)."
         )
     ),
+]
+RemoveStop = Annotated[
+    bool,
+    Field(description="true removes the stop-loss; cannot be combined with a new stop_level or stop_distance."),
+]
+RemoveProfit = Annotated[
+    bool,
+    Field(description="true removes the take-profit; cannot be combined with a new profit_level or profit_distance."),
 ]
 GoodTillDate = Annotated[
     str | None,
@@ -636,8 +664,8 @@ async def cap_account_preferences_set(
 
 @mcp.tool(title="Get account activity history", annotations=_READ_ONLY)
 async def cap_account_history_activity(
-    from_date: FromDate = None,
-    to_date: ToDate = None,
+    from_date: HistoryFrom = None,
+    to_date: HistoryTo = None,
     last_period: LastPeriod = 600,
     detailed: Annotated[
         bool, Field(description="true asks the broker for the full details of each activity.")
@@ -648,8 +676,10 @@ async def cap_account_history_activity(
 ) -> dict[str, Any]:
     """Get the account's activity log: positions opened and closed, orders placed, amended or
     cancelled. Covers the last 600 seconds by default; use last_period or from_date/to_date for
-    other periods, detailed=true for full details and deal_id for one deal. For money movements
-    (deposits, withdrawals, P&L, fees) use cap_account_history_transactions. Read-only."""
+    other periods: up to 31 days per call, fetched a day at a time, newest first (no to_date =
+    now, no from_date = one day before to_date). detailed=true gives full details, deal_id one
+    deal. For money movements (deposits, withdrawals, P&L, fees) use
+    cap_account_history_transactions. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.accounts.history_activity(
@@ -663,8 +693,8 @@ async def cap_account_history_activity(
 
 @mcp.tool(title="Get transaction history", annotations=_READ_ONLY)
 async def cap_account_history_transactions(
-    from_date: FromDate = None,
-    to_date: ToDate = None,
+    from_date: HistoryFrom = None,
+    to_date: HistoryTo = None,
     last_period: LastPeriod = 600,
     type: Annotated[
         str | None,
@@ -678,7 +708,8 @@ async def cap_account_history_transactions(
 ) -> dict[str, Any]:
     """Get the account's money movements: deposits, withdrawals, realised trade P&L, overnight
     fees and other cash transactions. Covers the last 600 seconds by default; widen it with
-    last_period or from_date/to_date and filter with type. For a log of positions and orders use
+    last_period or from_date/to_date and filter with type. The broker returns at most 100 rows,
+    newest first: narrow the dates to see older ones. For a log of positions and orders use
     cap_account_history_activity. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
@@ -802,6 +833,16 @@ def _marked(result: dict[str, Any], *, placed: bool = False) -> dict[str, Any]:
     return with_account(result, environment=environment, account_id=account_id)
 
 
+def _preview_result(preview: Any) -> dict[str, Any]:
+    """The preview as tool output: failed checks carry the setting hint, then the account marker."""
+    result = preview_to_dict(preview, get_app().config.cap_preview_cache_ttl_s)
+    result["checks"] = [
+        c if c.get("passed", True) else {**c, "message": _hinted(str(c.get("message", "")))}
+        for c in result["checks"]
+    ]
+    return _marked(result)
+
+
 @mcp.tool(title="Preview position", annotations=_READ_ONLY)
 async def cap_trade_preview_position(
     epic: Epic,
@@ -817,11 +858,12 @@ async def cap_trade_preview_position(
     profit_amount: ProfitAmount = None,
 ) -> dict[str, Any]:
     """Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
-    daily order limit, size against the broker's dealing rules and the server's size limit.
-    Stops and limits are checked by the broker only on execute. Nothing is sent to the broker's
-    order book. If all_checks_passed is true, pass preview_id to cap_trade_execute_position; by default
-    a preview can be executed once and expires after about 2 minutes. For a pending
-    order use cap_trade_preview_working_order. The result names the account (demo/live)."""
+    daily order limit, market open (fails when the market is closed), size against the broker's
+    rules and the size limit. A stop or take-profit level cannot be combined with a distance or
+    amount for the same side. If all_checks_passed is true, pass preview_id to
+    cap_trade_execute_position; by default a preview executes once, expires after about 2
+    minutes and is tied to the account it was made on. For a pending order use
+    cap_trade_preview_working_order. The result names the account."""
     require_positive_size(size)
     app = get_app()
     await app.session.ensure_logged_in()
@@ -839,7 +881,7 @@ async def cap_trade_preview_position(
         profit_amount=profit_amount,
     )
     preview = await app.trading.preview_position(request)
-    return _marked(preview_to_dict(preview, app.config.cap_preview_cache_ttl_s))
+    return _preview_result(preview)
 
 
 @mcp.tool(title="Preview working order", annotations=_READ_ONLY)
@@ -860,11 +902,12 @@ async def cap_trade_preview_working_order(
     good_till_date: GoodTillDate = None,
 ) -> dict[str, Any]:
     """Check a working order (a pending LIMIT or STOP order that triggers at level) without
-    sending it. Runs the same checks as cap_trade_preview_position, with the server's
-    working-order size limit; level, stops and expiry are checked by the broker only on execute.
-    Nothing is sent to the broker's order book. If all_checks_passed is true, pass preview_id to
-    cap_trade_execute_working_order; by default a preview can be executed once and expires after
-    about 2 minutes. The result names the account (demo/live)."""
+    sending it. Same checks as cap_trade_preview_position with the working-order size limit, but
+    a closed market does not fail it. A stop or take-profit level cannot be combined with a
+    distance or amount for the same side. Nothing is sent to the broker. If all_checks_passed is
+    true, pass preview_id to cap_trade_execute_working_order; by default a preview executes once,
+    expires after about 2 minutes and is tied to the account it was made on. The result names
+    the account (demo/live)."""
     require_positive_size(size)
     app = get_app()
     await app.session.ensure_logged_in()
@@ -885,7 +928,7 @@ async def cap_trade_preview_working_order(
         good_till_date=good_till_date,
     )
     preview = await app.trading.preview_working_order(request)
-    return _marked(preview_to_dict(preview, app.config.cap_preview_cache_ttl_s))
+    return _preview_result(preview)
 
 
 # ============================================================
@@ -904,11 +947,11 @@ async def cap_trade_execute_position(
 ) -> dict[str, Any]:
     """Place a real market order on the configured account (demo or live) from a passing
     cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
-    passing preview (that is where the EPIC allowlist applies) and room under the open-position
-    limit; dry-run mode blocks it. A preview executes once by default. A TIMEOUT confirmation
-    is ambiguous: check cap_trade_positions_list before retrying. Returns dealReference, the confirmation and the account marker.
-    position_deal_id is present only when the order opened a new position; otherwise use
-    cap_trade_positions_list."""
+    passing preview and room under the open-position limit; dry-run mode blocks it. A preview
+    executes once by default. PREVIEW_CHECKS_FAILED: the preview failed its checks (listed);
+    PREVIEW_ACCOUNT_MISMATCH: it was made on another account. TIMEOUT is ambiguous: check
+    cap_trade_positions_list before retrying. Returns dealReference, the confirmation and the
+    account marker; position_deal_id only when a position was opened."""
     app = get_app()
     await app.session.ensure_logged_in()
     result = await app.trading.execute_position(
@@ -930,10 +973,11 @@ async def cap_trade_execute_working_order(
 ) -> dict[str, Any]:
     """Place a real working order (pending LIMIT/STOP) on the configured account (demo or live)
     from a passing cap_trade_preview_working_order preview. Needs confirm=true, trading enabled
-    and an unexpired preview whose checks passed (that is where the EPIC allowlist applies);
-    dry-run mode blocks it. By default a preview executes once (CAP_PREVIEW_REUSE); preview again to
-    place another order. A TIMEOUT confirmation is ambiguous: check cap_trade_orders_list before retrying. Returns
-    dealReference, the confirmation and the account marker."""
+    and an unexpired passing preview; dry-run mode blocks it. By default a preview executes once
+    (CAP_PREVIEW_REUSE). PREVIEW_CHECKS_FAILED: the preview failed its checks (listed);
+    PREVIEW_ACCOUNT_MISMATCH: it was made on another account. A TIMEOUT confirmation is
+    ambiguous: check cap_trade_orders_list before retrying. Returns dealReference, the
+    confirmation and the account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
     result = await app.trading.execute_working_order(
@@ -1012,16 +1056,19 @@ async def cap_trade_positions_amend(
         bool | None,
         Field(description="true makes the stop trailing (give stop_distance), false turns trailing off; omit to leave unchanged."),
     ] = None,
+    remove_stop: RemoveStop = False,
+    remove_profit: RemoveProfit = False,
     confirm: Confirm = False,
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Change the stop-loss and/or take-profit of an open position on the configured account.
-    Changes a real position. Pass at least one field to change (none is refused with
-    INVALID_REQUEST); only those are sent to the broker. There is no preview step and no
-    allowlist or size check; confirm=true and enabled trading are still required (dry-run mode
-    blocks it). For a pending order use cap_trade_orders_amend. Check the result with
-    cap_trade_positions_get. The result names the account (demo/live)."""
+    """Change the stop-loss and/or take-profit of a real open position. Pass at least one field
+    to change (none is refused with INVALID_REQUEST). The stop and take-profit you do not
+    mention are kept; remove_stop / remove_profit remove them. A trailing stop is kept on a
+    best effort basis (re-sent at the current distance). No preview, allowlist or size check; confirm=true
+    and enabled trading are required (dry-run mode blocks it). For a pending order use
+    cap_trade_orders_amend; check with cap_trade_positions_get. amend_request is what was sent;
+    the result names the account."""
     require_changes(
         {
             "stop_level": stop_level,
@@ -1030,6 +1077,8 @@ async def cap_trade_positions_amend(
             "profit_distance": profit_distance,
             "guaranteed_stop": guaranteed_stop,
             "trailing_stop": trailing_stop,
+            "remove_stop": remove_stop or None,
+            "remove_profit": remove_profit or None,
         },
         tool="cap_trade_positions_amend",
     )
@@ -1049,7 +1098,13 @@ async def cap_trade_positions_amend(
     if trailing_stop is not None:
         body["trailingStop"] = trailing_stop
     result = await app.trading.amend_position(
-        deal_id, body=body, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        deal_id,
+        body=body,
+        confirm=confirm,
+        wait=wait_for_confirm,
+        timeout_s=timeout_s,
+        remove_stop=remove_stop,
+        remove_profit=remove_profit,
     )
     return _marked(result, placed=True)
 
@@ -1076,16 +1131,19 @@ async def cap_trade_orders_amend(
         str | None,
         Field(description="New expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."),
     ] = None,
+    remove_stop: RemoveStop = False,
+    remove_profit: RemoveProfit = False,
     confirm: Confirm = False,
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Change a working order that has not triggered yet: its trigger level, expiry and/or
-    attached stop-loss and take-profit. Changes a real working order. Pass at least one
-    field to change (none is refused with INVALID_REQUEST); only those are sent to the broker.
-    There is no preview step and no allowlist or size check; confirm=true and enabled trading
-    are still required (dry-run mode blocks it). For an open position use cap_trade_positions_amend.
-    Check the result with cap_trade_orders_list. The result names the account (demo/live)."""
+    """Change a real working order that has not triggered yet: its trigger level, expiry, stop-loss
+    or take-profit. Pass at least one field to change (none is refused with INVALID_REQUEST).
+    Fields you do not mention are kept (a trailing stop becomes fixed); remove_stop /
+    remove_profit remove the stop or take-profit. No preview, allowlist or size check;
+    confirm=true and enabled trading are required (dry-run mode blocks it). For an open position
+    use cap_trade_positions_amend; check with cap_trade_orders_list. amend_request is what was
+    sent; the result names the account."""
     require_changes(
         {
             "level": level,
@@ -1094,6 +1152,8 @@ async def cap_trade_orders_amend(
             "profit_level": profit_level,
             "profit_distance": profit_distance,
             "good_till_date": good_till_date,
+            "remove_stop": remove_stop or None,
+            "remove_profit": remove_profit or None,
         },
         tool="cap_trade_orders_amend",
     )
@@ -1113,7 +1173,13 @@ async def cap_trade_orders_amend(
     if good_till_date is not None:
         body["goodTillDate"] = good_till_date
     result = await app.trading.amend_order(
-        deal_id, body=body, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        deal_id,
+        body=body,
+        confirm=confirm,
+        wait=wait_for_confirm,
+        timeout_s=timeout_s,
+        remove_stop=remove_stop,
+        remove_profit=remove_profit,
     )
     return _marked(result, placed=True)
 
@@ -1245,7 +1311,7 @@ async def cap_stream_prices(
         return {
             "error": "Streaming failed",
             "code": _error_code(e),
-            "message": str(e),
+            "message": _hinted(str(e)),
             "ticks_before_error": len(ticks),
         }
 
@@ -1309,7 +1375,7 @@ async def cap_stream_candles(
         return {
             "error": "Streaming failed",
             "code": _error_code(e),
-            "message": str(e),
+            "message": _hinted(str(e)),
             "bars_before_error": len(bars),
         }
 
@@ -1393,10 +1459,26 @@ async def cap_stream_alerts(
         return {
             "error": "Alert monitoring failed",
             "code": _error_code(e),
-            "message": str(e),
+            "message": _hinted(str(e)),
             "alerts_triggered": triggered_count,
             "triggered_alerts": triggered,
         }
+
+
+_SNAPSHOT_POSITION_KEYS = (
+    "deal_id", "epic", "direction", "size", "open_level", "current_price", "pnl", "currency",
+)  # fmt: skip
+
+
+def _portfolio_snapshot(snapshot: Any) -> dict[str, Any]:
+    """One SDK PortfolioSnapshot as tool output: the frozen keys only."""
+    return {
+        "timestamp": snapshot.timestamp,
+        "total_pnl": snapshot.total_pnl,
+        "positions": [
+            {k: row.get(k) for k in _SNAPSHOT_POSITION_KEYS} for row in snapshot.positions
+        ],
+    }
 
 
 @mcp.tool(title="Stream portfolio updates", annotations=_READ_ONLY)
@@ -1406,45 +1488,32 @@ async def cap_stream_portfolio(
         float, Field(description="Minimum seconds between snapshots (default 5).")
     ] = 5.0,
 ) -> dict[str, Any]:
-    """Subscribe to the markets of all open positions over a WebSocket for duration_s seconds
-    (default 30, max 600) and return timestamped snapshots, at most one per update_interval_s
-    (the last 20). Each snapshot lists only the positions' deal_id and epic, with no prices or
-    P&L; use cap_trade_positions_list for current P&L. Returns status no_positions when nothing
-    is open. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s.
-    Read-only."""
+    """Watch all open positions over a WebSocket for duration_s seconds (default 30, max 600) and
+    return timestamped snapshots: the first at once, then at most one per update_interval_s as
+    prices move (the last 20). Each snapshot has total_pnl and, per position, deal_id, epic,
+    direction, size, open_level, current_price (the closing-side price), pnl (the broker's
+    profit/loss) and currency. Returns status no_positions when nothing is open. Needs
+    CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s. Read-only;
+    errors come back in the result."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     app = get_app()
     await app.session.ensure_logged_in()
+    snapshots: list[dict[str, Any]] = []
+    deal_ids: set[Any] = set()
     try:
-        positions = (await app.trading.list_positions()).get("positions", [])
-        if not positions:
+        async for snapshot in app.stream.portfolio_snapshots(
+            duration=duration_s, interval=update_interval_s
+        ):
+            shaped = _portfolio_snapshot(snapshot)
+            deal_ids.update(p["deal_id"] for p in shaped["positions"])
+            snapshots.append(shaped)
+        if not snapshots:  # the SDK ends at once, without connecting, when nothing is open
             return {"status": "no_positions", "message": "No open positions.", "positions": []}
-        epics = [p.get("market", {}).get("epic") or p.get("epic") for p in positions]
-        epics = [e for e in epics if e]
-        snapshots: list[dict[str, Any]] = []
-        last = datetime.now(UTC)
-        async for _tick in app.stream.portfolio(epics, duration=duration_s):
-            now = datetime.now(UTC)
-            if (now - last).total_seconds() < update_interval_s:
-                continue
-            last = now
-            snapshots.append(
-                {
-                    "positions": [
-                        {
-                            "deal_id": p.get("position", {}).get("dealId") or p.get("dealId"),
-                            "epic": p.get("market", {}).get("epic") or p.get("epic"),
-                        }
-                        for p in positions
-                    ],
-                    "timestamp": now.isoformat(),
-                }
-            )
         return {
             "status": "completed",
             "duration_s": duration_s,
-            "positions_monitored": len(positions),
+            "positions_monitored": len(deal_ids),
             "snapshots_collected": len(snapshots),
             "snapshots": snapshots[-20:],
         }
@@ -1452,7 +1521,7 @@ async def cap_stream_portfolio(
         return {
             "error": "Portfolio streaming failed",
             "code": _error_code(e),
-            "message": str(e),
+            "message": _hinted(str(e)),
         }
 
 
@@ -1478,10 +1547,30 @@ async def cap_status_resource() -> dict[str, Any]:
     }
 
 
+def _orders_today(now: datetime) -> int:
+    """Orders counted today (UTC) in the SDK state file: the counter the daily limit checks.
+
+    One counter per state file, shared by demo and live; a count stored for another day is 0.
+    """
+    from capital_cli.core.state import get_state_store
+
+    return get_state_store().get_order_count(now.date().isoformat())
+
+
+def _next_utc_midnight(now: datetime) -> str:
+    midnight = datetime(now.year, now.month, now.day, tzinfo=UTC) + timedelta(days=1)
+    return midnight.isoformat().replace("+00:00", "Z")
+
+
+_LIMIT_NAMES = ("max_position_size", "max_working_order_size", "max_open_positions", "max_orders_per_day")
+
+
 @mcp.resource("cap://risk-policy")
 async def cap_risk_policy_resource() -> dict[str, Any]:
-    """Active risk-management policy."""
-    policy = get_app().risk_policy
+    """Active risk-management policy: limits with their source, today's order count, streaming."""
+    app = get_app()
+    policy = app.risk_policy
+    now = datetime.now(UTC)
     return {
         "trading_enabled": policy.allow_trading,
         "two_phase_execution": True,
@@ -1497,6 +1586,15 @@ async def cap_risk_policy_resource() -> dict[str, Any]:
             "max_open_positions": policy.max_open_positions,
             "max_orders_per_day": policy.max_orders_per_day,
         },
+        "limits_detail": {
+            name: {"value": getattr(policy, name), "source": policy.limit_sources[name]}
+            for name in _LIMIT_NAMES
+        },
+        "orders_today": _orders_today(now),
+        "orders_reset_at_utc": _next_utc_midnight(now),
+        "streaming_enabled": bool(app.config.cap_ws_enabled),
+        "preview_ttl_s": int(app.config.cap_preview_cache_ttl_s),
+        "environment": app.config.cap_env.value,
         "require_explicit_confirm": policy.require_explicit_confirm,
         "dry_run": policy.dry_run,
     }
@@ -2423,9 +2521,8 @@ async def live_portfolio_monitor(
     """
     Live portfolio monitor - Track open positions and their P&L over a monitoring window.
 
-    The portfolio stream reports only which positions are open (deal id and EPIC), with no
-    prices, so P&L is read from cap_trade_positions_list before and after the stream.
-    Flags when total P&L crosses the threshold.
+    The portfolio stream returns snapshots with each position's current price and the
+    broker's profit/loss, plus the total. Flags when total P&L crosses the threshold.
 
     Args:
         duration_minutes: Monitoring duration (default: 1 minute, max: 10 minutes)
@@ -2434,9 +2531,8 @@ async def live_portfolio_monitor(
     Workflow:
     1. Fetch current open positions and their P&L
     2. [STREAM] Hold the portfolio stream open for the duration
-    3. Compare its snapshots with the initial positions to detect changes
-    4. Re-read P&L from cap_trade_positions_list
-    5. Alert when P&L crosses threshold
+    3. Read prices and P&L from its snapshots; compare with the baseline to detect changes
+    4. Alert when total P&L crosses the threshold
 
     Note: Requires CAP_WS_ENABLED=true and active positions.
 
@@ -2461,24 +2557,24 @@ async def live_portfolio_monitor(
         "**Step 2: Note the Baseline**\n"
         "Keep the list of deal IDs and the total P&L from Step 1; the stream needs no EPICs "
         "(it takes them from your open positions).\n\n"
-        # SDK-0.8: revisit when the portfolio stream carries prices
         "**Step 3: [STREAM] Watch the Portfolio**\n"
         "Call `cap_stream_portfolio`:\n"
         f"- duration_s: {duration_minutes * 60}\n"
         "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
         "- update_interval_s: 5.0 (at most one snapshot every 5 seconds, the last 20 are returned)\n\n"
         "📊 **What the stream gives you:** the call stays open for the whole duration and "
-        "returns once, at the end. Each snapshot lists only the positions' `deal_id` and "
-        "`epic`: **no prices and no profit/loss**. If nothing is open it returns "
-        "`status: no_positions`. Use the stream only to detect changes: compare the "
+        "returns once, at the end. Each snapshot has a `timestamp`, the `total_pnl` and, per "
+        "position, `deal_id`, `epic`, `direction`, `size`, `open_level`, `current_price` (the "
+        "price the position would close at; may be null) and `pnl` (the broker's profit/loss, "
+        "in `currency`). If nothing is open it returns `status: no_positions`. Compare the "
         "snapshots with the baseline to see whether a position was opened or closed.\n\n"
         "**Step 3b: Read the P&L**\n"
-        "Profit/loss is NOT in the stream. Call `cap_trade_positions_list` again when the "
-        "stream returns (and in between if you can, by running the stream in several shorter "
-        "calls) and read each position's profit/loss from that result.\n"
-        f"- **Alert** when the total P&L from `cap_trade_positions_list` crosses ${alert_pnl_threshold:,.2f}\n\n"
+        "Take each position's `pnl` and the `total_pnl` from the LAST snapshot. A quiet market "
+        "sends no new snapshot, so the last one can be older than the end of the stream: show "
+        "its `timestamp`.\n"
+        f"- **Alert** when `total_pnl` crosses ${alert_pnl_threshold:,.2f}\n\n"
         "**Step 4: Display the Dashboard**\n"
-        "Format the latest `cap_trade_positions_list` figures as a portfolio summary:\n"
+        "Format the last snapshot as a portfolio summary:\n"
         "```\n"
         "💼 PORTFOLIO DASHBOARD\n"
         "═══════════════════════════════════════════════════════\n"
@@ -2490,7 +2586,7 @@ async def live_portfolio_monitor(
         "───────────────────────────────────────────────────────\n"
         "TOTAL P&L:                         +$337.30  | 🎯\n"
         "═══════════════════════════════════════════════════════\n"
-        "P&L as of: 14:32:18 (time of the cap_trade_positions_list call)\n"
+        "P&L as of: 14:32:18 (the snapshot's timestamp)\n"
         "```\n\n"
         "**Status Indicators:**\n"
         "- ✅ Winning (P&L > 0)\n"
@@ -2512,7 +2608,7 @@ async def live_portfolio_monitor(
         "3. 📊 **Position Details:** Call `cap_trade_positions_get` for specific position\n"
         "4. 🎯 **Adjust Stops:** Update stop losses on running positions\n\n"
         "**Important Notes:**\n"
-        "- 📊 P&L is the broker's figure from `cap_trade_positions_list`, as of the moment you read it\n"
+        "- 📊 P&L is the broker's figure, as of the snapshot's timestamp\n"
         "- 📊 The stream covers all open positions automatically\n"
         "- 🚫 Requires CAP_WS_ENABLED=true and active positions\n"
         f"- ⏱️ The stream stops after {duration_minutes} minutes\n"

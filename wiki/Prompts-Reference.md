@@ -21,9 +21,8 @@ previewed. It includes confirmation polling and proper error handling.
 
 Live portfolio monitor - Track open positions and their P&L over a monitoring window.
 
-The portfolio stream reports only which positions are open (deal id and EPIC), with no
-prices, so P&L is read from cap_trade_positions_list before and after the stream.
-Flags when total P&L crosses the threshold.
+The portfolio stream returns snapshots with each position's current price and the
+broker's profit/loss, plus the total. Flags when total P&L crosses the threshold.
 
 | Argument | Required |
 | --- | --- |

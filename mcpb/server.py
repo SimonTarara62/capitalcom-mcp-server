@@ -105,6 +105,7 @@ def prepare_environment(env=os.environ) -> None:
     if not _blank(form["CAP_MCPB_DEFAULT_ACCOUNT_ID"]):
         env["CAP_DEFAULT_ACCOUNT_ID"] = form["CAP_MCPB_DEFAULT_ACCOUNT_ID"].strip()
     env["CAPCTL_STATE_FILE"] = _state_file()
+    env["CAPITALCOM_MCP_BUNDLE"] = "1"  # not a CAP_* name: tells the server to name form fields
     _remove_stale_temp_files()
     handle, empty_env_file = tempfile.mkstemp(prefix=_TEMP_PREFIX, suffix=".env")
     os.close(handle)

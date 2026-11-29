@@ -27,14 +27,16 @@ does not need trading to be enabled. Check the new balance with cap_account_list
 
 Get the account's activity log: positions opened and closed, orders placed, amended or
 cancelled. Covers the last 600 seconds by default; use last_period or from_date/to_date for
-other periods, detailed=true for full details and deal_id for one deal. For money movements
-(deposits, withdrawals, P&L, fees) use cap_account_history_transactions. Read-only.
+other periods: up to 31 days per call, fetched a day at a time, newest first (no to_date =
+now, no from_date = one day before to_date). detailed=true gives full details, deal_id one
+deal. For money movements (deposits, withdrawals, P&L, fees) use
+cap_account_history_transactions. Read-only.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `from_date` | string | no | `None` | Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00. |
-| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00. |
-| `last_period` | integer | no | `600` | Look-back window in seconds ending now (default 600). Use from_date/to_date for older periods. |
+| `from_date` | string | no | `None` | Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
+| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
+| `last_period` | integer | no | `600` | Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods. |
 | `detailed` | boolean | no | `False` | true asks the broker for the full details of each activity. |
 | `deal_id` | string | no | `None` | Only return activity for this deal id. |
 
@@ -44,14 +46,15 @@ other periods, detailed=true for full details and deal_id for one deal. For mone
 
 Get the account's money movements: deposits, withdrawals, realised trade P&L, overnight
 fees and other cash transactions. Covers the last 600 seconds by default; widen it with
-last_period or from_date/to_date and filter with type. For a log of positions and orders use
+last_period or from_date/to_date and filter with type. The broker returns at most 100 rows,
+newest first: narrow the dates to see older ones. For a log of positions and orders use
 cap_account_history_activity. Read-only.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `from_date` | string | no | `None` | Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00. |
-| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00. |
-| `last_period` | integer | no | `600` | Look-back window in seconds ending now (default 600). Use from_date/to_date for older periods. |
+| `from_date` | string | no | `None` | Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
+| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
+| `last_period` | integer | no | `600` | Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods. |
 | `type` | string | no | `None` | Transaction type to filter by, passed to the broker as given (e.g. DEPOSIT, WITHDRAWAL, TRADE, SWAP); omit for all types. |
 
 ### `cap_account_list`
@@ -317,12 +320,13 @@ the result.
 
 **Stream portfolio updates** · Read-only
 
-Subscribe to the markets of all open positions over a WebSocket for duration_s seconds
-(default 30, max 600) and return timestamped snapshots, at most one per update_interval_s
-(the last 20). Each snapshot lists only the positions' deal_id and epic, with no prices or
-P&L; use cap_trade_positions_list for current P&L. Returns status no_positions when nothing
-is open. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s.
-Read-only.
+Watch all open positions over a WebSocket for duration_s seconds (default 30, max 600) and
+return timestamped snapshots: the first at once, then at most one per update_interval_s as
+prices move (the last 20). Each snapshot has total_pnl and, per position, deal_id, epic,
+direction, size, open_level, current_price (the closing-side price), pnl (the broker's
+profit/loss) and currency. Returns status no_positions when nothing is open. Needs
+CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s. Read-only;
+errors come back in the result.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -383,11 +387,11 @@ use cap_trade_confirm_get. Read-only.
 
 Place a real market order on the configured account (demo or live) from a passing
 cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
-passing preview (that is where the EPIC allowlist applies) and room under the open-position
-limit; dry-run mode blocks it. A preview executes once by default. A TIMEOUT confirmation
-is ambiguous: check cap_trade_positions_list before retrying. Returns dealReference, the confirmation and the account marker.
-position_deal_id is present only when the order opened a new position; otherwise use
-cap_trade_positions_list.
+passing preview and room under the open-position limit; dry-run mode blocks it. A preview
+executes once by default. PREVIEW_CHECKS_FAILED: the preview failed its checks (listed);
+PREVIEW_ACCOUNT_MISMATCH: it was made on another account. TIMEOUT is ambiguous: check
+cap_trade_positions_list before retrying. Returns dealReference, the confirmation and the
+account marker; position_deal_id only when a position was opened.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -402,10 +406,11 @@ cap_trade_positions_list.
 
 Place a real working order (pending LIMIT/STOP) on the configured account (demo or live)
 from a passing cap_trade_preview_working_order preview. Needs confirm=true, trading enabled
-and an unexpired preview whose checks passed (that is where the EPIC allowlist applies);
-dry-run mode blocks it. By default a preview executes once (CAP_PREVIEW_REUSE); preview again to
-place another order. A TIMEOUT confirmation is ambiguous: check cap_trade_orders_list before retrying. Returns
-dealReference, the confirmation and the account marker.
+and an unexpired passing preview; dry-run mode blocks it. By default a preview executes once
+(CAP_PREVIEW_REUSE). PREVIEW_CHECKS_FAILED: the preview failed its checks (listed);
+PREVIEW_ACCOUNT_MISMATCH: it was made on another account. A TIMEOUT confirmation is
+ambiguous: check cap_trade_orders_list before retrying. Returns dealReference, the
+confirmation and the account marker.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -418,12 +423,13 @@ dealReference, the confirmation and the account marker.
 
 **Amend working order** · Changes state (destructive)
 
-Change a working order that has not triggered yet: its trigger level, expiry and/or
-attached stop-loss and take-profit. Changes a real working order. Pass at least one
-field to change (none is refused with INVALID_REQUEST); only those are sent to the broker.
-There is no preview step and no allowlist or size check; confirm=true and enabled trading
-are still required (dry-run mode blocks it). For an open position use cap_trade_positions_amend.
-Check the result with cap_trade_orders_list. The result names the account (demo/live).
+Change a real working order that has not triggered yet: its trigger level, expiry, stop-loss
+or take-profit. Pass at least one field to change (none is refused with INVALID_REQUEST).
+Fields you do not mention are kept (a trailing stop becomes fixed); remove_stop /
+remove_profit remove the stop or take-profit. No preview, allowlist or size check;
+confirm=true and enabled trading are required (dry-run mode blocks it). For an open position
+use cap_trade_positions_amend; check with cap_trade_orders_list. amend_request is what was
+sent; the result names the account.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -434,6 +440,8 @@ Check the result with cap_trade_orders_list. The result names the account (demo/
 | `profit_level` | number | no | `None` | New take-profit price level. Alternative to profit_distance. |
 | `profit_distance` | number | no | `None` | New take-profit distance, in price units. Alternative to profit_level. |
 | `good_till_date` | string | no | `None` | New expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00. |
+| `remove_stop` | boolean | no | `False` | true removes the stop-loss; cannot be combined with a new stop_level or stop_distance. |
+| `remove_profit` | boolean | no | `False` | true removes the take-profit; cannot be combined with a new profit_level or profit_distance. |
 | `confirm` | boolean | no | `False` | Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED. |
 | `wait_for_confirm` | boolean | no | `True` | Wait for the broker's deal confirmation before returning (default true); the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT. |
 | `timeout_s` | number | no | `15.0` | Seconds to wait for the confirmation (default 15). TIMEOUT does not mean the request failed; reconcile before retrying. |
@@ -470,12 +478,13 @@ _No parameters._
 
 **Amend position** · Changes state (destructive)
 
-Change the stop-loss and/or take-profit of an open position on the configured account.
-Changes a real position. Pass at least one field to change (none is refused with
-INVALID_REQUEST); only those are sent to the broker. There is no preview step and no
-allowlist or size check; confirm=true and enabled trading are still required (dry-run mode
-blocks it). For a pending order use cap_trade_orders_amend. Check the result with
-cap_trade_positions_get. The result names the account (demo/live).
+Change the stop-loss and/or take-profit of a real open position. Pass at least one field
+to change (none is refused with INVALID_REQUEST). The stop and take-profit you do not
+mention are kept; remove_stop / remove_profit remove them. A trailing stop is kept on a
+best effort basis (re-sent at the current distance). No preview, allowlist or size check; confirm=true
+and enabled trading are required (dry-run mode blocks it). For a pending order use
+cap_trade_orders_amend; check with cap_trade_positions_get. amend_request is what was sent;
+the result names the account.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -486,6 +495,8 @@ cap_trade_positions_get. The result names the account (demo/live).
 | `profit_distance` | number | no | `None` | New take-profit distance from the current price, in price units. Alternative to profit_level. |
 | `guaranteed_stop` | boolean | no | `None` | true switches to a guaranteed stop, false to a normal one; omit to leave unchanged. |
 | `trailing_stop` | boolean | no | `None` | true makes the stop trailing (give stop_distance), false turns trailing off; omit to leave unchanged. |
+| `remove_stop` | boolean | no | `False` | true removes the stop-loss; cannot be combined with a new stop_level or stop_distance. |
+| `remove_profit` | boolean | no | `False` | true removes the take-profit; cannot be combined with a new profit_level or profit_distance. |
 | `confirm` | boolean | no | `False` | Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED. |
 | `wait_for_confirm` | boolean | no | `True` | Wait for the broker's deal confirmation before returning (default true); the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT. |
 | `timeout_s` | number | no | `15.0` | Seconds to wait for the confirmation (default 15). TIMEOUT does not mean the request failed; reconcile before retrying. |
@@ -536,11 +547,12 @@ _No parameters._
 **Preview position** · Read-only
 
 Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
-daily order limit, size against the broker's dealing rules and the server's size limit.
-Stops and limits are checked by the broker only on execute. Nothing is sent to the broker's
-order book. If all_checks_passed is true, pass preview_id to cap_trade_execute_position; by default
-a preview can be executed once and expires after about 2 minutes. For a pending
-order use cap_trade_preview_working_order. The result names the account (demo/live).
+daily order limit, market open (fails when the market is closed), size against the broker's
+rules and the size limit. A stop or take-profit level cannot be combined with a distance or
+amount for the same side. If all_checks_passed is true, pass preview_id to
+cap_trade_execute_position; by default a preview executes once, expires after about 2
+minutes and is tied to the account it was made on. For a pending order use
+cap_trade_preview_working_order. The result names the account.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -561,11 +573,12 @@ order use cap_trade_preview_working_order. The result names the account (demo/li
 **Preview working order** · Read-only
 
 Check a working order (a pending LIMIT or STOP order that triggers at level) without
-sending it. Runs the same checks as cap_trade_preview_position, with the server's
-working-order size limit; level, stops and expiry are checked by the broker only on execute.
-Nothing is sent to the broker's order book. If all_checks_passed is true, pass preview_id to
-cap_trade_execute_working_order; by default a preview can be executed once and expires after
-about 2 minutes. The result names the account (demo/live).
+sending it. Same checks as cap_trade_preview_position with the working-order size limit, but
+a closed market does not fail it. A stop or take-profit level cannot be combined with a
+distance or amount for the same side. Nothing is sent to the broker. If all_checks_passed is
+true, pass preview_id to cap_trade_execute_working_order; by default a preview executes once,
+expires after about 2 minutes and is tied to the account it was made on. The result names
+the account (demo/live).
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

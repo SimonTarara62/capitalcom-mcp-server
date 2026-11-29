@@ -102,6 +102,8 @@ async def test_amend_position_builds_body(client, fake_app):
         confirm=True,
         wait=True,
         timeout_s=15.0,
+        remove_stop=False,
+        remove_profit=False,
     )
 
 
@@ -117,6 +119,8 @@ async def test_amend_order_builds_body(client, fake_app):
         confirm=True,
         wait=True,
         timeout_s=15.0,
+        remove_stop=False,
+        remove_profit=False,
     )
 
 
@@ -337,8 +341,93 @@ async def test_amend_position_sends_false_flag(client, fake_app, flag):
     )
     key = "trailingStop" if flag == "trailing_stop" else "guaranteedStop"
     fake_app.trading.amend_position.assert_awaited_once_with(
-        "d1", body={key: False}, confirm=True, wait=True, timeout_s=15.0
+        "d1", body={key: False}, confirm=True, wait=True, timeout_s=15.0,
+        remove_stop=False, remove_profit=False,
     )
+
+
+_AMEND = [("cap_trade_positions_amend", "amend_position"), ("cap_trade_orders_amend", "amend_order")]
+
+
+@pytest.mark.parametrize(("tool", "service"), _AMEND)
+@pytest.mark.parametrize("flag", ["remove_stop", "remove_profit"])
+async def test_amend_remove_flag_alone_is_a_change_and_reaches_the_sdk(
+    client, fake_app, tool, service, flag
+):
+    getattr(fake_app.trading, service).return_value = {"dealReference": "o_8"}
+    await client.call_tool(tool, {"deal_id": "d1", flag: True, "confirm": True})
+    expected = {"remove_stop": False, "remove_profit": False, flag: True}
+    getattr(fake_app.trading, service).assert_awaited_once_with(
+        "d1", body={}, confirm=True, wait=True, timeout_s=15.0, **expected
+    )
+
+
+@pytest.mark.parametrize(("tool", "service"), _AMEND)
+async def test_amend_remove_flags_false_are_not_a_change(client, fake_app, tool, service):
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError, match=r"^INVALID_REQUEST: "):
+        await client.call_tool(
+            tool, {"deal_id": "d1", "remove_stop": False, "remove_profit": False, "confirm": True}
+        )
+    getattr(fake_app.trading, service).assert_not_awaited()
+
+
+@pytest.mark.parametrize(("tool", "service"), _AMEND)
+async def test_amend_result_passes_the_sent_request_through(client, fake_app, tool, service):
+    sent = {"stopLevel": 1.0, "profitLevel": 3.0}
+    getattr(fake_app.trading, service).return_value = {"dealReference": "o_8", "amend_request": sent}
+    data = (await client.call_tool(tool, {"deal_id": "d1", "stop_level": 1.0, "confirm": True})).data
+    assert data["amend_request"] == sent
+
+
+@pytest.mark.parametrize(("tool", "service"), _AMEND)
+async def test_amend_remove_with_a_new_value_is_refused_by_the_sdk(client, fake_app, tool, service):
+    from capital_cli.core.errors import CapitalCLIError, ErrorCode
+    from fastmcp.exceptions import ToolError
+
+    message = "remove_stop cannot be combined with a new stop (stopLevel, stopDistance or stopAmount)."
+    getattr(fake_app.trading, service).side_effect = CapitalCLIError(
+        ErrorCode.INVALID_REQUEST, message
+    )
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool(
+            tool, {"deal_id": "d1", "stop_level": 1.0, "remove_stop": True, "confirm": True}
+        )
+    assert str(exc.value) == f"INVALID_REQUEST: {message}"
+
+
+def _preview_with(**fields):
+    stub = _preview_stub()
+
+    async def preview(req):
+        p = await stub(req)
+        for k, v in fields.items():
+            setattr(p, k, v)
+        return p
+
+    return preview
+
+
+@pytest.mark.parametrize("tool", ["cap_trade_preview_position", "cap_trade_preview_working_order"])
+async def test_preview_passes_suggested_size_through_when_set(client, fake_app, tool):
+    fake_app.trading.preview_position = _preview_with(suggested_size=0.5)
+    fake_app.trading.preview_working_order = _preview_with(suggested_size=0.5)
+    args = {"epic": "GOLD", "direction": "BUY", "size": 0.49}
+    if tool == "cap_trade_preview_working_order":
+        args |= {"type": "LIMIT", "level": 1.0}
+    data = (await client.call_tool(tool, args)).data
+    assert data["suggested_size"] == 0.5
+
+
+async def test_preview_without_suggested_size_has_no_such_key(client, fake_app):
+    fake_app.trading.preview_position = _preview_with(suggested_size=None)
+    data = (
+        await client.call_tool(
+            "cap_trade_preview_position", {"epic": "GOLD", "direction": "BUY", "size": 1}
+        )
+    ).data
+    assert "suggested_size" not in data
 
 
 async def test_preview_without_created_at_reports_zero(client, fake_app):

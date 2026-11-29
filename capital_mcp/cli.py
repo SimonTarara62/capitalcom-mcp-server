@@ -106,6 +106,21 @@ def _redact(value: str | None) -> str:
     return value[:2] + "***" if len(value) > 2 else "***"
 
 
+_LIMITS = (
+    "cap_max_position_size", "cap_max_working_order_size",
+    "cap_max_open_positions", "cap_max_orders_per_day",
+)  # fmt: skip
+
+
+def _limit_lines(cfg, width: int) -> list[str]:
+    """One line per risk limit: its effective value and whether it is the CAP_ENV default."""
+    limits = cfg.effective_limits
+    return [
+        f"  {name.removeprefix('cap_'):<{width}} = {limits[name]['value']} ({limits[name]['source']})"
+        for name in _LIMITS
+    ]
+
+
 def cmd_doctor(args: argparse.Namespace) -> int:
     from capital_cli.core.errors import ConfigMissingError
 
@@ -129,6 +144,9 @@ def cmd_doctor(args: argparse.Namespace) -> int:
     print(f"  CAP_ALLOWED_EPICS= {cfg.cap_allowed_epics or '(none)'}")
     print(f"  preview_reuse    = {cfg.cap_preview_reuse.value}")
     print(f"  base_url         = {cfg.base_url}")
+    print("Risk limits (default = the CAP_ENV default; set = configured)")
+    for line in _limit_lines(cfg, 22):
+        print(line)
     if getattr(args, "login", False):
         try:
             result = _try_login()
@@ -166,10 +184,8 @@ def _print_config_view(cfg) -> None:
     print(f"  CAP_WS_ENABLED         = {cfg.cap_ws_enabled}")
     print(f"  CAP_DRY_RUN            = {cfg.cap_dry_run}")
     print(f"  CAP_PREVIEW_REUSE      = {cfg.cap_preview_reuse.value}")
-    print(f"  max_position_size      = {cfg.cap_max_position_size}")
-    print(f"  max_working_order_size = {cfg.cap_max_working_order_size}")
-    print(f"  max_open_positions     = {cfg.cap_max_open_positions}")
-    print(f"  max_orders_per_day     = {cfg.cap_max_orders_per_day}")
+    for line in _limit_lines(cfg, 22):
+        print(line)
     print(f"  require_confirm        = {cfg.cap_require_explicit_confirm}")
     env_file = os.environ.get("CAP_ENV_FILE")
     print(f"  credentials source     = {_creds_source(env_file)}")
