@@ -224,6 +224,14 @@ def test_setup_always_points_at_default_env_file(monkeypatch, tmp_path, capsys):
     assert f"this entry reads {default}; run `capitalcom-mcp init` to create it." in out
 
 
+def test_setup_missing_custom_env_file_names_init_path(monkeypatch, tmp_path, capsys):
+    _no_default_env(monkeypatch, tmp_path)
+    custom = tmp_path / "mine" / ".env"
+    cli.main(["setup", "--client", "cursor", "--env-file", str(custom)])
+    out = capsys.readouterr().out
+    assert f"run `capitalcom-mcp init --path {custom}` to create it." in out
+
+
 def test_setup_default_env_found_message(monkeypatch, tmp_path, capsys):
     env = tmp_path / ".env"
     env.write_text("x=1\n")

@@ -140,6 +140,8 @@ def _load_existing(path: Path, raw: bytes) -> dict[str, Any]:
         )
     try:
         doc = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_reject_constant)
+    except RecursionError as exc:
+        raise SetupError(f"{path} is nested too deeply to read safely; not touching it.") from exc
     except ValueError as exc:
         raise SetupError(
             f"{path} is not plain valid JSON ({exc}); not touching it. "
@@ -217,6 +219,8 @@ def merge_into_file(
     try:
         text = json.dumps(doc, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
         data = text.encode("utf-8")
+    except RecursionError as exc:
+        raise SetupError(f"{path} is nested too deeply to write back safely; not touching it.") from exc
     except (ValueError, UnicodeError) as exc:
         raise SetupError(
             f"{path} contains values that cannot be written back safely ({exc}); "

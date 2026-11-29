@@ -251,3 +251,27 @@ def test_links_never_carry_credentials():
         assert "CAP_API" not in link
         assert "CAP_API" not in str(cs.decode_link(link))
         assert "env" not in cs.decode_link(link)
+
+
+def test_too_deeply_nested_existing_file_is_refused_untouched(tmp_path):
+    path = tmp_path / "c.json"
+    raw = ("[" * 100000 + "]" * 100000).encode()
+    path.write_bytes(raw)
+    with pytest.raises(cs.SetupError):
+        cs.merge_into_file(path, "cursor", {"command": "uvx"}, force=False, now=datetime(2026, 1, 1))
+    assert path.read_bytes() == raw
+    assert [p.name for p in tmp_path.iterdir()] == ["c.json"]
+
+
+def test_nesting_that_only_breaks_serialising_is_refused_untouched(tmp_path, monkeypatch):
+    path = tmp_path / "c.json"
+    path.write_text('{"other": 1}\n')
+
+    def boom(*args, **kwargs):
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(cs.json, "dumps", boom)
+    with pytest.raises(cs.SetupError):
+        cs.merge_into_file(path, "cursor", {"command": "uvx"}, force=False, now=datetime(2026, 1, 1))
+    assert path.read_text() == '{"other": 1}\n'
+    assert [p.name for p in tmp_path.iterdir()] == ["c.json"]

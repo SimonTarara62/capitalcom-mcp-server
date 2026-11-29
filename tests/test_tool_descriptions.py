@@ -88,6 +88,20 @@ async def test_epic_parameters_point_at_market_search(client):
                 assert "cap_market_search" in spec["description"], (name, pname)
 
 
+async def test_preview_tools_say_the_single_use_rule_is_a_default(client):
+    tools = await _tools(client)
+    previews = [n for n in tools if n.startswith("cap_trade_preview_")]
+    assert len(previews) == 2
+    for name in previews:
+        assert "by default" in tools[name].description, name
+
+
+async def test_market_id_and_alerts_point_at_market_search(client):
+    tools = await _tools(client)
+    for tool, pname in (("cap_market_sentiment", "market_id"), ("cap_stream_alerts", "alerts")):
+        assert "cap_market_search" in _params(tools[tool])[pname]["description"], (tool, pname)
+
+
 @pytest.mark.parametrize(("a", "b"), PAIRS)
 async def test_pairs_name_each_other(client, a, b):
     tools = await _tools(client)

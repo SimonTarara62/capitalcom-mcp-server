@@ -273,3 +273,22 @@ def test_mcpb_is_not_shipped_in_wheel_or_sdist():
     assert setuptools_cfg["packages"] == ["capital_mcp"]
     assert not any(key in setuptools_cfg for key in ("package-data", "include-package-data"))
     assert not (ROOT / "MANIFEST.in").exists()
+
+
+def test_stale_bundle_temp_files_are_removed_and_fresh_ones_kept(monkeypatch, tmp_path):
+    import time
+
+    monkeypatch.setattr("tempfile.tempdir", str(tmp_path))
+    old = tmp_path / "capitalcom-mcp-bundle-old.env"
+    fresh = tmp_path / "capitalcom-mcp-bundle-fresh.env"
+    other = tmp_path / "unrelated-old.env"
+    for f in (old, fresh, other):
+        f.write_text("")
+    stale = time.time() - 2 * 86400
+    os.utime(old, (stale, stale))
+    os.utime(other, (stale, stale))
+    _prepared_config(BLANK, monkeypatch)
+    assert not old.exists()
+    assert fresh.exists() and other.exists()
+    created = Path(os.environ["CAP_ENV_FILE"])
+    assert created.name.startswith("capitalcom-mcp-bundle-") and created.parent == tmp_path

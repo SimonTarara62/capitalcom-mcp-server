@@ -131,7 +131,7 @@ Get the full details of one market by EPIC: instrument data, dealing rules (min/
 size, size increment, stop distances) and a snapshot with the current bid/offer and market
 status. Use it before a preview to pick a valid size and stops; use cap_market_search when
 you only know the name and cap_market_prices for history. The fetch tool returns the same
-data for clients that require that tool name. Read-only.
+market details wrapped in the document shape that client expects. Read-only.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -279,10 +279,10 @@ active_account_id.
 
 Watch up to 40 EPICs over a WebSocket and report ticks whose mid price ((bid+offer)/2) is
 at or above (ABOVE) or at or below (BELOW) each alert's level; a level already passed hits
-on the first tick. Holds the call open for duration_s seconds (default 30, max 600).
-Monitoring only: it never places, amends or closes anything. Needs CAP_WS_ENABLED=true, and
-your client's tool timeout must exceed duration_s. Read-only; errors come back in the
-result.
+on the first tick. Holds the call open for up to duration_s seconds (default 30, max 600);
+with auto_close=true it returns once every alert has triggered. Monitoring only: it never
+places, amends or closes anything. Needs CAP_WS_ENABLED=true, and your client's tool timeout
+must exceed duration_s. Read-only; errors come back in the result.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -380,8 +380,8 @@ use cap_trade_confirm_get. Read-only.
 Place a real market order on the configured account (demo or live) from a passing
 cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
 preview whose checks passed (that is where the EPIC allowlist applies) and room under the
-open-position limit; dry-run mode blocks it. A preview executes once; preview again to trade
-again. A TIMEOUT confirmation is ambiguous: check cap_trade_positions_list before retrying.
+open-position limit; dry-run mode blocks it. By default a preview executes once (CAP_PREVIEW_REUSE);
+preview again to trade again. A TIMEOUT confirmation is ambiguous: check cap_trade_positions_list before retrying.
 Returns dealReference, the confirmation and the account marker.
 
 | Parameter | Type | Required | Default | Description |
@@ -398,8 +398,8 @@ Returns dealReference, the confirmation and the account marker.
 Place a real working order (pending LIMIT/STOP) on the configured account (demo or live)
 from a passing cap_trade_preview_working_order preview. Needs confirm=true, trading enabled
 and an unexpired preview whose checks passed (that is where the EPIC allowlist applies);
-dry-run mode blocks it. A preview executes once; preview again to place another order. A
-TIMEOUT confirmation is ambiguous: check cap_trade_orders_list before retrying. Returns
+dry-run mode blocks it. By default a preview executes once (CAP_PREVIEW_REUSE); preview again to
+place another order. A TIMEOUT confirmation is ambiguous: check cap_trade_orders_list before retrying. Returns
 dealReference, the confirmation and the account marker.
 
 | Parameter | Type | Required | Default | Description |
@@ -414,9 +414,10 @@ dealReference, the confirmation and the account marker.
 **Amend working order** · Changes state (destructive)
 
 Change a working order that has not triggered yet: its trigger level, expiry and/or
-attached stop-loss and take-profit. Only the fields you pass are sent to the broker; nothing
-is previewed or checked locally. Needs confirm=true and trading enabled (dry-run mode blocks
-it); the EPIC allowlist is not applied. For an open position use cap_trade_positions_amend.
+attached stop-loss and take-profit. Changes a real working order. Pass at least one
+field to change; only those are sent to the broker. There is no preview step and no allowlist
+or size check; confirm=true and enabled trading are still required (dry-run mode blocks it).
+For an open position use cap_trade_positions_amend.
 Check the result with cap_trade_orders_list.
 
 | Parameter | Type | Required | Default | Description |
@@ -436,7 +437,7 @@ Check the result with cap_trade_orders_list.
 
 **Cancel working order** · Changes state (destructive)
 
-Cancel a working order that has not triggered yet, on the configured account. Needs
+Cancel a real working order that has not triggered yet, on the configured account. Needs
 confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
 applied. To exit an open position, use cap_trade_positions_close instead. A TIMEOUT
 confirmation is ambiguous: check cap_trade_orders_list before retrying.
@@ -464,9 +465,9 @@ _No parameters._
 **Amend position** · Changes state (destructive)
 
 Change the stop-loss and/or take-profit of an open position on the configured account.
-Only the fields you pass are sent to the broker; nothing is previewed or checked locally.
-Needs confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
-applied. For a pending order use cap_trade_orders_amend. Check the result with
+Changes a real position. Pass at least one field to change; only those are sent to the
+broker. There is no preview step and no allowlist or size check; confirm=true and enabled
+trading are still required (dry-run mode blocks it). For a pending order use cap_trade_orders_amend. Check the result with
 cap_trade_positions_get.
 
 | Parameter | Type | Required | Default | Description |
@@ -530,8 +531,8 @@ _No parameters._
 Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
 daily order limit, size against the broker's dealing rules and the server's size limit.
 Stops and limits are checked by the broker only on execute. Nothing is sent to the broker's
-order book. If all_checks_passed is true, pass preview_id to cap_trade_execute_position; a
-preview can be executed once and expires after about 2 minutes by default. For a pending
+order book. If all_checks_passed is true, pass preview_id to cap_trade_execute_position; by default
+a preview can be executed once and expires after about 2 minutes. For a pending
 order use cap_trade_preview_working_order. The result names the account (demo/live).
 
 | Parameter | Type | Required | Default | Description |
@@ -556,8 +557,8 @@ Check a working order (a pending LIMIT or STOP order that triggers at level) wit
 sending it. Runs the same checks as cap_trade_preview_position, with the server's
 working-order size limit; level, stops and expiry are checked by the broker only on execute.
 Nothing is sent to the broker's order book. If all_checks_passed is true, pass preview_id to
-cap_trade_execute_working_order; a preview can be executed once and expires after about 2
-minutes by default. The result names the account (demo/live).
+cap_trade_execute_working_order; by default a preview can be executed once and expires after
+about 2 minutes. The result names the account (demo/live).
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

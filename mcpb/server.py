@@ -9,6 +9,10 @@ is read. Credential helper commands (CAP_*_CMD) are removed for the same reason.
 import atexit
 import os
 import tempfile
+import time
+from pathlib import Path
+
+_TEMP_PREFIX = "capitalcom-mcp-bundle-"
 
 
 def _blank(value: str | None) -> bool:
@@ -17,6 +21,20 @@ def _blank(value: str | None) -> bool:
 
 def _text(env, name: str, default: str) -> str:
     return default if _blank(env.get(name)) else env[name].strip()
+
+
+def _remove_stale_temp_files(max_age_s: float = 86400) -> None:
+    """Delete this bundle's own empty env files left behind by an earlier run killed by SIGTERM."""
+    try:
+        cutoff = time.time() - max_age_s
+        for path in Path(tempfile.gettempdir()).glob(_TEMP_PREFIX + "*.env"):
+            try:
+                if path.is_file() and not path.is_symlink() and path.stat().st_mtime < cutoff:
+                    path.unlink()
+            except OSError:
+                pass
+    except OSError:
+        pass
 
 
 def prepare_environment(env=os.environ) -> None:
@@ -28,7 +46,8 @@ def prepare_environment(env=os.environ) -> None:
     trading = _text(env, "CAP_ALLOW_TRADING", "").lower() == "true"  # anything else stays off
     env["CAP_ALLOW_TRADING"] = "true" if trading else "false"
     env["CAP_ALLOWED_EPICS"] = _text(env, "CAP_ALLOWED_EPICS", "")
-    handle, empty_env_file = tempfile.mkstemp(prefix="capitalcom-mcp-empty-", suffix=".env")
+    _remove_stale_temp_files()
+    handle, empty_env_file = tempfile.mkstemp(prefix=_TEMP_PREFIX, suffix=".env")
     os.close(handle)
     atexit.register(os.unlink, empty_env_file)
     env["CAP_ENV_FILE"] = empty_env_file

@@ -15,6 +15,7 @@ import argparse
 import getpass
 import json
 import os
+import shlex
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -309,10 +310,12 @@ def cmd_setup(args: argparse.Namespace) -> int:
     if env_path.is_file():
         print(f"\nCredentials: this entry reads {env_path} (found).")
     else:
-        print(
-            f"\nCredentials: this entry reads {env_path}; "
-            "run `capitalcom-mcp init` to create it."
+        init_cmd = (
+            "capitalcom-mcp init"
+            if args.env_file is None
+            else f"capitalcom-mcp init --path {shlex.quote(str(env_path))}"
         )
+        print(f"\nCredentials: this entry reads {env_path}; run `{init_cmd}` to create it.")
     return 0
 
 
