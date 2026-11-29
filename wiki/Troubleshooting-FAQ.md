@@ -58,8 +58,10 @@ confirm with `uvx capitalcom-mcp config` that `CAP_WS_ENABLED = True`. See
 Another process of the same user is holding the SDK state file (it stores
 previews and session state). The file is shared by every server instance and
 by the SDK's own CLI, so a second client, a script or a running `capctl`
-command can hold it. Wait a moment and retry. If no other process is running
-and it persists, remove the lock file named in the message.
+command can hold it. The SDK waits about 10 seconds for the lock before failing and takes
+over a lock older than about 5 seconds, so wait a moment and retry. If no
+other process is running and it persists, remove the lock file named in the
+message.
 
 ## A trade returned `TIMEOUT` — what do I do?
 

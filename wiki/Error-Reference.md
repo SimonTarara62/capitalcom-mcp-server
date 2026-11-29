@@ -27,23 +27,23 @@ Errors from broker-backed tools reach the client as `<CODE>: <message>`, for exa
 
 | Code | Meaning |
 | --- | --- |
-| `CONFIG_MISSING` | Required credentials (API key, identifier or password) are not configured. |
-| `CONFIG_INVALID` | A configuration value is present but invalid. |
+| `CONFIG_MISSING` | Required credentials (`CAP_API_KEY`, `CAP_IDENTIFIER`, `CAP_API_PASSWORD`) are not configured. |
+| `CONFIG_INVALID` | A configuration value is present but invalid, or a `CAP_*_CMD` credential command failed. |
 | `TRADING_DISABLED` | Trading is switched off; set `CAP_ALLOW_TRADING=true` to enable it. |
 | `DRY_RUN_ENABLED` | Dry-run mode is on, so executions are refused; set `CAP_DRY_RUN=false` to allow them. |
 | `CONFIRM_REQUIRED` | The call needs explicit confirmation; call the tool again with `confirm=true`. |
-| `EPIC_NOT_ALLOWED` | The instrument is not in `CAP_ALLOWED_EPICS`. |
-| `RISK_LIMIT` | The request exceeds a configured risk limit, such as the maximum position size or open-position count. |
-| `SESSION_EXPIRED` | The broker session or its token expired or could not be established. |
-| `SESSION_NOT_INITIALIZED` | There is no logged-in session (or WebSocket connection) to use yet. |
-| `AUTH_FAILED` | The broker rejected the credentials or token (HTTP 401/403). |
+| `EPIC_NOT_ALLOWED` | Reserved by the SDK for an instrument outside `CAP_ALLOWED_EPICS`; today such a preview fails its `epic_allowed` check and executing it returns `PREVIEW_CHECKS_FAILED`. |
+| `RISK_LIMIT` | The account already holds the maximum number of open positions (`CAP_MAX_OPEN_POSITIONS`). |
+| `SESSION_EXPIRED` | The broker session could not be established or kept, or the WebSocket stream is unavailable (streaming disabled with `CAP_WS_ENABLED` off, or not connected). |
+| `SESSION_NOT_INITIALIZED` | There is no logged-in session yet ("Not logged in"). |
+| `AUTH_FAILED` | The broker answered 401 or 403, even after one automatic re-login on read requests. |
 | `RATE_LIMITED_LOCAL` | The local rate limiter could not grant a request slot in time; slow down and retry. |
-| `BROKER_REJECTED` | Capital.com rejected the request (for example invalid parameters or a refused order). |
-| `UPSTREAM_ERROR` | The Capital.com API returned an error, or the request failed after its retries (timeouts included). |
+| `BROKER_REJECTED` | Reserved by the SDK for broker rejections; these currently surface as `UPSTREAM_ERROR` with the HTTP status in the message. |
+| `UPSTREAM_ERROR` | The Capital.com API returned an HTTP error response (including broker rejections, shown as `HTTP 4xx: ...`), or the request failed after its retries (timeouts included), or the WebSocket connection failed. |
 | `UPSTREAM_TIMEOUT` | Reserved by the SDK for an upstream timeout; request timeouts currently surface as `UPSTREAM_ERROR`. |
 | `PREVIEW_NOT_FOUND` | No preview exists with that id. |
 | `PREVIEW_EXPIRED` | The preview is older than its lifetime (`CAP_PREVIEW_CACHE_TTL_S`); create a new one. |
-| `PREVIEW_CHECKS_FAILED` | The preview's safety checks did not all pass, so it cannot be executed. |
+| `PREVIEW_CHECKS_FAILED` | The preview's safety checks did not all pass (for example the size limit or the allowlist), so it cannot be executed. |
 | `PREVIEW_ALREADY_USED` | The preview was already executed; create a new preview to trade again. |
 | `INVALID_REQUEST` | Reserved by the SDK for arguments that fail validation. |
 | `NOT_FOUND` | Reserved by the SDK for a requested item that does not exist. |
