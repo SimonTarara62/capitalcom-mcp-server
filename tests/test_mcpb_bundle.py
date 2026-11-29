@@ -160,7 +160,8 @@ def test_hint_titles_match_the_manifest_form():
 
     assert set(BUNDLE_FORM_FIELDS) == {
         "CAP_MAX_ORDERS_PER_DAY", "CAP_MAX_POSITION_SIZE", "CAP_MAX_WORKING_ORDER_SIZE",
-        "CAP_MAX_OPEN_POSITIONS", "CAP_WS_ENABLED",
+        "CAP_MAX_OPEN_POSITIONS", "CAP_WS_ENABLED", "CAP_ALLOW_TRADING", "CAP_ALLOWED_EPICS",
+        "CAP_DEFAULT_ACCOUNT_ID",
     }  # fmt: skip
     for setting, (key, title) in BUNDLE_FORM_FIELDS.items():
         assert MANIFEST["user_config"][key]["title"] == title, setting

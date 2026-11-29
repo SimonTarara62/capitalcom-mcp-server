@@ -288,8 +288,8 @@ at or above (ABOVE) or at or below (BELOW) each alert's level; a level already p
 on the first tick. Waits up to duration_s seconds (default 30, max 600); auto_close=true
 returns once every alert has triggered. Returns at most 100 triggered_alerts (truncated=true
 when more fired; alerts_triggered counts all). Monitoring only: it never trades. Needs
-CAP_WS_ENABLED=true; your client's tool timeout must exceed duration_s. Read-only; errors
-come back in the result.
+CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your client's tool
+timeout must exceed duration_s. Errors are returned as data.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -304,9 +304,9 @@ come back in the result.
 Stream live OHLC bars for up to 40 EPICs at one or more resolutions over a WebSocket and
 return them when the stream ends. Holds the call open for duration_s seconds (default 30,
 max 600; make several calls for longer), keeps at most one bar per EPIC and resolution per update_interval_s
-and returns the last 100. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed
-duration_s. For historical candles use cap_market_prices. Read-only; errors come back in
-the result.
+and returns the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
+Live streaming); your client's tool timeout must exceed duration_s. For historical candles
+use cap_market_prices. Read-only; errors come back in the result.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -324,9 +324,9 @@ Watch all open positions over a WebSocket for duration_s seconds (default 30, ma
 return timestamped snapshots: the first at once, then at most one per update_interval_s as
 prices move (the last 20). Each has total_pnl and, per position, deal_id, epic, direction,
 size, open_level, current_price (closing side), pnl (the broker's) and currency;
-positions_monitored counts those open at the start. Returns status no_positions when nothing
-is open. Needs CAP_WS_ENABLED=true; your client's tool timeout must exceed duration_s.
-Read-only; errors come back in the result.
+positions_monitored counts those open at the start; status no_positions when nothing is
+open. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); the tool
+timeout must exceed duration_s. Errors are returned as data.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -340,8 +340,9 @@ Read-only; errors come back in the result.
 Stream live bid/offer ticks for up to 40 EPICs over a WebSocket and return them when the
 stream ends. Holds the call open for duration_s seconds (default 30, max 600; make several
 calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
-Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s. For one
-current price use cap_market_get. Read-only; errors come back in the result.
+Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your
+client's tool timeout must exceed duration_s. For one current price use cap_market_get.
+Read-only; errors are returned as data.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -385,13 +386,13 @@ use cap_trade_confirm_get. Read-only.
 
 **Execute previewed position** · Changes state (destructive)
 
-Place a real market order on the configured account (demo or live) from a passing
-cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
-passing preview and room under the open-position limit; dry-run mode blocks it. A preview
-executes once by default. PREVIEW_CHECKS_FAILED: the preview failed its checks (listed);
-PREVIEW_ACCOUNT_MISMATCH: it was made on another account. TIMEOUT is ambiguous: check
-cap_trade_positions_list before retrying. Returns dealReference, the confirmation and the
-account marker; position_deal_id only when a position was opened.
+Place a real market order on the configured account from an unexpired, passing
+cap_trade_preview_position preview. Needs confirm=true, trading on and room under the
+open-position limit; dry-run blocks it. Allowlist, daily and size limits are checked again
+with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes once by
+default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
+TIMEOUT is ambiguous: check cap_trade_positions_list before retrying. Returns dealReference,
+the confirmation, the account and position_deal_id when a position opened.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -405,12 +406,12 @@ account marker; position_deal_id only when a position was opened.
 **Execute previewed working order** · Changes state (destructive)
 
 Place a real working order (pending LIMIT/STOP) on the configured account (demo or live)
-from a passing cap_trade_preview_working_order preview. Needs confirm=true, trading enabled
-and an unexpired passing preview; dry-run mode blocks it. By default a preview executes once
-(CAP_PREVIEW_REUSE). PREVIEW_CHECKS_FAILED: the preview failed its checks (listed);
-PREVIEW_ACCOUNT_MISMATCH: it was made on another account. A TIMEOUT confirmation is
-ambiguous: check cap_trade_orders_list before retrying. Returns dealReference, the
-confirmation and the account marker.
+from an unexpired, passing cap_trade_preview_working_order preview. Needs confirm=true and
+trading on; dry-run blocks it. Allowlist, daily and working-order size limits are checked
+again with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). By default a preview
+executes once. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
+account. TIMEOUT is ambiguous: check cap_trade_orders_list before retrying. Returns
+dealReference, the confirmation and the account marker.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -423,13 +424,13 @@ confirmation and the account marker.
 
 **Amend working order** · Changes state (destructive)
 
-Change a real working order that has not triggered yet: its trigger level, expiry, stop-loss
-or take-profit. Pass at least one field to change (none is refused with INVALID_REQUEST).
-Fields you do not mention are kept (a trailing stop becomes fixed); remove_stop /
-remove_profit remove the stop or take-profit. No preview, allowlist or size check;
-confirm=true and enabled trading are required (dry-run mode blocks it). For an open position
-use cap_trade_positions_amend; check with cap_trade_orders_list. amend_request is what was
-sent; the result names the account.
+Change a real working order that has not triggered yet: trigger level, expiry, stop-loss or
+take-profit. Give at least one field. Fields you do not mention are kept (a trailing stop
+becomes fixed); remove_stop / remove_profit remove a side. A side held as a distance must
+be restated (stop_distance / profit_distance) or removed, else INVALID_REQUEST and nothing
+is sent. No preview, allowlist or size check; needs confirm=true and trading on (dry-run
+blocks it). For an open position use cap_trade_positions_amend; check with
+cap_trade_orders_list. amend_request is what was sent.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -439,7 +440,7 @@ sent; the result names the account.
 | `stop_distance` | number | no | `None` | New stop-loss distance, in price units. Alternative to stop_level. |
 | `profit_level` | number | no | `None` | New take-profit price level. Alternative to profit_distance. |
 | `profit_distance` | number | no | `None` | New take-profit distance, in price units. Alternative to profit_level. |
-| `good_till_date` | string | no | `None` | New expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00. |
+| `good_till_date` | string | no | `None` | New expiry date-time in UTC, ISO 8601, e.g. 2026-12-31T23:59:00. |
 | `remove_stop` | boolean | no | `False` | true removes the stop-loss; cannot be combined with a new stop_level or stop_distance. |
 | `remove_profit` | boolean | no | `False` | true removes the take-profit; cannot be combined with a new profit_level or profit_distance. |
 | `confirm` | boolean | no | `False` | Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED. |
@@ -490,12 +491,12 @@ the result names the account.
 | --- | --- | --- | --- | --- |
 | `deal_id` | string | **yes** | — | Deal id of an open position, from cap_trade_positions_list. |
 | `stop_level` | number | no | `None` | New stop-loss price level. Alternative to stop_distance. |
-| `stop_distance` | number | no | `None` | New stop-loss distance from the current price, in price units. Alternative to stop_level. |
+| `stop_distance` | number | no | `None` | New stop-loss distance in price units, from the reference price the broker uses (a test saw the open level). Alternative to stop_level. |
 | `profit_level` | number | no | `None` | New take-profit price level. Alternative to profit_distance. |
-| `profit_distance` | number | no | `None` | New take-profit distance from the current price, in price units. Alternative to profit_level. |
+| `profit_distance` | number | no | `None` | New take-profit distance in price units, from the reference price the broker uses (a test saw the open level). Alternative to profit_level. |
 | `guaranteed_stop` | boolean | no | `None` | true switches to a guaranteed stop, false to a normal one; omit to leave unchanged. |
 | `trailing_stop` | boolean | no | `None` | true makes the stop trailing (give stop_distance), false turns trailing off; omit to leave unchanged. |
-| `remove_stop` | boolean | no | `False` | true removes the stop-loss; cannot be combined with a new stop_level or stop_distance. |
+| `remove_stop` | boolean | no | `False` | true removes the stop-loss; cannot be combined with a new stop_level or stop_distance, nor with guaranteed_stop or trailing_stop. |
 | `remove_profit` | boolean | no | `False` | true removes the take-profit; cannot be combined with a new profit_level or profit_distance. |
 | `confirm` | boolean | no | `False` | Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED. |
 | `wait_for_confirm` | boolean | no | `True` | Wait for the broker's deal confirmation before returning (default true); the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT. |
@@ -528,7 +529,7 @@ it; cap_trade_positions_list shows all of them at once. Read-only.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `deal_id` | string | **yes** | — | Deal id of an open position, from cap_trade_positions_list or a deal confirmation (dealId). |
+| `deal_id` | string | **yes** | — | The position id: from cap_trade_positions_list or the position_deal_id of an execute result; not the confirmation's dealId (that is the order id). |
 
 ### `cap_trade_positions_list`
 
@@ -595,7 +596,7 @@ the account (demo/live).
 | `profit_level` | number | no | `None` | Take-profit price level. Alternative to profit_distance and profit_amount. |
 | `profit_distance` | number | no | `None` | Take-profit distance from the current price, in price units. Alternative to profit_level and profit_amount. |
 | `profit_amount` | number | no | `None` | Take-profit given as the profit amount in the account currency. Alternative to profit_level and profit_distance. |
-| `good_till_date` | string | no | `None` | Optional expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00. |
+| `good_till_date` | string | no | `None` | Optional expiry date-time in UTC, ISO 8601, e.g. 2026-12-31T23:59:00. |
 
 
 ## Watchlists

@@ -82,8 +82,13 @@ BUNDLE_FORM_FIELDS: dict[str, tuple[str, str]] = {
     "CAP_MAX_WORKING_ORDER_SIZE": ("cap_max_order_size", "Max order size"),
     "CAP_MAX_OPEN_POSITIONS": ("cap_max_open_positions", "Max open positions"),
     "CAP_WS_ENABLED": ("cap_ws_enabled", "Live streaming"),
+    "CAP_ALLOW_TRADING": ("cap_allow_trading", "Allow trading"),
+    "CAP_ALLOWED_EPICS": ("cap_allowed_epics", "Allowed EPICs"),
+    "CAP_DEFAULT_ACCOUNT_ID": ("cap_default_account_id", "Default account ID"),
 }
-_MONEY_LIMITS = frozenset(BUNDLE_FORM_FIELDS) - {"CAP_WS_ENABLED"}
+# Settings whose hint also says, on live, that the account is real money: the limits and the
+# two trading gates.
+_MONEY_LIMITS = frozenset(BUNDLE_FORM_FIELDS) - {"CAP_WS_ENABLED", "CAP_DEFAULT_ACCOUNT_ID"}
 _REAL_MONEY = "This is a real-money account."
 
 
@@ -101,7 +106,8 @@ def setting_hint(message: str, *, in_bundle: bool, live: bool, scan: str | None 
     """`message` plus where to change the setting(s) it names.
 
     In the bundle: one sentence naming the install-form field(s). On live, a message that
-    names a limit also says the account is real money (in or out of the bundle). Setting
+    names a limit or a trading gate (CAP_ALLOW_TRADING, CAP_ALLOWED_EPICS) also says the
+    account is real money (in or out of the bundle). Setting
     names are looked for in `scan` (default: `message`); a caller passes only the server's
     own text there, so a name inside caller- or broker-supplied text never adds a hint.
     """

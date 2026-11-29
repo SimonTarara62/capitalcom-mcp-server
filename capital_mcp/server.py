@@ -68,7 +68,8 @@ WHAT YOU CAN DO
 - Positions/orders (read): cap_trade_positions_list/get, cap_trade_orders_list.
 - cap_market_prices returns 50 compact candles by default (format="full" for
   the bid/ask candles).
-- Live data (WebSocket; needs CAP_WS_ENABLED; streams default to 30 s, max 600 s): cap_stream_prices (ticks),
+- Live data (WebSocket; needs CAP_WS_ENABLED, in the Claude Desktop extension Live
+  streaming; streams default to 30 s, max 600 s): cap_stream_prices (ticks),
   cap_stream_candles (OHLC bars), cap_stream_alerts (price-level crossings),
   cap_stream_portfolio (open positions with prices and P&L).
 
@@ -130,27 +131,41 @@ def _hinted(message: str, *, scan: str | None = None) -> str:
 
 
 # Preview checks whose message quotes caller input (the EPIC), so a setting name in it
-# says nothing about a setting.
-_CALLER_TEXT_CHECKS = frozenset({"epic_allowed"})
+# says nothing about a setting. Their hint is decided by rule: the setting the check enforces.
+_CALLER_TEXT_CHECKS = {"epic_allowed": "CAP_ALLOWED_EPICS"}
+
+# SDK refusals whose whole text the SDK writes itself, so the settings it names are scanned.
+_HINTED_CODES = frozenset(
+    {ErrorCode.RISK_LIMIT, ErrorCode.STREAMING_DISABLED, ErrorCode.TRADING_DISABLED,
+     ErrorCode.CONFIG_INVALID}
+)  # fmt: skip
+
+
+def _check_scan(check: Any, message: Any) -> str:
+    """The text a failed preview check contributes to the hint scan."""
+    return _CALLER_TEXT_CHECKS.get(check, str(message))
 
 
 def _error_message(exc: BaseException) -> str:
     """The text of `exc` for a client, with the setting hint where the SDK names a setting.
 
-    Only refusals whose text the SDK writes itself are hinted (open-position limit, failed
-    preview checks, streaming off); broker errors and validation errors quote outside text.
+    Only refusals whose text the SDK writes itself are hinted (limits, failed preview checks,
+    trading off, streaming off, an invalid configuration); a refusal over the allowlist is
+    hinted by rule. Broker errors and validation errors quote outside text.
     """
     if not isinstance(exc, CapitalCLIError):
         return str(exc)
     if exc.code == ErrorCode.PREVIEW_CHECKS_FAILED:
         failed = exc.details.get("failed_checks") if isinstance(exc.details, dict) else None
         scan = " ".join(
-            str(f.get("message", ""))
+            _check_scan(f.get("check"), f.get("message", ""))
             for f in failed or []
-            if isinstance(f, dict) and f.get("check") not in _CALLER_TEXT_CHECKS
+            if isinstance(f, dict)
         )
         return _hinted(exc.message, scan=scan)
-    if exc.code in (ErrorCode.RISK_LIMIT, ErrorCode.STREAMING_DISABLED):
+    if exc.code == ErrorCode.EPIC_NOT_ALLOWED:
+        return _hinted(exc.message, scan="CAP_ALLOWED_EPICS")
+    if exc.code in _HINTED_CODES:
         return _hinted(exc.message)
     return exc.message
 
@@ -373,13 +388,22 @@ RemoveStop = Annotated[
     bool,
     Field(description="true removes the stop-loss; cannot be combined with a new stop_level or stop_distance."),
 ]
+PositionRemoveStop = Annotated[
+    bool,
+    Field(
+        description=(
+            "true removes the stop-loss; cannot be combined with a new stop_level or "
+            "stop_distance, nor with guaranteed_stop or trailing_stop."
+        )
+    ),
+]
 RemoveProfit = Annotated[
     bool,
     Field(description="true removes the take-profit; cannot be combined with a new profit_level or profit_distance."),
 ]
 GoodTillDate = Annotated[
     str | None,
-    Field(description="Optional expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."),
+    Field(description="Optional expiry date-time in UTC, ISO 8601, e.g. 2026-12-31T23:59:00."),
 ]
 
 
@@ -408,11 +432,12 @@ def _refuse_pinned_account(app: Any, requested: str) -> None:
     """Refuse a switch that CAP_DEFAULT_ACCOUNT_ID would undo on the next call."""
     pinned = _pinned_account(app)
     if pinned and pinned != requested:
-        raise ToolError(
-            f"INVALID_REQUEST: this server is pinned to account {pinned} by "
+        message = (
+            f"this server is pinned to account {pinned} by "
             f"CAP_DEFAULT_ACCOUNT_ID; switching to {requested} would be undone by the next "
             "call. Change or unset CAP_DEFAULT_ACCOUNT_ID to use another account."
         )
+        raise ToolError(f"INVALID_REQUEST: {_hinted(message, scan='CAP_DEFAULT_ACCOUNT_ID')}")
 
 
 @mcp.tool(title="Log in", annotations=_STATE_CHANGE)
@@ -786,7 +811,12 @@ async def cap_trade_positions_list() -> dict[str, Any]:
 async def cap_trade_positions_get(
     deal_id: Annotated[
         str,
-        Field(description="Deal id of an open position, from cap_trade_positions_list or a deal confirmation (dealId)."),
+        Field(
+            description=(
+                "The position id: from cap_trade_positions_list or the position_deal_id of an "
+                "execute result; not the confirmation's dealId (that is the order id)."
+            )
+        ),
     ],
 ) -> dict[str, Any]:
     """Get one open position by deal id, with its direction, size, open level, stop and limit
@@ -853,10 +883,21 @@ async def cap_trade_confirm_wait(
 
 
 def _marked(result: dict[str, Any], *, placed: bool = False) -> dict[str, Any]:
-    """Add the account marker (environment + current account id, read at call time)."""
+    """Add the account marker (environment + current account id, read at call time).
+
+    With ``placed`` the broker action is already done: a failure reading the session status
+    falls back to the result's own ``active_account_id`` (else None) instead of an error.
+    """
     app = get_app()
     environment = app.config.cap_env.value
-    account_id = app.session.get_status().account_id
+    if placed:
+        try:
+            account_id = app.session.get_status().account_id
+        except Exception:  # noqa: BLE001 - never turn a completed broker action into an error
+            logger.warning("Could not read the session status for the account marker", exc_info=True)
+            account_id = result.get("active_account_id")
+    else:
+        account_id = app.session.get_status().account_id
     if placed and "account" in result:
         # The order is already placed at this point: never turn that into a tool
         # error over a key collision; keep the SDK result and add the marker aside.
@@ -870,8 +911,13 @@ def _preview_result(preview: Any) -> dict[str, Any]:
     result = preview_to_dict(preview, get_app().config.cap_preview_cache_ttl_s)
     result["checks"] = [
         c
-        if c.get("passed", True) or c.get("check") in _CALLER_TEXT_CHECKS
-        else {**c, "message": _hinted(str(c.get("message", "")))}
+        if c.get("passed", True)
+        else {
+            **c,
+            "message": _hinted(
+                str(c.get("message", "")), scan=_check_scan(c.get("check"), c.get("message", ""))
+            ),
+        }
         for c in result["checks"]
     ]
     return _marked(result)
@@ -970,6 +1016,102 @@ async def cap_trade_preview_working_order(
 # ============================================================
 
 
+def _risk_engine() -> Any:
+    """The SDK risk engine whose guards the execute and amend calls run (patched in tests)."""
+    from capital_cli.core.risk import get_risk_engine
+
+    return get_risk_engine()
+
+
+def _sdk_guards_pass(config: Any, confirm: bool) -> bool:
+    """True when the SDK's first mutation guards pass: trading on, no dry-run, confirmation.
+
+    While one of them fails, the SDK refuses with its own error (TRADING_DISABLED,
+    DRY_RUN_ENABLED, CONFIRM_REQUIRED) before anything else, so the server's own checks
+    never run ahead of those.
+    """
+    if not config.cap_allow_trading or config.cap_dry_run:
+        return False
+    return bool(confirm) or not config.cap_require_explicit_confirm
+
+
+_UNCHECKABLE_PREVIEW = (
+    "this preview cannot be re-checked against the current limits. Create a new preview."
+)
+
+
+def _recheck_preview_limits(app: Any, preview_id: str, *, confirm: bool, working_order: bool) -> None:
+    """Refuse a stored preview that the CURRENT allowlist, daily limit or size limit forbids.
+
+    The SDK's execute guard re-checks only trading, dry-run, confirm, the stored checks, the
+    account and the open-position limit, so a preview made earlier (or before a restart with
+    tighter settings) could pass the daily, allowlist or size limit. This runs right before
+    the SDK's execute and only reads: the preview stays unclaimed and nothing is written.
+
+    Wherever the SDK would refuse first (guards not passed, preview missing or expired, failed
+    checks, another account, the wrong kind, already executed) this returns without a
+    refusal of its own, so the caller gets the SDK's error exactly as before.
+    """
+    engine = _risk_engine()
+    config = engine.config
+    if not _sdk_guards_pass(config, confirm):
+        return
+    preview = engine.state.load_preview(preview_id)
+    if preview is None:
+        # Not in the state file. The SDK's accessor answers from this process's cache, or
+        # raises PREVIEW_NOT_FOUND / PREVIEW_EXPIRED: the SDK guard's own next error. With no
+        # stored record it writes nothing to the state file.
+        preview = engine.get_preview(preview_id)
+    elif preview.is_expired(config.cap_preview_cache_ttl_s):
+        return  # the SDK raises PREVIEW_EXPIRED itself
+    if not preview.all_checks_passed:
+        return  # PREVIEW_CHECKS_FAILED
+    active = app.session.account_id
+    if preview.account_id and active and preview.account_id != active:
+        return  # PREVIEW_ACCOUNT_MISMATCH
+    request = preview.normalized_request
+    if not isinstance(request, dict):
+        raise CapitalCLIError(ErrorCode.RISK_LIMIT, _UNCHECKABLE_PREVIEW)
+    if ("type" in request) != working_order:
+        return  # the SDK refuses the wrong kind (INVALID_REQUEST)
+    if config.preview_single_use and preview.executed_at is not None:
+        return  # PREVIEW_ALREADY_USED (after the SDK's open-position check, as before)
+    epic, size = request.get("epic"), request.get("size")
+    if (
+        not isinstance(epic, str)
+        or not epic.strip()
+        or isinstance(size, bool)
+        or not isinstance(size, int | float)
+        or not math.isfinite(size)
+        or size <= 0
+    ):
+        raise CapitalCLIError(ErrorCode.RISK_LIMIT, _UNCHECKABLE_PREVIEW)
+    if not config.is_epic_allowed(epic):
+        raise CapitalCLIError(
+            ErrorCode.EPIC_NOT_ALLOWED,
+            f"{epic} is not in the allowed markets (CAP_ALLOWED_EPICS). "
+            "Create a new preview after changing the setting.",
+        )
+    count = engine.state.get_order_count(datetime.now(UTC).date().isoformat())
+    if not isinstance(count, int) or isinstance(count, bool):
+        raise CapitalCLIError(ErrorCode.RISK_LIMIT, _UNCHECKABLE_PREVIEW)
+    daily = config.cap_max_orders_per_day
+    if count >= daily:
+        raise CapitalCLIError(
+            ErrorCode.RISK_LIMIT,
+            f"Daily order limit reached ({count}/{daily} today, resets at 00:00 UTC). "
+            "The limit is set by CAP_MAX_ORDERS_PER_DAY.",
+        )
+    if working_order:
+        limit, setting = config.cap_max_working_order_size, "CAP_MAX_WORKING_ORDER_SIZE"
+    else:
+        limit, setting = config.cap_max_position_size, "CAP_MAX_POSITION_SIZE"
+    if size > limit:
+        raise CapitalCLIError(
+            ErrorCode.RISK_LIMIT, f"Size {size} exceeds the limit of {limit} set by {setting}."
+        )
+
+
 @mcp.tool(title="Execute previewed position", annotations=_DESTRUCTIVE)
 async def cap_trade_execute_position(
     preview_id: Annotated[
@@ -979,15 +1121,16 @@ async def cap_trade_execute_position(
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Place a real market order on the configured account (demo or live) from a passing
-    cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
-    passing preview and room under the open-position limit; dry-run mode blocks it. A preview
-    executes once by default. PREVIEW_CHECKS_FAILED: the preview failed its checks (listed);
-    PREVIEW_ACCOUNT_MISMATCH: it was made on another account. TIMEOUT is ambiguous: check
-    cap_trade_positions_list before retrying. Returns dealReference, the confirmation and the
-    account marker; position_deal_id only when a position was opened."""
+    """Place a real market order on the configured account from an unexpired, passing
+    cap_trade_preview_position preview. Needs confirm=true, trading on and room under the
+    open-position limit; dry-run blocks it. Allowlist, daily and size limits are checked again
+    with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes once by
+    default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
+    TIMEOUT is ambiguous: check cap_trade_positions_list before retrying. Returns dealReference,
+    the confirmation, the account and position_deal_id when a position opened."""
     app = get_app()
     await app.session.ensure_logged_in()
+    _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=False)
     result = await app.trading.execute_position(
         preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
@@ -1006,14 +1149,15 @@ async def cap_trade_execute_working_order(
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
     """Place a real working order (pending LIMIT/STOP) on the configured account (demo or live)
-    from a passing cap_trade_preview_working_order preview. Needs confirm=true, trading enabled
-    and an unexpired passing preview; dry-run mode blocks it. By default a preview executes once
-    (CAP_PREVIEW_REUSE). PREVIEW_CHECKS_FAILED: the preview failed its checks (listed);
-    PREVIEW_ACCOUNT_MISMATCH: it was made on another account. A TIMEOUT confirmation is
-    ambiguous: check cap_trade_orders_list before retrying. Returns dealReference, the
-    confirmation and the account marker."""
+    from an unexpired, passing cap_trade_preview_working_order preview. Needs confirm=true and
+    trading on; dry-run blocks it. Allowlist, daily and working-order size limits are checked
+    again with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). By default a preview
+    executes once. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
+    account. TIMEOUT is ambiguous: check cap_trade_orders_list before retrying. Returns
+    dealReference, the confirmation and the account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
+    _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=True)
     result = await app.trading.execute_working_order(
         preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
@@ -1073,14 +1217,24 @@ async def cap_trade_positions_amend(
     ] = None,
     stop_distance: Annotated[
         float | None,
-        Field(description="New stop-loss distance from the current price, in price units. Alternative to stop_level."),
+        Field(
+            description=(
+                "New stop-loss distance in price units, from the reference price the broker uses "
+                "(a test saw the open level). Alternative to stop_level."
+            )
+        ),
     ] = None,
     profit_level: Annotated[
         float | None, Field(description="New take-profit price level. Alternative to profit_distance.")
     ] = None,
     profit_distance: Annotated[
         float | None,
-        Field(description="New take-profit distance from the current price, in price units. Alternative to profit_level."),
+        Field(
+            description=(
+                "New take-profit distance in price units, from the reference price the broker "
+                "uses (a test saw the open level). Alternative to profit_level."
+            )
+        ),
     ] = None,
     guaranteed_stop: Annotated[
         bool | None,
@@ -1090,7 +1244,7 @@ async def cap_trade_positions_amend(
         bool | None,
         Field(description="true makes the stop trailing (give stop_distance), false turns trailing off; omit to leave unchanged."),
     ] = None,
-    remove_stop: RemoveStop = False,
+    remove_stop: PositionRemoveStop = False,
     remove_profit: RemoveProfit = False,
     confirm: Confirm = False,
     wait_for_confirm: WaitForConfirm = True,
@@ -1147,6 +1301,54 @@ async def cap_trade_positions_amend(
     return _marked(result, placed=True)
 
 
+_ORDER_SIDES = (
+    # (side named in the refusal, distance key, level key, the new-value keys, tool parameter, remove flag)
+    ("stop", "stopDistance", "stopLevel", ("stopLevel", "stopDistance"), "stop_distance", "remove_stop"),
+    ("take-profit", "profitDistance", "profitLevel", ("profitLevel", "profitDistance"), "profit_distance",
+     "remove_profit"),
+)  # fmt: skip
+
+
+async def _refuse_dropped_order_distances(
+    app: Any, deal_id: str, *, body: dict[str, Any], confirm: bool, remove_stop: bool, remove_profit: bool
+) -> None:
+    """Refuse an order amend that would silently remove a distance-based stop or take-profit.
+
+    The SDK's merge carries only stopLevel / profitLevel over, so a side that the caller does
+    not touch and that the order holds as a distance (stopDistance / profitDistance, no level)
+    would be dropped. One extra read of the working orders, made only where the SDK would
+    itself go on to read and send; elsewhere the SDK's own refusal comes first.
+    """
+    removed = {"remove_stop": remove_stop, "remove_profit": remove_profit}
+    untouched = [
+        side for side in _ORDER_SIDES if not removed[side[5]] and not any(k in body for k in side[3])
+    ]
+    if not untouched:
+        return
+    if any(removed[side[5]] and any(k in body for k in side[3]) for side in _ORDER_SIDES):
+        return  # the SDK refuses remove + new value on one side (INVALID_REQUEST)
+    if not _sdk_guards_pass(_risk_engine().config, confirm):
+        return
+    listing = await app.trading.list_orders()
+    current = None
+    for item in (listing or {}).get("workingOrders") or []:
+        data = item.get("workingOrderData") if isinstance(item, dict) else None
+        if isinstance(data, dict) and data.get("dealId") == deal_id:
+            current = data
+            break
+    if current is None:
+        return  # the SDK reports NOT_FOUND
+    for name, distance_key, level_key, _keys, parameter, remove in untouched:
+        distance = current.get(distance_key)
+        if distance is None or current.get(level_key) is not None:
+            continue
+        shown = abs(distance) if isinstance(distance, int | float) and not isinstance(distance, bool) else distance
+        raise ToolError(
+            f"INVALID_REQUEST: this order's {name} is set as a distance ({shown}), which an amend "
+            f"would remove. Pass {parameter} again, or {remove}=true."
+        )
+
+
 @mcp.tool(title="Amend working order", annotations=_DESTRUCTIVE)
 async def cap_trade_orders_amend(
     deal_id: OrderDealId,
@@ -1167,7 +1369,7 @@ async def cap_trade_orders_amend(
     ] = None,
     good_till_date: Annotated[
         str | None,
-        Field(description="New expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."),
+        Field(description="New expiry date-time in UTC, ISO 8601, e.g. 2026-12-31T23:59:00."),
     ] = None,
     remove_stop: RemoveStop = False,
     remove_profit: RemoveProfit = False,
@@ -1175,13 +1377,13 @@ async def cap_trade_orders_amend(
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Change a real working order that has not triggered yet: its trigger level, expiry, stop-loss
-    or take-profit. Pass at least one field to change (none is refused with INVALID_REQUEST).
-    Fields you do not mention are kept (a trailing stop becomes fixed); remove_stop /
-    remove_profit remove the stop or take-profit. No preview, allowlist or size check;
-    confirm=true and enabled trading are required (dry-run mode blocks it). For an open position
-    use cap_trade_positions_amend; check with cap_trade_orders_list. amend_request is what was
-    sent; the result names the account."""
+    """Change a real working order that has not triggered yet: trigger level, expiry, stop-loss or
+    take-profit. Give at least one field. Fields you do not mention are kept (a trailing stop
+    becomes fixed); remove_stop / remove_profit remove a side. A side held as a distance must
+    be restated (stop_distance / profit_distance) or removed, else INVALID_REQUEST and nothing
+    is sent. No preview, allowlist or size check; needs confirm=true and trading on (dry-run
+    blocks it). For an open position use cap_trade_positions_amend; check with
+    cap_trade_orders_list. amend_request is what was sent."""
     require_changes(
         {
             "level": level,
@@ -1210,6 +1412,9 @@ async def cap_trade_orders_amend(
         body["profitDistance"] = profit_distance
     if good_till_date is not None:
         body["goodTillDate"] = good_till_date
+    await _refuse_dropped_order_distances(
+        app, deal_id, body=body, confirm=confirm, remove_stop=remove_stop, remove_profit=remove_profit
+    )
     result = await app.trading.amend_order(
         deal_id,
         body=body,
@@ -1313,8 +1518,9 @@ async def cap_stream_prices(
     """Stream live bid/offer ticks for up to 40 EPICs over a WebSocket and return them when the
     stream ends. Holds the call open for duration_s seconds (default 30, max 600; make several
     calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
-    Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s. For one
-    current price use cap_market_get. Read-only; errors come back in the result."""
+    Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your
+    client's tool timeout must exceed duration_s. For one current price use cap_market_get.
+    Read-only; errors are returned as data."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
@@ -1371,9 +1577,9 @@ async def cap_stream_candles(
     """Stream live OHLC bars for up to 40 EPICs at one or more resolutions over a WebSocket and
     return them when the stream ends. Holds the call open for duration_s seconds (default 30,
     max 600; make several calls for longer), keeps at most one bar per EPIC and resolution per update_interval_s
-    and returns the last 100. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed
-    duration_s. For historical candles use cap_market_prices. Read-only; errors come back in
-    the result."""
+    and returns the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
+    Live streaming); your client's tool timeout must exceed duration_s. For historical candles
+    use cap_market_prices. Read-only; errors come back in the result."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
@@ -1446,8 +1652,8 @@ async def cap_stream_alerts(
     on the first tick. Waits up to duration_s seconds (default 30, max 600); auto_close=true
     returns once every alert has triggered. Returns at most 100 triggered_alerts (truncated=true
     when more fired; alerts_triggered counts all). Monitoring only: it never trades. Needs
-    CAP_WS_ENABLED=true; your client's tool timeout must exceed duration_s. Read-only; errors
-    come back in the result."""
+    CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your client's tool
+    timeout must exceed duration_s. Errors are returned as data."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not alerts:
@@ -1537,9 +1743,9 @@ async def cap_stream_portfolio(
     return timestamped snapshots: the first at once, then at most one per update_interval_s as
     prices move (the last 20). Each has total_pnl and, per position, deal_id, epic, direction,
     size, open_level, current_price (closing side), pnl (the broker's) and currency;
-    positions_monitored counts those open at the start. Returns status no_positions when nothing
-    is open. Needs CAP_WS_ENABLED=true; your client's tool timeout must exceed duration_s.
-    Read-only; errors come back in the result."""
+    positions_monitored counts those open at the start; status no_positions when nothing is
+    open. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); the tool
+    timeout must exceed duration_s. Errors are returned as data."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     app = get_app()
@@ -1893,7 +2099,8 @@ async def execute_trade(preview_id: str = "") -> str:
     previewed. It includes confirmation polling and proper error handling.
 
     Args:
-        preview_id: Preview ID from trade_proposal workflow (required)
+        preview_id: Preview ID from the trade_proposal workflow; needed to execute (without
+            it the prompt explains how to get one)
 
     Workflow:
     1. Verify preview_id is provided
@@ -1902,8 +2109,9 @@ async def execute_trade(preview_id: str = "") -> str:
     4. Report final status (ACCEPTED or REJECTED with reason)
 
     Safety notes:
-    - Requires CAP_ALLOW_TRADING=true
-    - Requires epic in CAP_ALLOWED_EPICS allowlist
+    - Requires trading on (CAP_ALLOW_TRADING=true; in the Claude Desktop extension: Allow trading)
+    - Requires the EPIC in the allowlist (CAP_ALLOWED_EPICS; in the extension: Allowed EPICs)
+    - The allowlist, daily order limit and size limit are checked again at execute
     - Preview must not be expired (2-minute TTL)
     - This WILL place a real trade with the broker
 
@@ -1938,8 +2146,9 @@ async def execute_trade(preview_id: str = "") -> str:
         f"**Preview ID:** {preview_id}\n\n"
         "⚠️ **DANGER: This workflow will place a REAL trade with the broker.**\n\n"
         "**Pre-Execution Checklist:**\n"
-        "- [ ] Trading is enabled (CAP_ALLOW_TRADING=true)\n"
-        "- [ ] Market EPIC is in allowlist (CAP_ALLOWED_EPICS)\n"
+        "- [ ] Trading is enabled (CAP_ALLOW_TRADING=true; in the Claude Desktop extension: "
+        "Allow trading)\n"
+        "- [ ] Market EPIC is in the allowlist (CAP_ALLOWED_EPICS; in the extension: Allowed EPICs)\n"
         "- [ ] Preview is not expired (a preview lasts about 2 minutes by default, `CAP_PREVIEW_CACHE_TTL_S`)\n"
         "- [ ] Trade details were reviewed and approved by user\n"
         "- [ ] Risk management is appropriate\n\n"
@@ -1951,7 +2160,9 @@ async def execute_trade(preview_id: str = "") -> str:
         "This will:\n"
         "1. Validate the preview_id is still valid\n"
         "2. Re-check trading enabled, dry-run, confirm=true, the checks recorded with the "
-        "preview and the open-position limit\n"
+        "preview, the account, the open-position limit and, against the CURRENT settings, the "
+        "allowlist, the daily order limit and the size limit (a preview made earlier, or before "
+        "a settings change, can be refused now)\n"
         "3. Submit the order to Capital.com broker\n"
         "4. Return `dealReference`, the `confirmation` and the account marker (demo or live)\n"
         "5. Poll for the confirmation (if wait_for_confirm=true)\n\n"
@@ -1982,20 +2193,24 @@ async def execute_trade(preview_id: str = "") -> str:
         "- Create a new preview if you want to try again\n\n"
         "**Error Handling:**\n"
         "Possible errors:\n"
-        "- `TRADING_DISABLED`: CAP_ALLOW_TRADING is false\n"
+        "- `TRADING_DISABLED`: trading is off (CAP_ALLOW_TRADING; in the Claude Desktop "
+        "extension: Allow trading)\n"
         "- `DRY_RUN_ENABLED`: dry-run mode (CAP_DRY_RUN=true) blocks every execution; "
         "never suggest turning dry-run off: it is the user's configuration decision\n"
         "- `CONFIRM_REQUIRED`: the call was made without confirm=true\n"
-        "- `EPIC_NOT_ALLOWED`: Market not in allowlist\n"
-        "- `RISK_LIMIT`: a configured limit stopped the order (for example the open-position "
-        "limit); do not retry. Raising a limit is a configuration decision, and on a live "
-        "account it is real money\n"
+        "- `EPIC_NOT_ALLOWED`: the market is not in the allowlist now (CAP_ALLOWED_EPICS; in "
+        "the extension: Allowed EPICs)\n"
+        "- `RISK_LIMIT`: a configured limit stopped the order (the open-position limit, or the "
+        "daily order limit or size limit checked again at execute); do not retry. Raising a "
+        "limit is a configuration decision, and on a live account it is real money\n"
         "- `PREVIEW_CHECKS_FAILED`: the preview did not pass all its checks, for example the "
         "failed check `daily_order_limit` (the daily order limit is reached); no new order is "
         "possible until the limit resets (UTC day) or the limit is changed in configuration\n"
         "- `PREVIEW_EXPIRED`: Preview is older than its lifetime (about 2 minutes by default, `CAP_PREVIEW_CACHE_TTL_S`)\n"
         "- `PREVIEW_ALREADY_USED`: This preview was already executed — create a new preview\n"
         "- `PREVIEW_NOT_FOUND`: Invalid preview_id\n"
+        "- `PREVIEW_ACCOUNT_MISMATCH`: the preview was made on another account; switch back to "
+        "that account or create a new preview\n"
         "- `UPSTREAM_ERROR`: Broker API error\n\n"
         "**Output Format:**\n"
         "Report execution result clearly:\n"
@@ -2059,9 +2274,9 @@ async def position_review() -> str:
         "- Size & entry level (price)\n"
         "- Unrealized P&L\n"
         "- Stop loss & take profit levels\n\n"
-        "The list does not carry the market's current price: for each position that needs it, "
-        "call `cap_trade_positions_get` with its deal_id (it adds the market's current prices) "
-        "or `cap_market_get` with its EPIC.\n\n"
+        "Each list entry also carries the market's current `market.bid` / `market.offer` "
+        "(the closing side is the bid for BUY, the offer for SELL); `cap_trade_positions_get` "
+        "with its deal_id shows one position, `cap_market_get` the full market.\n\n"
         "**Step 2: Fetch Working Orders**\n"
         "Call `cap_trade_orders_list` to get all pending orders.\n\n"
         "For each order, extract:\n"
@@ -2300,7 +2515,7 @@ async def live_price_monitor(
     5. Alert when any market moves > threshold_percent
     6. Auto-stop after duration_minutes
 
-    Note: Requires CAP_WS_ENABLED=true in configuration.
+    Note: Requires CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming).
     Capital.com WebSocket sessions last 10 minutes maximum.
 
     Example usage:
@@ -2370,7 +2585,8 @@ async def live_price_monitor(
         "- Calculate % change from the baseline for each market\n"
         f"- **Alert** for any market that moved > {threshold_percent}%\n"
         "- Show the timestamp of the latest tick for each market\n"
-        "- If the result has an `error`, report it (for example CAP_WS_ENABLED is not true)\n\n"
+        "- If the result has an `error`, report it (for example streaming is off: CAP_WS_ENABLED, in the Claude Desktop extension "
+        "Live streaming)\n\n"
         "**Step 4: Present the Price Board**\n"
         "Format the output as a table:\n"
         "```\n"
@@ -2394,7 +2610,7 @@ async def live_price_monitor(
         "**Important Notes:**\n"
         f"- ⏱️ Stream auto-stops after {duration_minutes} minutes\n"
         "- 🔄 Reconnects if the connection drops (up to 3 attempts)\n"
-        "- 🚫 Requires CAP_WS_ENABLED=true in config\n"
+        "- 🚫 Requires CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming)\n"
         "- 📊 Capital.com sends updates when prices change (not on a fixed interval)\n"
         "\n\n---\n"
         "_Capital.com MCP — demo account recommended; this is not financial advice._"
@@ -2429,7 +2645,7 @@ async def real_time_alerts(
     4. Report the alerts that triggered when the stream returns
     5. With auto_close, stop early once every alert has triggered
 
-    Note: Requires CAP_WS_ENABLED=true in configuration.
+    Note: Requires CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming).
 
     Example usage:
     - "Alert me when GOLD reaches 2050"
@@ -2556,7 +2772,7 @@ async def real_time_alerts(
         "**Important Notes:**\n"
         "- 🔄 Reconnects if the connection drops (up to 3 attempts)\n"
         "- 📊 Checks mid-price: (bid + offer) / 2\n"
-        "- 🚫 Requires CAP_WS_ENABLED=true\n"
+        "- 🚫 Requires CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming)\n"
         f"- ⏱️ Max duration: {duration_minutes} minutes (Capital.com limit: 10 min)\n"
         "\n\n---\n"
         "_Capital.com MCP — demo account recommended; this is not financial advice._"
@@ -2584,7 +2800,8 @@ async def live_portfolio_monitor(
     3. Read prices and P&L from its snapshots; compare with the baseline to detect changes
     4. Alert when total P&L crosses the threshold
 
-    Note: Requires CAP_WS_ENABLED=true and active positions.
+    Note: Requires CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming) and
+    active positions.
 
     Example usage:
     - "Monitor my portfolio P&L for 5 minutes"
@@ -2660,7 +2877,8 @@ async def live_portfolio_monitor(
         "**Important Notes:**\n"
         "- 📊 P&L is the broker's figure, as of the snapshot's timestamp\n"
         "- 📊 The stream covers all open positions automatically\n"
-        "- 🚫 Requires CAP_WS_ENABLED=true and active positions\n"
+        "- 🚫 Requires CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming) "
+        "and active positions\n"
         f"- ⏱️ The stream stops after {duration_minutes} minutes\n"
         "\n\n---\n"
         "_Capital.com MCP — demo account recommended; this is not financial advice._"

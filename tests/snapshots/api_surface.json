@@ -895,7 +895,7 @@
               }
             ],
             "default": null,
-            "description": "New expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."
+            "description": "New expiry date-time in UTC, ISO 8601, e.g. 2026-12-31T23:59:00."
           },
           "level": {
             "anyOf": [
@@ -1077,7 +1077,7 @@
               }
             ],
             "default": null,
-            "description": "New take-profit distance from the current price, in price units. Alternative to profit_level."
+            "description": "New take-profit distance in price units, from the reference price the broker uses (a test saw the open level). Alternative to profit_level."
           },
           "profit_level": {
             "anyOf": [
@@ -1098,7 +1098,7 @@
           },
           "remove_stop": {
             "default": false,
-            "description": "true removes the stop-loss; cannot be combined with a new stop_level or stop_distance.",
+            "description": "true removes the stop-loss; cannot be combined with a new stop_level or stop_distance, nor with guaranteed_stop or trailing_stop.",
             "type": "boolean"
           },
           "stop_distance": {
@@ -1111,7 +1111,7 @@
               }
             ],
             "default": null,
-            "description": "New stop-loss distance from the current price, in price units. Alternative to stop_level."
+            "description": "New stop-loss distance in price units, from the reference price the broker uses (a test saw the open level). Alternative to stop_level."
           },
           "stop_level": {
             "anyOf": [
@@ -1203,7 +1203,7 @@
         "additionalProperties": false,
         "properties": {
           "deal_id": {
-            "description": "Deal id of an open position, from cap_trade_positions_list or a deal confirmation (dealId).",
+            "description": "The position id: from cap_trade_positions_list or the position_deal_id of an execute result; not the confirmation's dealId (that is the order id).",
             "type": "string"
           }
         },
@@ -1378,7 +1378,7 @@
               }
             ],
             "default": null,
-            "description": "Optional expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."
+            "description": "Optional expiry date-time in UTC, ISO 8601, e.g. 2026-12-31T23:59:00."
           },
           "guaranteed_stop": {
             "default": false,

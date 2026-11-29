@@ -54,6 +54,7 @@ def fake_app():
     )
 
     session.config = SimpleNamespace(cap_default_account_id=None)
+    session.account_id = "TEST123"
 
     app = SimpleNamespace(
         session=session,
@@ -94,6 +95,17 @@ def patch_app(monkeypatch, fake_app):
     monkeypatch.setattr(ctx, "get_app", lambda: fake_app)
     import capital_mcp.server as server
     monkeypatch.setattr(server, "get_app", lambda: fake_app)
+    # The SDK risk engine the server's execute / amend re-checks read. By default trading is
+    # off there, so those re-checks leave every call to the (mocked) SDK service. A test sets
+    # fake_app.risk_engine to exercise them.
+    default = SimpleNamespace(
+        config=SimpleNamespace(
+            cap_allow_trading=False, cap_dry_run=False, cap_require_explicit_confirm=True
+        )
+    )
+    monkeypatch.setattr(
+        server, "_risk_engine", lambda: getattr(fake_app, "risk_engine", default), raising=False
+    )
     return fake_app
 
 

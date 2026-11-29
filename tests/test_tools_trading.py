@@ -270,6 +270,21 @@ async def test_completed_action_with_colliding_account_key_still_succeeds(
     assert result.data["account_marker"] == _MARKER
 
 
+@pytest.mark.parametrize("tool", list(_COLLISION_CALLS))
+@pytest.mark.parametrize("active", ["ACT1", None])
+async def test_status_read_failure_never_turns_a_completed_action_into_an_error(
+    client, fake_app, tool, active
+):
+    method, args = _COLLISION_CALLS[tool]
+    sent = {"dealReference": "o_9"} | ({"active_account_id": active} if active else {})
+    getattr(fake_app.trading, method).return_value = sent
+    fake_app.session.get_status.side_effect = RuntimeError("status unavailable")
+    result = await client.call_tool(tool, args)
+    getattr(fake_app.trading, method).assert_awaited_once()
+    assert result.data["dealReference"] == "o_9"
+    assert result.data["account"] == {"environment": "demo", "account_id": active}
+
+
 @pytest.mark.parametrize("tool", _MARKED_TOOLS)
 async def test_account_marker_with_unknown_account_id_is_none(client, fake_app, tool):
     fake_app.session.get_status.return_value.account_id = None

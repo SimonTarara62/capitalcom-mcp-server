@@ -182,7 +182,7 @@ def _check(name, passed, message):
     return SimpleNamespace(model_dump=lambda: {"check": name, "passed": passed, "message": message})
 
 
-async def test_failed_epic_allowed_check_naming_a_setting_gets_no_hint(client, fake_app, monkeypatch):
+async def test_failed_epic_allowed_check_names_allowed_epics_by_rule(client, fake_app, monkeypatch):
     monkeypatch.setenv(BUNDLE_MARKER, "1")
     fake_app.config.cap_env = SimpleNamespace(value="live")
 
@@ -200,7 +200,8 @@ async def test_failed_epic_allowed_check_naming_a_setting_gets_no_hint(client, f
             {"epic": "CAP_MAX_ORDERS_PER_DAY", "direction": "BUY", "size": 1},
         )
     ).data
-    assert data["checks"][0]["message"] == _ODD_EPIC
+    # The hint follows the check (Allowed EPICs), never the setting named in the caller's EPIC.
+    assert data["checks"][0]["message"] == f"{_ODD_EPIC}. {FORM.format('Allowed EPICs')} {REAL}"
 
 
 def _failed_preview_error(failed):
@@ -230,10 +231,11 @@ def bundle_demo(monkeypatch, fake_app):
     fake_app.config.cap_env = SimpleNamespace(value="demo")
 
 
-async def test_executing_a_preview_failed_on_its_epic_gets_no_hint(client, fake_app, bundle_demo):
+async def test_executing_a_preview_failed_on_its_epic_names_allowed_epics(client, fake_app, bundle_demo):
     exc = _failed_preview_error([{"check": "epic_allowed", "message": _ODD_EPIC}])
     text = await _execute_error(client, fake_app, exc)
-    assert text == f"PREVIEW_CHECKS_FAILED: {exc.message}"
+    assert text == f"PREVIEW_CHECKS_FAILED: {exc.message} {FORM.format('Allowed EPICs')}"
+    assert "Max orders per day" not in text
 
 
 async def test_executing_a_preview_failed_on_the_daily_limit_gets_one_hint(
@@ -244,7 +246,10 @@ async def test_executing_a_preview_failed_on_the_daily_limit_gets_one_hint(
         {"check": "daily_order_limit", "message": DAILY},
     ])  # fmt: skip
     text = await _execute_error(client, fake_app, exc)
-    assert text == f"PREVIEW_CHECKS_FAILED: {exc.message} {FORM.format('Max orders per day')}"
+    assert text == (
+        f"PREVIEW_CHECKS_FAILED: {exc.message} In the Claude Desktop extension, change "
+        "\"Allowed EPICs\" and \"Max orders per day\" in the extension's settings."
+    )
     assert text.count("In the Claude Desktop extension") == 1
 
 
@@ -272,3 +277,117 @@ async def test_stream_upstream_error_naming_a_setting_gets_no_hint(client, fake_
     fake_app.stream.prices = failing
     data = (await client.call_tool("cap_stream_prices", {"epics": ["GOLD"], "duration_s": 1})).data
     assert data["message"] == message
+
+
+# ---- trading gates, the allowlist, the account pin and an invalid configuration ----------
+
+TRADING_OFF = "Trading is disabled. Set CAP_ALLOW_TRADING=true to enable."
+TRADING_CHECK = "Trading is disabled (CAP_ALLOW_TRADING=false)"
+EMPTY_EPICS = (
+    "Invalid configuration: Value error, CAP_ALLOW_TRADING is true but CAP_ALLOWED_EPICS is "
+    "empty. Specify allowed EPICs (or 'ALL' for unrestricted)."
+)
+
+
+def _expected(message, mode, titles, money):
+    in_bundle, live = mode
+    extra = []
+    if in_bundle:
+        extra.append(
+            "In the Claude Desktop extension, change "
+            + " and ".join(f'"{t}"' for t in titles)
+            + " in the extension's settings."
+        )
+    if live and money:
+        extra.append(REAL)
+    if not extra:
+        return message
+    text = message if message.endswith(".") else message + "."
+    return " ".join([text, *extra])
+
+
+async def test_trading_disabled_names_allow_trading(client, fake_app, mode):
+    from capital_cli.core.errors import TradingDisabledError
+
+    text = await _execute_error(client, fake_app, TradingDisabledError())
+    assert text == f"TRADING_DISABLED: {_expected(TRADING_OFF, mode, ['Allow trading'], True)}"
+
+
+async def test_failed_trading_enabled_check_names_allow_trading(client, fake_app, mode):
+    async def preview(req):
+        return SimpleNamespace(
+            preview_id="pv", normalized_request={}, all_checks_passed=False,
+            estimated_entry=None, estimated_risk_notes=None, created_at=datetime.now(UTC),
+            suggested_size=None, checks=[_check("trading_enabled", False, TRADING_CHECK)],
+        )  # fmt: skip
+
+    fake_app.trading.preview_position = preview
+    data = (
+        await client.call_tool(
+            "cap_trade_preview_position", {"epic": "GOLD", "direction": "BUY", "size": 1}
+        )
+    ).data
+    assert data["checks"][0]["message"] == _expected(TRADING_CHECK, mode, ["Allow trading"], True)
+
+
+async def test_failed_epic_allowed_check_names_allowed_epics(client, fake_app, mode):
+    message = "Epic 'ETHUSD' not in allowlist"
+
+    async def preview(req):
+        return SimpleNamespace(
+            preview_id="pv", normalized_request={}, all_checks_passed=False,
+            estimated_entry=None, estimated_risk_notes=None, created_at=datetime.now(UTC),
+            suggested_size=None, checks=[_check("epic_allowed", False, message)],
+        )  # fmt: skip
+
+    fake_app.trading.preview_position = preview
+    data = (
+        await client.call_tool(
+            "cap_trade_preview_position", {"epic": "ETHUSD", "direction": "BUY", "size": 1}
+        )
+    ).data
+    assert data["checks"][0]["message"] == _expected(message, mode, ["Allowed EPICs"], True)
+
+
+async def test_epic_not_allowed_names_allowed_epics(client, fake_app, mode):
+    from capital_cli.core.errors import CapitalCLIError, ErrorCode
+
+    message = "Epic 'CAP_MAX_ORDERS_PER_DAY' is not allowed"  # caller text never decides
+    text = await _execute_error(client, fake_app, CapitalCLIError(ErrorCode.EPIC_NOT_ALLOWED, message))
+    assert text == f"EPIC_NOT_ALLOWED: {_expected(message, mode, ['Allowed EPICs'], True)}"
+
+
+async def test_config_invalid_naming_settings_names_the_fields(client, fake_app, mode):
+    from capital_cli.core.errors import ConfigError
+
+    text = await _execute_error(client, fake_app, ConfigError(EMPTY_EPICS))
+    assert text == (
+        f"CONFIG_INVALID: {_expected(EMPTY_EPICS, mode, ['Allow trading', 'Allowed EPICs'], True)}"
+    )
+
+
+async def test_pinned_account_refusal_names_default_account_id(client, fake_app, mode):
+    from fastmcp.exceptions import ToolError
+
+    fake_app.session.config = SimpleNamespace(cap_default_account_id="PIN1")
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_session_switch_account", {"account_id": "OTHER"})
+    message = (
+        "this server is pinned to account PIN1 by CAP_DEFAULT_ACCOUNT_ID; switching to OTHER "
+        "would be undone by the next call. Change or unset CAP_DEFAULT_ACCOUNT_ID to use "
+        "another account."
+    )
+    # The account pin is not a money limit: no real-money sentence, even on live.
+    assert str(exc.value) == f"INVALID_REQUEST: {_expected(message, mode, ['Default account ID'], False)}"
+
+
+async def test_pinned_account_hint_ignores_a_setting_named_in_the_requested_id(
+    client, fake_app, bundle_demo
+):
+    from fastmcp.exceptions import ToolError
+
+    fake_app.session.config = SimpleNamespace(cap_default_account_id="PIN1")
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_session_switch_account", {"account_id": "CAP_MAX_ORDERS_PER_DAY"})
+    assert "Max orders per day" not in str(exc.value)
+    assert FORM.format("Default account ID") in str(exc.value)
