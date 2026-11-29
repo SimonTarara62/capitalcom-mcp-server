@@ -6,11 +6,16 @@ MCP client (Claude Desktop, Cursor, VS Code, etc.), see [[Client Setup]].
 
 ## Install
 
-No clone required. `uvx` runs the server in an isolated, throwaway
-environment and always fetches the latest tested release:
+Commands on this page are written `uvx capitalcom-mcp <subcommand>`. After
+`pipx install capitalcom-mcp` or `pip install capitalcom-mcp` you can drop the
+`uvx ` prefix.
+
+No clone required. `uvx` runs the server in an isolated environment and reuses
+it from its cache on later runs, so it does not pick up new releases by
+itself: run `uvx capitalcom-mcp@latest …` to refresh, or pin a version.
 
 ```bash
-uvx capitalcom-mcp --help        # smoke test
+uvx capitalcom-mcp --version     # smoke test
 ```
 
 Or install a persistent command with `pipx`:
@@ -20,9 +25,15 @@ pipx install capitalcom-mcp
 ```
 
 For production or real-money use, pin the exact version in your client
-config (e.g. `capitalcom-mcp==0.7.0`) so an unexpected upstream release can't
+config (e.g. `capitalcom-mcp==0.8.0`) so an unexpected upstream release can't
 change tool behavior under you — see the README's pinning note and
 [[Configuration Reference]].
+
+The first run, in this order: `uvx capitalcom-mcp init`, then
+`uvx capitalcom-mcp doctor`, then add the server to your client (see
+[[Client Setup]]): `uvx capitalcom-mcp setup --client <name> --write`, the
+Cursor or VS Code link, or the Claude Desktop bundle (which uses only the
+values typed into its form and never reads any `.env`).
 
 ## Add your credentials
 
@@ -37,9 +48,14 @@ uvx capitalcom-mcp init
 `CAP_IDENTIFIER` (login email), and `CAP_API_PASSWORD` (the API key's custom
 password), then writes them to `~/.config/capital-mcp/.env` with **file mode
 `0600`** (owner read/write only). Trading and the EPIC allowlist are written
-disabled by default. It also prints the exact client-config snippet
-(`CAP_ENV_FILE` pointing at the file it just wrote) so you can paste it
-straight into your MCP client. Pass `--path` to write the file somewhere else.
+disabled by default. Pass `--path` to write the file somewhere else (then add
+`--env-file` to `setup`).
+
+The CLI looks for credentials in this order: `CAP_ENV_FILE`, then `./.env` in
+the working directory, then the `init` file, then the SDK's own
+`~/.config/capital-cli/.env`. So `doctor`, `config` and `run` find the file
+`init` wrote with no extra variable, and so does a client entry that has no
+`env` block (such as the one the install links add).
 
 ## Verify your setup
 
@@ -75,7 +91,7 @@ synced, backed up, or otherwise less protected than you'd like. Two ways to
 avoid putting secrets there directly:
 
 - **`CAP_ENV_FILE`** — point the client's `env` block at the `0600` file
-  `init` wrote (e.g. `"CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env"`).
+  `init` wrote (`setup` does this for you; e.g. `"CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env"`).
   Only a file path lives in the client config; the secrets stay on disk with
   restricted permissions.
 - **`CAP_API_KEY_CMD`, `CAP_IDENTIFIER_CMD`, `CAP_API_PASSWORD_CMD`** — set

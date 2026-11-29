@@ -117,7 +117,10 @@ async def test_e2e_execute_close_position(mcp_client):
     assert deal_id, "could not resolve the opened position's dealId"
     try:
         market = await _call(mcp_client, "cap_market_get", {"epic": EPIC})
-        stop_level = round(market["snapshot"]["bid"] * 0.9, 1)  # valid stop below a BUY
+        # A stop below a BUY. The broker caps how far a stop may sit from the price
+        # (seen: about 5% on BTCUSD, "error.invalid.stoploss.minvalue"), and the cap
+        # varies, so stay well inside it: 2% below the bid.
+        stop_level = round(market["snapshot"]["bid"] * 0.98, 1)
         amended = await _call(
             mcp_client,
             "cap_trade_positions_amend",

@@ -1,0 +1,70 @@
+{
+  "manifest_version": "0.4",
+  "name": "capitalcom-mcp",
+  "display_name": "Capital.com MCP (unofficial)",
+  "version": "0.8.0",
+  "description": "Unofficial Model Context Protocol server for the Capital.com Open API: market data, account info and guarded trading tools.",
+  "author": {"name": "Simon Tarara"},
+  "repository": {"type": "git", "url": "https://github.com/SimonTarara62/capitalcom-mcp-server"},
+  "license": "Apache-2.0",
+  "server": {
+    "type": "uv",
+    "entry_point": "server.py",
+    "mcp_config": {
+      "command": "uv",
+      "args": ["run", "--directory", "${__dirname}", "server.py"],
+      "env": {
+        "CAP_API_KEY": "${user_config.cap_api_key}",
+        "CAP_IDENTIFIER": "${user_config.cap_identifier}",
+        "CAP_API_PASSWORD": "${user_config.cap_api_password}",
+        "CAP_ENV": "${user_config.cap_env}",
+        "CAP_ALLOW_TRADING": "${user_config.cap_allow_trading}",
+        "CAP_ALLOWED_EPICS": "${user_config.cap_allowed_epics}"
+      }
+    }
+  },
+  "compatibility": {
+    "platforms": ["darwin", "win32", "linux"],
+    "runtimes": {"python": ">=3.11"}
+  },
+  "user_config": {
+    "cap_api_key": {
+      "type": "string",
+      "title": "API key",
+      "description": "Your Capital.com API key (Settings > API integrations).",
+      "sensitive": true,
+      "required": true
+    },
+    "cap_identifier": {
+      "type": "string",
+      "title": "Identifier",
+      "description": "The email address you log in to Capital.com with.",
+      "required": true
+    },
+    "cap_api_password": {
+      "type": "string",
+      "title": "API key password",
+      "description": "The custom password you set when creating the API key.",
+      "sensitive": true,
+      "required": true
+    },
+    "cap_env": {
+      "type": "string",
+      "title": "Environment",
+      "description": "demo (practice account) or live (REAL MONEY). Exactly one of these two words; start with demo.",
+      "default": "demo"
+    },
+    "cap_allow_trading": {
+      "type": "boolean",
+      "title": "Allow trading",
+      "description": "Off by default. Trading stays off until this is on AND Allowed EPICs is set; the server refuses to start if this is on with Allowed EPICs empty.",
+      "default": false
+    },
+    "cap_allowed_epics": {
+      "type": "string",
+      "title": "Allowed EPICs",
+      "description": "Comma-separated EPICs trading may touch, or ALL. Empty means none.",
+      "default": ""
+    }
+  }
+}

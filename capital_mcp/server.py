@@ -9,7 +9,7 @@ import json
 import logging
 import math
 from datetime import UTC, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from capital_cli.core.errors import CapitalCLIError, ErrorCode
 from capital_cli.core.models import (
@@ -23,6 +23,7 @@ from fastmcp import FastMCP
 from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
 from mcp.types import ToolAnnotations
+from pydantic import Field
 
 from . import __version__
 from .context import get_app, lifespan
@@ -154,6 +155,129 @@ _DESTRUCTIVE_IDEMPOTENT = ToolAnnotations(
 )
 
 
+# Parameter descriptions shared by several tools. Annotated[..., Field(description=...)]
+# adds a `description` to the parameter's JSON schema and changes nothing else in it.
+Confirm = Annotated[
+    bool,
+    Field(
+        description=(
+            "Must be true to perform the action; false (default) refuses with CONFIRM_REQUIRED."
+        )
+    ),
+]
+Epic = Annotated[str, Field(description="Instrument identifier (EPIC) from cap_market_search, e.g. GOLD.")]
+Epics = Annotated[
+    list[str],
+    Field(description="1 to 40 instrument identifiers (EPICs) from cap_market_search, e.g. [\"GOLD\"]."),
+]
+WaitForConfirm = Annotated[
+    bool,
+    Field(
+        description=(
+            "Wait for the broker's deal confirmation before returning (default true); "
+            "the result's confirmation.status is then ACCEPTED, REJECTED or TIMEOUT."
+        )
+    ),
+]
+ConfirmTimeout = Annotated[
+    float,
+    Field(
+        description=(
+            "Seconds to wait for the confirmation (default 15). TIMEOUT does not mean the "
+            "request failed; reconcile before retrying."
+        )
+    ),
+]
+PositionDealId = Annotated[
+    str, Field(description="Deal id of an open position, from cap_trade_positions_list.")
+]
+OrderDealId = Annotated[
+    str, Field(description="Deal id of a working order, from cap_trade_orders_list.")
+]
+WatchlistId = Annotated[str, Field(description="Watchlist id from cap_watchlists_list.")]
+StreamDuration = Annotated[
+    float, Field(description="How long to stream, in seconds: 1 to 600 (default 30).")
+]
+_ISO_DATE = "ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+FromDate = Annotated[str | None, Field(description=f"Start of the period, {_ISO_DATE}")]
+ToDate = Annotated[str | None, Field(description=f"End of the period, {_ISO_DATE}")]
+LastPeriod = Annotated[
+    int,
+    Field(
+        description=(
+            "Look-back window in seconds ending now (default 600). "
+            "Use from_date/to_date for older periods."
+        )
+    ),
+]
+GuaranteedStop = Annotated[
+    bool,
+    Field(description="true asks the broker for a guaranteed stop (set a stop with it)."),
+]
+TrailingStop = Annotated[
+    bool,
+    Field(description="true makes the stop a trailing stop; give the stop as stop_distance."),
+]
+StopLevel = Annotated[
+    float | None,
+    Field(description="Stop-loss price level. Alternative to stop_distance and stop_amount."),
+]
+StopDistance = Annotated[
+    float | None,
+    Field(
+        description=(
+            "Stop-loss distance from the current price, in price units. "
+            "Alternative to stop_level and stop_amount."
+        )
+    ),
+]
+StopAmount = Annotated[
+    float | None,
+    Field(
+        description=(
+            "Stop-loss given as the loss amount in the account currency. "
+            "Alternative to stop_level and stop_distance."
+        )
+    ),
+]
+ProfitLevel = Annotated[
+    float | None,
+    Field(description="Take-profit price level. Alternative to profit_distance and profit_amount."),
+]
+ProfitDistance = Annotated[
+    float | None,
+    Field(
+        description=(
+            "Take-profit distance from the current price, in price units. "
+            "Alternative to profit_level and profit_amount."
+        )
+    ),
+]
+ProfitAmount = Annotated[
+    float | None,
+    Field(
+        description=(
+            "Take-profit given as the profit amount in the account currency. "
+            "Alternative to profit_level and profit_distance."
+        )
+    ),
+]
+Direction_ = Annotated[str, Field(description="BUY or SELL (case-insensitive).")]
+Size = Annotated[
+    float,
+    Field(
+        description=(
+            "Deal size in the instrument's units; must be within the market's min/max deal "
+            "size and a multiple of its size increment (see cap_market_get)."
+        )
+    ),
+]
+GoodTillDate = Annotated[
+    str | None,
+    Field(description="Optional expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."),
+]
+
+
 # ============================================================
 # Session tools
 # ============================================================
@@ -161,13 +285,33 @@ _DESTRUCTIVE_IDEMPOTENT = ToolAnnotations(
 
 @mcp.tool(title="Get session status", annotations=_READ_ONLY_LOCAL)
 async def cap_session_status() -> dict[str, Any]:
-    """Get current session status (login state, account, token expiry). No auth required."""
+    """Show the local session state: environment (demo/live), whether logged in, the active
+    account id and an estimate of the seconds until the session token expires. Local only: it
+    makes no broker call and never logs in. Use cap_session_login to start a session; the other
+    tools log in on their own when needed."""
     return get_app().session.get_status().model_dump()
 
 
 @mcp.tool(title="Log in", annotations=_STATE_CHANGE)
-async def cap_session_login(force: bool = False, account_id: str | None = None) -> dict[str, Any]:
-    """Create or verify a session. force=true re-logs in; account_id switches account."""
+async def cap_session_login(
+    force: Annotated[
+        bool, Field(description="Log in again even if the current session is still valid (default false).")
+    ] = False,
+    account_id: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Account to make active after a fresh login (ids from cap_account_list); "
+                "ignored when the existing session is reused."
+            )
+        ),
+    ] = None,
+) -> dict[str, Any]:
+    """Log in to Capital.com with the credentials configured on the server, or confirm that the
+    current session is still valid. Rarely needed: the other tools log in on demand. account_id
+    is applied only when a new login happens (no session yet, or force=true); to change the
+    account of a live session use cap_session_switch_account. Returns the broker's login
+    response plus active_account_id."""
     app = get_app()
     data = await app.session.login(force=force, account_id=account_id)
     data["active_account_id"] = app.session.get_status().account_id
@@ -176,7 +320,9 @@ async def cap_session_login(force: bool = False, account_id: str | None = None) 
 
 @mcp.tool(title="Ping session", annotations=_READ_ONLY)
 async def cap_session_ping() -> dict[str, Any]:
-    """Keep the session alive (extends timeout). Requires authentication."""
+    """Ping the broker to keep the current session alive and extend its timeout; logs in first
+    if there is no session. Use it during long pauses between calls. cap_session_status shows
+    the local session state without calling the broker."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.session.ping()
@@ -184,14 +330,22 @@ async def cap_session_ping() -> dict[str, Any]:
 
 @mcp.tool(title="Log out", annotations=_STATE_IDEMPOTENT)
 async def cap_session_logout() -> dict[str, str]:
-    """End the session and clear tokens. Requires authentication."""
+    """End the broker session and clear the stored session tokens; does nothing when not logged
+    in. Any later tool call logs in again with the configured credentials, so this does not lock
+    the server."""
     await get_app().session.logout()
     return {"message": "Logged out successfully"}
 
 
 @mcp.tool(title="Switch account", annotations=_STATE_IDEMPOTENT)
-async def cap_session_switch_account(account_id: str) -> dict[str, Any]:
-    """Switch the active trading account by ID. Requires authentication."""
+async def cap_session_switch_account(
+    account_id: Annotated[str, Field(description="Target account id, as listed by cap_account_list.")],
+) -> dict[str, Any]:
+    """Make another account on the same login the active one for all following calls (balances,
+    positions and trades then refer to it). Find ids with cap_account_list; cap_session_login
+    applies an account only at login time. If the server sets CAP_DEFAULT_ACCOUNT_ID, the next
+    tool call switches back to that account. Returns the broker response plus
+    active_account_id."""
     app = get_app()
     await app.session.ensure_logged_in()
     data = await app.session.switch_account(account_id)
@@ -206,11 +360,24 @@ async def cap_session_switch_account(account_id: str) -> dict[str, Any]:
 
 @mcp.tool(title="Search markets", annotations=_READ_ONLY)
 async def cap_market_search(
-    search_term: str | None = None,
-    epics: list[str] | None = None,
-    limit: int = 50,
+    search_term: Annotated[
+        str | None,
+        Field(description="Free-text name or keyword, e.g. gold or Tesla. Omit when using epics."),
+    ] = None,
+    epics: Annotated[
+        list[str] | None,
+        Field(description="Exact EPICs to look up, e.g. [\"GOLD\", \"SILVER\"]."),
+    ] = None,
+    limit: Annotated[
+        int,
+        Field(description="Maximum number of markets to return (default 50), applied after the broker responds."),
+    ] = 50,
 ) -> dict[str, Any]:
-    """Search markets by term or EPIC list. limit truncates results client-side."""
+    """Find markets by name or keyword (e.g. "gold", "Apple"), or look up exact EPICs, and get
+    the broker's market records, each with its EPIC and instrument name. Start here to get the
+    EPIC that the other market and trading tools need, then use cap_market_get for dealing
+    rules. The search tool runs the same lookup for clients that require that tool name and
+    returns a reduced shape. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     epics_param = ",".join(epics) if epics else None
@@ -218,8 +385,12 @@ async def cap_market_search(
 
 
 @mcp.tool(title="Get market details", annotations=_READ_ONLY)
-async def cap_market_get(epic: str) -> dict[str, Any]:
-    """Get full market details and dealing rules for an EPIC."""
+async def cap_market_get(epic: Epic) -> dict[str, Any]:
+    """Get the full details of one market by EPIC: instrument data, dealing rules (min/max deal
+    size, size increment, stop distances) and a snapshot with the current bid/offer and market
+    status. Use it before a preview to pick a valid size and stops; use cap_market_search when
+    you only know the name and cap_market_prices for history. The fetch tool returns the same
+    market details wrapped in the document shape that client expects. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.markets.get(epic)
@@ -227,15 +398,30 @@ async def cap_market_get(epic: str) -> dict[str, Any]:
 
 @mcp.tool(title="Browse market categories", annotations=_READ_ONLY)
 async def cap_market_navigation_root() -> dict[str, Any]:
-    """Get the root market-navigation tree (categories)."""
+    """List the top-level market categories (such as commodities, indices or shares) with their
+    node ids. Use it to browse when you do not know a market's name, then open a category with
+    cap_market_navigation_node. To find a market by name, cap_market_search is quicker.
+    Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.markets.navigation_root()
 
 
 @mcp.tool(title="Browse market category", annotations=_READ_ONLY)
-async def cap_market_navigation_node(node_id: str) -> dict[str, Any]:
-    """Get child nodes/markets under a navigation node."""
+async def cap_market_navigation_node(
+    node_id: Annotated[
+        str,
+        Field(
+            description=(
+                "Category node id from cap_market_navigation_root or from a previous "
+                "cap_market_navigation_node result."
+            )
+        ),
+    ],
+) -> dict[str, Any]:
+    """List what sits under one market category: its sub-categories (with node ids) and/or the
+    markets in it (with EPICs). Take node_id from cap_market_navigation_root or from an earlier
+    call to this tool, and repeat to walk down the tree. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.markets.navigation_node(node_id)
@@ -243,19 +429,36 @@ async def cap_market_navigation_node(node_id: str) -> dict[str, Any]:
 
 @mcp.tool(title="Get historical prices", annotations=_READ_ONLY)
 async def cap_market_prices(
-    epic: str,
-    resolution: str = "MINUTE_15",
-    max: int = 50,
-    from_date: str | None = None,
-    to_date: str | None = None,
-    format: Literal["compact", "full"] = "compact",  # noqa: A002 - public parameter name
+    epic: Epic,
+    resolution: Annotated[
+        str,
+        Field(
+            description=(
+                "Candle size: MINUTE, MINUTE_5, MINUTE_15, MINUTE_30, HOUR, HOUR_4, DAY or WEEK "
+                "(default MINUTE_15)."
+            )
+        ),
+    ] = "MINUTE_15",
+    max: Annotated[
+        int, Field(description="Maximum number of candles (default 50; the broker allows up to 1000).")
+    ] = 50,
+    from_date: FromDate = None,
+    to_date: ToDate = None,
+    format: Annotated[  # noqa: A002 - public parameter name
+        Literal["compact", "full"],
+        Field(
+            description=(
+                "compact (default): mid-price columns t,o,h,l,c,v; "
+                "full: the broker's complete bid/ask candles."
+            )
+        ),
+    ] = "compact",
 ) -> dict[str, Any]:
-    """Get historical OHLC candles. resolution e.g. MINUTE_15, HOUR, DAY.
-
-    Returns the latest 50 candles by default (raise `max` for a longer lookback).
-    format="compact" (default) gives mid-price columns t,o,h,l,c,v;
-    format="full" returns the broker's complete bid/ask candles.
-    """
+    """Get historical OHLC candles for one EPIC. By default returns the latest 50 MINUTE_15
+    candles in a compact columnar form (time and mid-price open, high, low, close, volume);
+    format="full" returns the broker's bid/ask candles. Use from_date/to_date for a fixed
+    window, cap_stream_candles for live bars and cap_market_get for the current price.
+    Read-only."""
     if format not in _PRICE_FORMATS:
         raise ToolError(f"INVALID_REQUEST: format must be 'compact' or 'full' (got {format!r}).")
     app = get_app()
@@ -269,8 +472,15 @@ async def cap_market_prices(
 
 
 @mcp.tool(title="Get client sentiment", annotations=_READ_ONLY)
-async def cap_market_sentiment(market_id: str) -> dict[str, Any]:
-    """Get client sentiment (long vs short %) for a market."""
+async def cap_market_sentiment(
+    market_id: Annotated[
+        str,
+        Field(description="Market id to look up; on Capital.com this is normally the EPIC (e.g. GOLD) from cap_market_search."),
+    ],
+) -> dict[str, Any]:
+    """Get client sentiment for one market: the percentage of Capital.com clients holding long
+    versus short positions in it. Use it as a positioning gauge next to cap_market_prices.
+    Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.markets.sentiment([market_id])
@@ -283,7 +493,9 @@ async def cap_market_sentiment(market_id: str) -> dict[str, Any]:
 
 @mcp.tool(title="List accounts", annotations=_READ_ONLY)
 async def cap_account_list() -> dict[str, Any]:
-    """List all trading accounts (balance, currency, type). Requires authentication."""
+    """List every account on this login with its balance figures, currency and type, plus
+    active_account_id. Use it to check funds before a trade or to find an id for
+    cap_session_switch_account. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     data = await app.accounts.list()
@@ -293,7 +505,9 @@ async def cap_account_list() -> dict[str, Any]:
 
 @mcp.tool(title="Get account preferences", annotations=_READ_ONLY)
 async def cap_account_preferences_get() -> dict[str, Any]:
-    """Get account preferences (hedging mode, per-asset-class leverage)."""
+    """Show the active account's trading preferences: whether hedging mode is on and the
+    leverage set for each asset class. Read them before changing anything with
+    cap_account_preferences_set. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.accounts.get_preferences()
@@ -301,11 +515,26 @@ async def cap_account_preferences_get() -> dict[str, Any]:
 
 @mcp.tool(title="Update account preferences", annotations=_DESTRUCTIVE_IDEMPOTENT)
 async def cap_account_preferences_set(
-    hedging_mode: bool | None = None,
-    leverages: dict[str, int] | None = None,
-    confirm: bool = False,
+    hedging_mode: Annotated[
+        bool | None,
+        Field(description="true turns hedging mode on, false turns it off; omit to leave it unchanged."),
+    ] = None,
+    leverages: Annotated[
+        dict[str, int] | None,
+        Field(
+            description=(
+                "Leverage per asset class, e.g. {\"SHARES\": 5}; classes: SHARES, CURRENCIES, "
+                "INDICES, CRYPTOCURRENCIES, COMMODITIES. Omit to leave leverage unchanged."
+            )
+        ),
+    ] = None,
+    confirm: Confirm = False,
 ) -> dict[str, Any]:
-    """Set account preferences (TRADE-GATED). Requires confirm=true when configured."""
+    """Change the active account's preferences: hedging mode and/or leverage per asset class.
+    This changes the real account's settings and affects margin on later trades. Needs
+    confirm=true; it does not need trading to be enabled, but dry-run mode blocks it. Pass only
+    what you want to change, and read the current values first with
+    cap_account_preferences_get."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.accounts.set_preferences(
@@ -315,13 +544,20 @@ async def cap_account_preferences_set(
 
 @mcp.tool(title="Get account activity history", annotations=_READ_ONLY)
 async def cap_account_history_activity(
-    from_date: str | None = None,
-    to_date: str | None = None,
-    last_period: int = 600,
-    detailed: bool = False,
-    deal_id: str | None = None,
+    from_date: FromDate = None,
+    to_date: ToDate = None,
+    last_period: LastPeriod = 600,
+    detailed: Annotated[
+        bool, Field(description="true asks the broker for the full details of each activity.")
+    ] = False,
+    deal_id: Annotated[
+        str | None, Field(description="Only return activity for this deal id.")
+    ] = None,
 ) -> dict[str, Any]:
-    """Get account activity history (deals, orders, updates). detailed adds fields; deal_id filters."""
+    """Get the account's activity log: positions opened and closed, orders placed, amended or
+    cancelled. Covers the last 600 seconds by default; use last_period or from_date/to_date for
+    other periods, detailed=true for full details and deal_id for one deal. For money movements
+    (deposits, withdrawals, P&L, fees) use cap_account_history_transactions. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.accounts.history_activity(
@@ -335,12 +571,23 @@ async def cap_account_history_activity(
 
 @mcp.tool(title="Get transaction history", annotations=_READ_ONLY)
 async def cap_account_history_transactions(
-    from_date: str | None = None,
-    to_date: str | None = None,
-    last_period: int = 600,
-    type: str | None = None,
+    from_date: FromDate = None,
+    to_date: ToDate = None,
+    last_period: LastPeriod = 600,
+    type: Annotated[
+        str | None,
+        Field(
+            description=(
+                "Transaction type to filter by, passed to the broker as given "
+                "(e.g. DEPOSIT, WITHDRAWAL, TRADE, SWAP); omit for all types."
+            )
+        ),
+    ] = None,
 ) -> dict[str, Any]:
-    """Get transaction history (deposits, withdrawals, P&L). Optional type filter."""
+    """Get the account's money movements: deposits, withdrawals, realised trade P&L, overnight
+    fees and other cash transactions. Covers the last 600 seconds by default; widen it with
+    last_period or from_date/to_date and filter with type. For a log of positions and orders use
+    cap_account_history_activity. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.accounts.history_transactions(
@@ -349,8 +596,15 @@ async def cap_account_history_transactions(
 
 
 @mcp.tool(title="Top up demo account", annotations=_STATE_CHANGE)
-async def cap_account_demo_topup(amount: float, confirm: bool = False) -> dict[str, Any]:
-    """Top up the demo account balance (DEMO ONLY). The SDK enforces demo + confirm."""
+async def cap_account_demo_topup(
+    amount: Annotated[
+        float, Field(description="Amount of virtual money to add, in the demo account's currency.")
+    ],
+    confirm: Confirm = False,
+) -> dict[str, Any]:
+    """Add virtual funds to the active demo account's balance. Works only when the server runs
+    against the demo environment (CAP_ENV=demo) and is refused on live. Needs confirm=true; it
+    does not need trading to be enabled. Check the new balance with cap_account_list."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.accounts.demo_topup(amount, confirm=confirm)
@@ -363,15 +617,26 @@ async def cap_account_demo_topup(amount: float, confirm: bool = False) -> dict[s
 
 @mcp.tool(title="List open positions", annotations=_READ_ONLY)
 async def cap_trade_positions_list() -> dict[str, Any]:
-    """List all open positions (P&L, direction, size, attached orders)."""
+    """List all open positions on the active account, each with its deal id, market, direction,
+    size, open level, unrealised P&L and any stop or limit. Use it to check exposure, to find
+    the deal_id for cap_trade_positions_get, cap_trade_positions_amend and
+    cap_trade_positions_close, and to reconcile after a TIMEOUT. Pending orders are listed by
+    cap_trade_orders_list. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.trading.list_positions()
 
 
 @mcp.tool(title="Get position", annotations=_READ_ONLY)
-async def cap_trade_positions_get(deal_id: str) -> dict[str, Any]:
-    """Get a single position's details by deal ID."""
+async def cap_trade_positions_get(
+    deal_id: Annotated[
+        str,
+        Field(description="Deal id of an open position, from cap_trade_positions_list or a deal confirmation (dealId)."),
+    ],
+) -> dict[str, Any]:
+    """Get one open position by deal id, with its direction, size, open level, stop and limit
+    and the market's current prices. Use it to check a position after executing or amending
+    it; cap_trade_positions_list shows all of them at once. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.trading.get_position(deal_id)
@@ -379,26 +644,48 @@ async def cap_trade_positions_get(deal_id: str) -> dict[str, Any]:
 
 @mcp.tool(title="List working orders", annotations=_READ_ONLY)
 async def cap_trade_orders_list() -> dict[str, Any]:
-    """List all working orders (pending LIMIT/STOP that haven't triggered)."""
+    """List the active account's working orders (pending LIMIT/STOP orders that have not
+    triggered yet), each with its deal id, market, direction, size and level. Use it to find the
+    deal_id for cap_trade_orders_amend and cap_trade_orders_cancel, and to reconcile after a
+    TIMEOUT. Open positions are listed by cap_trade_positions_list. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.trading.list_orders()
 
 
 @mcp.tool(title="Get deal confirmation", annotations=_READ_ONLY)
-async def cap_trade_confirm_get(deal_reference: str) -> dict[str, Any]:
-    """Get deal-confirmation status (ACCEPTED/REJECTED/pending) for a deal reference."""
+async def cap_trade_confirm_get(
+    deal_reference: Annotated[
+        str,
+        Field(description="dealReference returned by an execute, close, cancel or amend call (e.g. o_...)."),
+    ],
+) -> dict[str, Any]:
+    """Read the broker's deal confirmation for a deal reference once and return it as the
+    broker sent it: dealStatus (ACCEPTED or REJECTED) and the resulting dealId. Use it to check
+    a deal sent with wait_for_confirm=false or one that came back TIMEOUT; to keep polling until
+    the broker decides, use cap_trade_confirm_wait. Read-only."""
     await get_app().session.ensure_logged_in()
     return await get_confirmation(deal_reference)
 
 
 @mcp.tool(title="Wait for deal confirmation", annotations=_READ_ONLY)
 async def cap_trade_confirm_wait(
-    deal_reference: str,
-    timeout_s: float = 15.0,
-    poll_interval_ms: int = 500,
+    deal_reference: Annotated[
+        str,
+        Field(description="dealReference returned by an execute, close, cancel or amend call (e.g. o_...)."),
+    ],
+    timeout_s: Annotated[
+        float, Field(description="Seconds to keep polling before returning TIMEOUT (default 15).")
+    ] = 15.0,
+    poll_interval_ms: Annotated[
+        int, Field(description="Milliseconds between polls (default 500).")
+    ] = 500,
 ) -> dict[str, Any]:
-    """Poll the confirmation endpoint until ACCEPTED/REJECTED or timeout."""
+    """Poll the broker's deal confirmation for a deal reference until it is ACCEPTED or REJECTED
+    or timeout_s passes. Returns the confirmation with status set to its dealStatus, or
+    {"status": "TIMEOUT"}. TIMEOUT is ambiguous: the deal may still have gone through, so check
+    cap_trade_positions_list or cap_trade_orders_list before retrying anything. For one read
+    use cap_trade_confirm_get. Read-only."""
     await get_app().session.ensure_logged_in()
     return await wait_for_confirmation(
         deal_reference, timeout_s=timeout_s, poll_interval_ms=poll_interval_ms
@@ -425,22 +712,24 @@ def _marked(result: dict[str, Any], *, placed: bool = False) -> dict[str, Any]:
 
 @mcp.tool(title="Preview position", annotations=_READ_ONLY)
 async def cap_trade_preview_position(
-    epic: str,
-    direction: str,
-    size: float,
-    guaranteed_stop: bool = False,
-    trailing_stop: bool = False,
-    stop_level: float | None = None,
-    stop_distance: float | None = None,
-    stop_amount: float | None = None,
-    profit_level: float | None = None,
-    profit_distance: float | None = None,
-    profit_amount: float | None = None,
+    epic: Epic,
+    direction: Direction_,
+    size: Size,
+    guaranteed_stop: GuaranteedStop = False,
+    trailing_stop: TrailingStop = False,
+    stop_level: StopLevel = None,
+    stop_distance: StopDistance = None,
+    stop_amount: StopAmount = None,
+    profit_level: ProfitLevel = None,
+    profit_distance: ProfitDistance = None,
+    profit_amount: ProfitAmount = None,
 ) -> dict[str, Any]:
-    """Preview a position (NO SIDE EFFECTS). Runs the full risk pipeline; returns preview_id.
-
-    The result carries an `account` marker (environment demo/live and account id).
-    """
+    """Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
+    daily order limit, size against the broker's dealing rules and the server's size limit.
+    Stops and limits are checked by the broker only on execute. Nothing is sent to the broker's
+    order book. If all_checks_passed is true, pass preview_id to cap_trade_execute_position; by default
+    a preview can be executed once and expires after about 2 minutes. For a pending
+    order use cap_trade_preview_working_order. The result names the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
     request = PreviewPositionRequest(
@@ -462,25 +751,27 @@ async def cap_trade_preview_position(
 
 @mcp.tool(title="Preview working order", annotations=_READ_ONLY)
 async def cap_trade_preview_working_order(
-    epic: str,
-    direction: str,
-    type: str,
-    level: float,
-    size: float,
-    guaranteed_stop: bool = False,
-    trailing_stop: bool = False,
-    stop_level: float | None = None,
-    stop_distance: float | None = None,
-    stop_amount: float | None = None,
-    profit_level: float | None = None,
-    profit_distance: float | None = None,
-    profit_amount: float | None = None,
-    good_till_date: str | None = None,
+    epic: Epic,
+    direction: Direction_,
+    type: Annotated[str, Field(description="LIMIT or STOP (case-insensitive).")],
+    level: Annotated[float, Field(description="Price level at which the order triggers.")],
+    size: Size,
+    guaranteed_stop: GuaranteedStop = False,
+    trailing_stop: TrailingStop = False,
+    stop_level: StopLevel = None,
+    stop_distance: StopDistance = None,
+    stop_amount: StopAmount = None,
+    profit_level: ProfitLevel = None,
+    profit_distance: ProfitDistance = None,
+    profit_amount: ProfitAmount = None,
+    good_till_date: GoodTillDate = None,
 ) -> dict[str, Any]:
-    """Preview a working order (NO SIDE EFFECTS). type is LIMIT or STOP. Returns preview_id.
-
-    The result carries an `account` marker (environment demo/live and account id).
-    """
+    """Check a working order (a pending LIMIT or STOP order that triggers at level) without
+    sending it. Runs the same checks as cap_trade_preview_position, with the server's
+    working-order size limit; level, stops and expiry are checked by the broker only on execute.
+    Nothing is sent to the broker's order book. If all_checks_passed is true, pass preview_id to
+    cap_trade_execute_working_order; by default a preview can be executed once and expires after
+    about 2 minutes. The result names the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
     request = PreviewWorkingOrderRequest(
@@ -510,15 +801,19 @@ async def cap_trade_preview_working_order(
 
 @mcp.tool(title="Execute previewed position", annotations=_DESTRUCTIVE)
 async def cap_trade_execute_position(
-    preview_id: str,
-    confirm: bool = False,
-    wait_for_confirm: bool = True,
-    timeout_s: float = 15.0,
+    preview_id: Annotated[
+        str, Field(description="preview_id of a passing cap_trade_preview_position result.")
+    ],
+    confirm: Confirm = False,
+    wait_for_confirm: WaitForConfirm = True,
+    timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gates.
-
-    The result carries an `account` marker (environment demo/live and account id).
-    """
+    """Place a real market order on the configured account (demo or live) from a passing
+    cap_trade_preview_position preview. Needs confirm=true, trading enabled, an unexpired
+    preview whose checks passed (that is where the EPIC allowlist applies) and room under the
+    open-position limit; dry-run mode blocks it. By default a preview executes once (CAP_PREVIEW_REUSE);
+    preview again to trade again. A TIMEOUT confirmation is ambiguous: check cap_trade_positions_list before retrying.
+    Returns dealReference, the confirmation and the account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
     result = await app.trading.execute_position(
@@ -529,15 +824,19 @@ async def cap_trade_execute_position(
 
 @mcp.tool(title="Execute previewed working order", annotations=_DESTRUCTIVE)
 async def cap_trade_execute_working_order(
-    preview_id: str,
-    confirm: bool = False,
-    wait_for_confirm: bool = True,
-    timeout_s: float = 15.0,
+    preview_id: Annotated[
+        str, Field(description="preview_id of a passing cap_trade_preview_working_order result.")
+    ],
+    confirm: Confirm = False,
+    wait_for_confirm: WaitForConfirm = True,
+    timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safety gates.
-
-    The result carries an `account` marker (environment demo/live and account id).
-    """
+    """Place a real working order (pending LIMIT/STOP) on the configured account (demo or live)
+    from a passing cap_trade_preview_working_order preview. Needs confirm=true, trading enabled
+    and an unexpired preview whose checks passed (that is where the EPIC allowlist applies);
+    dry-run mode blocks it. By default a preview executes once (CAP_PREVIEW_REUSE); preview again to
+    place another order. A TIMEOUT confirmation is ambiguous: check cap_trade_orders_list before retrying. Returns
+    dealReference, the confirmation and the account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
     result = await app.trading.execute_working_order(
@@ -548,12 +847,16 @@ async def cap_trade_execute_working_order(
 
 @mcp.tool(title="Close position", annotations=_DESTRUCTIVE)
 async def cap_trade_positions_close(
-    deal_id: str,
-    confirm: bool = False,
-    wait_for_confirm: bool = True,
-    timeout_s: float = 15.0,
+    deal_id: PositionDealId,
+    confirm: Confirm = False,
+    wait_for_confirm: WaitForConfirm = True,
+    timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Close an open position (SIDE EFFECT). Requires confirm + trading enabled."""
+    """Close a whole open position at market on the configured account: a real trade. Needs
+    confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
+    applied, so any open position can be closed. To remove a pending order that has not
+    triggered, use cap_trade_orders_cancel. A TIMEOUT confirmation is ambiguous: check
+    cap_trade_positions_list before retrying."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.trading.close_position(
@@ -563,12 +866,15 @@ async def cap_trade_positions_close(
 
 @mcp.tool(title="Cancel working order", annotations=_DESTRUCTIVE)
 async def cap_trade_orders_cancel(
-    deal_id: str,
-    confirm: bool = False,
-    wait_for_confirm: bool = True,
-    timeout_s: float = 15.0,
+    deal_id: OrderDealId,
+    confirm: Confirm = False,
+    wait_for_confirm: WaitForConfirm = True,
+    timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Cancel a working order (SIDE EFFECT). Requires confirm + trading enabled."""
+    """Cancel a real working order that has not triggered yet, on the configured account. Needs
+    confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
+    applied. To exit an open position, use cap_trade_positions_close instead. A TIMEOUT
+    confirmation is ambiguous: check cap_trade_orders_list before retrying."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.trading.cancel_order(
@@ -583,18 +889,38 @@ async def cap_trade_orders_cancel(
 
 @mcp.tool(title="Amend position", annotations=_DESTRUCTIVE)
 async def cap_trade_positions_amend(
-    deal_id: str,
-    stop_level: float | None = None,
-    stop_distance: float | None = None,
-    profit_level: float | None = None,
-    profit_distance: float | None = None,
-    guaranteed_stop: bool | None = None,
-    trailing_stop: bool | None = None,
-    confirm: bool = False,
-    wait_for_confirm: bool = True,
-    timeout_s: float = 15.0,
+    deal_id: PositionDealId,
+    stop_level: Annotated[
+        float | None, Field(description="New stop-loss price level. Alternative to stop_distance.")
+    ] = None,
+    stop_distance: Annotated[
+        float | None,
+        Field(description="New stop-loss distance from the current price, in price units. Alternative to stop_level."),
+    ] = None,
+    profit_level: Annotated[
+        float | None, Field(description="New take-profit price level. Alternative to profit_distance.")
+    ] = None,
+    profit_distance: Annotated[
+        float | None,
+        Field(description="New take-profit distance from the current price, in price units. Alternative to profit_level."),
+    ] = None,
+    guaranteed_stop: Annotated[
+        bool | None,
+        Field(description="true switches to a guaranteed stop, false to a normal one; omit to leave unchanged."),
+    ] = None,
+    trailing_stop: Annotated[
+        bool | None,
+        Field(description="true makes the stop trailing (give stop_distance), false turns trailing off; omit to leave unchanged."),
+    ] = None,
+    confirm: Confirm = False,
+    wait_for_confirm: WaitForConfirm = True,
+    timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Amend stop-loss / take-profit on an open position (SIDE EFFECT). Requires confirm."""
+    """Change the stop-loss and/or take-profit of an open position on the configured account.
+    Changes a real position. Pass at least one field to change; only those are sent to the
+    broker. There is no preview step and no allowlist or size check; confirm=true and enabled
+    trading are still required (dry-run mode blocks it). For a pending order use cap_trade_orders_amend. Check the result with
+    cap_trade_positions_get."""
     app = get_app()
     await app.session.ensure_logged_in()
     body: dict[str, Any] = {}
@@ -617,18 +943,36 @@ async def cap_trade_positions_amend(
 
 @mcp.tool(title="Amend working order", annotations=_DESTRUCTIVE_IDEMPOTENT)
 async def cap_trade_orders_amend(
-    deal_id: str,
-    level: float | None = None,
-    stop_level: float | None = None,
-    stop_distance: float | None = None,
-    profit_level: float | None = None,
-    profit_distance: float | None = None,
-    good_till_date: str | None = None,
-    confirm: bool = False,
-    wait_for_confirm: bool = True,
-    timeout_s: float = 15.0,
+    deal_id: OrderDealId,
+    level: Annotated[float | None, Field(description="New trigger price level.")] = None,
+    stop_level: Annotated[
+        float | None, Field(description="New stop-loss price level. Alternative to stop_distance.")
+    ] = None,
+    stop_distance: Annotated[
+        float | None,
+        Field(description="New stop-loss distance, in price units. Alternative to stop_level."),
+    ] = None,
+    profit_level: Annotated[
+        float | None, Field(description="New take-profit price level. Alternative to profit_distance.")
+    ] = None,
+    profit_distance: Annotated[
+        float | None,
+        Field(description="New take-profit distance, in price units. Alternative to profit_level."),
+    ] = None,
+    good_till_date: Annotated[
+        str | None,
+        Field(description="New expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."),
+    ] = None,
+    confirm: Confirm = False,
+    wait_for_confirm: WaitForConfirm = True,
+    timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Amend a working order's level/expiry/stops-limits (SIDE EFFECT). Requires confirm."""
+    """Change a working order that has not triggered yet: its trigger level, expiry and/or
+    attached stop-loss and take-profit. Changes a real working order. Pass at least one
+    field to change; only those are sent to the broker. There is no preview step and no allowlist
+    or size check; confirm=true and enabled trading are still required (dry-run mode blocks it).
+    For an open position use cap_trade_positions_amend.
+    Check the result with cap_trade_orders_list."""
     app = get_app()
     await app.session.ensure_logged_in()
     body: dict[str, Any] = {}
@@ -656,23 +1000,30 @@ async def cap_trade_orders_amend(
 
 @mcp.tool(title="List watchlists", annotations=_READ_ONLY)
 async def cap_watchlists_list() -> dict[str, Any]:
-    """List all watchlists (IDs and names)."""
+    """List the watchlists saved on the account, with their ids and names. Use
+    cap_watchlists_get to see the markets in one of them. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.watchlists.list()
 
 
 @mcp.tool(title="Get watchlist", annotations=_READ_ONLY)
-async def cap_watchlists_get(watchlist_id: str) -> dict[str, Any]:
-    """Get a watchlist's details including its markets."""
+async def cap_watchlists_get(watchlist_id: WatchlistId) -> dict[str, Any]:
+    """Get one watchlist with the markets it contains (with their EPICs). Take watchlist_id
+    from cap_watchlists_list. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.watchlists.get(watchlist_id)
 
 
 @mcp.tool(title="Create watchlist", annotations=_STATE_CHANGE)
-async def cap_watchlists_create(name: str, confirm: bool = False) -> dict[str, Any]:
-    """Create a new watchlist (1-100 chars). Requires confirm when configured."""
+async def cap_watchlists_create(
+    name: Annotated[str, Field(description="Name of the new watchlist.")],
+    confirm: Confirm = False,
+) -> dict[str, Any]:
+    """Create a new, empty watchlist on the account. Needs confirm=true; it does not need
+    trading to be enabled, but dry-run mode blocks it. Add markets afterwards with
+    cap_watchlists_add_market (the new id is in the response or in cap_watchlists_list)."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.watchlists.create(name, confirm=confirm)
@@ -680,9 +1031,10 @@ async def cap_watchlists_create(name: str, confirm: bool = False) -> dict[str, A
 
 @mcp.tool(title="Add market to watchlist", annotations=_STATE_CHANGE)
 async def cap_watchlists_add_market(
-    watchlist_id: str, epic: str, confirm: bool = False
+    watchlist_id: WatchlistId, epic: Epic, confirm: Confirm = False
 ) -> dict[str, Any]:
-    """Add a market (EPIC) to a watchlist. Requires confirm when configured."""
+    """Add one market (EPIC) to an existing watchlist. Needs confirm=true; it does not need
+    trading to be enabled, but dry-run mode blocks it. Undo with cap_watchlists_remove_market."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.watchlists.add_market(watchlist_id, epic, confirm=confirm)
@@ -690,17 +1042,21 @@ async def cap_watchlists_add_market(
 
 @mcp.tool(title="Remove market from watchlist", annotations=_DESTRUCTIVE)
 async def cap_watchlists_remove_market(
-    watchlist_id: str, epic: str, confirm: bool = False
+    watchlist_id: WatchlistId, epic: Epic, confirm: Confirm = False
 ) -> dict[str, Any]:
-    """Remove a market (EPIC) from a watchlist. Requires confirm when configured."""
+    """Remove one market (EPIC) from a watchlist; the watchlist itself stays. Needs
+    confirm=true; it does not need trading to be enabled, but dry-run mode blocks it. To delete
+    the whole watchlist use cap_watchlists_delete."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.watchlists.remove_market(watchlist_id, epic, confirm=confirm)
 
 
 @mcp.tool(title="Delete watchlist", annotations=_DESTRUCTIVE)
-async def cap_watchlists_delete(watchlist_id: str, confirm: bool = False) -> dict[str, Any]:
-    """Delete a watchlist. Requires confirm when configured."""
+async def cap_watchlists_delete(watchlist_id: WatchlistId, confirm: Confirm = False) -> dict[str, Any]:
+    """Delete a whole watchlist from the account; positions and orders are not affected. Needs
+    confirm=true; it does not need trading to be enabled, but dry-run mode blocks it. To remove
+    a single market use cap_watchlists_remove_market."""
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.watchlists.delete(watchlist_id, confirm=confirm)
@@ -713,15 +1069,18 @@ async def cap_watchlists_delete(watchlist_id: str, confirm: bool = False) -> dic
 
 @mcp.tool(title="Stream live prices", annotations=_READ_ONLY)
 async def cap_stream_prices(
-    epics: list[str],
-    duration_s: float = DEFAULT_STREAM_DURATION_S,
-    update_interval_s: float = 1.0,
+    epics: Epics,
+    duration_s: StreamDuration = DEFAULT_STREAM_DURATION_S,
+    update_interval_s: Annotated[
+        float,
+        Field(description="Minimum seconds between kept ticks (default 1); ticks arriving sooner are dropped."),
+    ] = 1.0,
 ) -> dict[str, Any]:
-    """Stream live bid/offer for up to 40 EPICs for duration_s seconds (WebSocket).
-
-    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
-    calls. Your client's own tool timeout must be longer than duration_s.
-    """
+    """Stream live bid/offer ticks for up to 40 EPICs over a WebSocket and return them when the
+    stream ends. Holds the call open for duration_s seconds (default 30, max 600; make several
+    calls for longer), keeps at most one tick per update_interval_s and returns the last 100.
+    Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s. For one
+    current price use cap_market_get. Read-only; errors come back in the result."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
@@ -760,18 +1119,24 @@ async def cap_stream_prices(
 
 @mcp.tool(title="Stream live candles", annotations=_READ_ONLY)
 async def cap_stream_candles(
-    epics: list[str],
-    resolutions: list[str],
-    bar_type: str = "classic",
-    duration_s: float = DEFAULT_STREAM_DURATION_S,
-    update_interval_s: float = 1.0,
+    epics: Epics,
+    resolutions: Annotated[
+        list[str],
+        Field(description="Bar sizes to subscribe to, e.g. [\"MINUTE\", \"MINUTE_5\", \"HOUR\"]; at least one."),
+    ],
+    bar_type: Annotated[str, Field(description="classic (default) or heikin-ashi.")] = "classic",
+    duration_s: StreamDuration = DEFAULT_STREAM_DURATION_S,
+    update_interval_s: Annotated[
+        float,
+        Field(description="Minimum seconds between kept bars (default 1); bars arriving sooner are dropped."),
+    ] = 1.0,
 ) -> dict[str, Any]:
-    """Stream live OHLC bars for up to 40 EPICs at the given resolutions (WebSocket).
-
-    resolutions e.g. ["MINUTE", "HOUR"]; bar_type "classic" or "heikin-ashi".
-    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
-    calls. Your client's own tool timeout must be longer than duration_s.
-    """
+    """Stream live OHLC bars for up to 40 EPICs at one or more resolutions over a WebSocket and
+    return them when the stream ends. Holds the call open for duration_s seconds (default 30,
+    max 600; make several calls for longer), keeps at most one bar per update_interval_s and
+    returns the last 100. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed
+    duration_s. For historical candles use cap_market_prices. Read-only; errors come back in
+    the result."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
@@ -814,16 +1179,33 @@ async def cap_stream_candles(
 
 @mcp.tool(title="Stream price alerts", annotations=_READ_ONLY)
 async def cap_stream_alerts(
-    alerts: dict[str, dict[str, Any]],
-    duration_s: float = DEFAULT_STREAM_DURATION_S,
-    auto_close: bool = False,
+    alerts: Annotated[
+        dict[str, dict[str, Any]],
+        Field(
+            description=(
+                "Up to 40 entries mapping an EPIC (from cap_market_search) to "
+                "{\"level\": price, \"direction\": \"ABOVE\" or \"BELOW\"}, "
+                "e.g. {\"GOLD\": {\"level\": 2400, \"direction\": \"ABOVE\"}}."
+            )
+        ),
+    ],
+    duration_s: StreamDuration = DEFAULT_STREAM_DURATION_S,
+    auto_close: Annotated[
+        bool,
+        Field(
+            description=(
+                "true records the first hit per EPIC and stops once every alert has hit; false "
+                "records every qualifying tick. It never closes a position."
+            )
+        ),
+    ] = False,
 ) -> dict[str, Any]:
-    """Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE|BELOW}}.
-
-    auto_close stops monitoring once every alert has triggered; it never closes a position.
-    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
-    calls. Your client's own tool timeout must be longer than duration_s.
-    """
+    """Watch up to 40 EPICs over a WebSocket and report ticks whose mid price ((bid+offer)/2) is
+    at or above (ABOVE) or at or below (BELOW) each alert's level; a level already passed hits
+    on the first tick. Holds the call open for up to duration_s seconds (default 30, max 600);
+    with auto_close=true it returns once every alert has triggered. Monitoring only: it never
+    places, amends or closes anything. Needs CAP_WS_ENABLED=true, and your client's tool timeout
+    must exceed duration_s. Read-only; errors come back in the result."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not alerts:
@@ -876,14 +1258,17 @@ async def cap_stream_alerts(
 
 @mcp.tool(title="Stream portfolio updates", annotations=_READ_ONLY)
 async def cap_stream_portfolio(
-    duration_s: float = DEFAULT_STREAM_DURATION_S,
-    update_interval_s: float = 5.0,
+    duration_s: StreamDuration = DEFAULT_STREAM_DURATION_S,
+    update_interval_s: Annotated[
+        float, Field(description="Minimum seconds between snapshots (default 5).")
+    ] = 5.0,
 ) -> dict[str, Any]:
-    """Stream live portfolio snapshots for open positions for duration_s seconds (WebSocket).
-
-    duration_s defaults to 30 and may not exceed 600; for longer monitoring make several
-    calls. Your client's own tool timeout must be longer than duration_s.
-    """
+    """Subscribe to the markets of all open positions over a WebSocket for duration_s seconds
+    (default 30, max 600) and return timestamped snapshots, at most one per update_interval_s
+    (the last 20). Each snapshot lists only the positions' deal_id and epic, with no prices or
+    P&L; use cap_trade_positions_list for current P&L. Returns status no_positions when nothing
+    is open. Needs CAP_WS_ENABLED=true, and your client's tool timeout must exceed duration_s.
+    Read-only."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     app = get_app()
@@ -1836,8 +2221,14 @@ async def live_portfolio_monitor(
 
 
 @mcp.tool(title="Search markets (ChatGPT)", annotations=_READ_ONLY)
-async def search(query: str) -> dict[str, Any]:
-    """ChatGPT Deep Research: search Capital.com markets. Returns {results:[{id,title,url}]}."""
+async def search(
+    query: Annotated[str, Field(description="Market name or keyword to search for, e.g. gold or Tesla.")],
+) -> dict[str, Any]:
+    """Search markets by name and return up to 20 results as {id, title, url}, where id is the
+    EPIC and title the instrument name. It exists for clients (such as ChatGPT deep research)
+    that require a tool named search with this result shape, and runs the same broker lookup as
+    cap_market_search, which returns the full market records and takes more options.
+    Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     data = await app.markets.search(query, limit=20)
@@ -1854,8 +2245,13 @@ async def search(query: str) -> dict[str, Any]:
 
 
 @mcp.tool(title="Fetch market (ChatGPT)", annotations=_READ_ONLY)
-async def fetch(id: str) -> dict[str, Any]:
-    """ChatGPT Deep Research: fetch a market's details. Returns {id,title,text,url,metadata}."""
+async def fetch(
+    id: Annotated[str, Field(description="EPIC to fetch, as returned in a search or cap_market_search result.")],
+) -> dict[str, Any]:
+    """Get one market's details by EPIC as {id, title, text, url, metadata}, where text is the
+    full cap_market_get response serialised as JSON. It exists for clients (such as ChatGPT deep
+    research) that require a tool named fetch with this result shape; other clients should call
+    cap_market_get directly. Read-only."""
     app = get_app()
     await app.session.ensure_logged_in()
     data = await app.markets.get(id)

@@ -1,5 +1,8 @@
 # Contributing
 
+> ⚠️ **Unofficial & educational.** A community project, not affiliated with
+> Capital.com.
+
 Thanks for your interest in improving the Capital.com MCP server! This project is
 a thin [FastMCP](https://github.com/jlowin/fastmcp) layer over the
 [`capitalcom-cli`](https://github.com/SimonTarara62/capitalcom-cli) SDK.

@@ -78,4 +78,5 @@ doc/
 
 # Internal / planning docs — not for the public repo
 docs/superpowers/
+.superpowers/
 IMPLEMENTATION_SUMMARY.md

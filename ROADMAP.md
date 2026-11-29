@@ -29,7 +29,7 @@ minor release may still change a default (always noted in the changelog); from
   format, a shorter default stream duration, and the account (demo or live)
   shown on every trade preview and result. The last release that changes a
   default.
-- **0.8 — Easy install.** A one-click bundle, install links for popular
+- **0.8 — Easy install.** ✅ shipped. A one-click bundle, install links for popular
   clients, and a `setup --client` helper.
 - **1.0.0 — Freeze.** No new features: the stability contract takes full
   effect.

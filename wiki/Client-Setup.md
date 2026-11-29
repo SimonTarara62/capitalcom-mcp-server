@@ -1,16 +1,75 @@
 # Client Setup
 
-This page has the exact config snippet for each MCP client. Every client uses
-the same `command` / `args` / `env` shape — only the file location (and, for
-VS Code, the root key) differs. See [[Installation and Setup]] first if you
-haven't run `uvx capitalcom-mcp init` yet; it prints the `CAP_ENV_FILE` path
-you'll paste below.
+This page has the exact config for each MCP client. Every client uses the
+same `command` / `args` / `env` shape; only the file location (and, for VS
+Code, the root key) differs. Commands are written `uvx capitalcom-mcp <subcommand>`;
+after `pipx install capitalcom-mcp` or `pip install capitalcom-mcp` you can drop
+the `uvx ` prefix.
 
-Pasting `"CAP_ENV_FILE": "<path from init>"` keeps secrets out of the client
-config file entirely; you can instead put `CAP_API_KEY` / `CAP_IDENTIFIER` /
-`CAP_API_PASSWORD` directly in `env` if you prefer, though `CAP_ENV_FILE` (or
-the `CAP_*_CMD` secret-exec variables) is the safer default — see
-[[Installation and Setup]] for why.
+The first run, in this order:
+
+1. `uvx capitalcom-mcp init` creates `~/.config/capital-mcp/.env` (owner-only).
+2. `uvx capitalcom-mcp doctor` checks it. It finds that file without any extra
+   variable.
+3. Add the server with one of: `uvx capitalcom-mcp setup --client <name> --write`;
+   the Cursor or VS Code link below (the entry it adds reads the `init` file by
+   default); or the Claude Desktop bundle (it uses only the values typed into
+   its form and never reads any `.env`, so steps 1 and 2 do not apply to it).
+
+The CLI looks for credentials in this order: `CAP_ENV_FILE`, then `./.env` in
+the working directory, then the `init` file, then the SDK's own
+`~/.config/capital-cli/.env`. Putting `"CAP_ENV_FILE": "<path from init>"` in
+a client's `env` keeps secrets out of the client config file; you can instead
+put `CAP_API_KEY` / `CAP_IDENTIFIER` / `CAP_API_PASSWORD` directly in `env`,
+though `CAP_ENV_FILE` (or the `CAP_*_CMD` secret-exec variables) is the safer
+default. See [[Installation and Setup]] for why.
+
+## Claude Desktop bundle
+
+Download `capitalcom-mcp-v0.8.0.mcpb`
+from the [latest GitHub Release](https://github.com/SimonTarara62/capitalcom-mcp-server/releases/latest)
+and open it in Claude Desktop (Settings → Extensions also works). Fill in the
+form: API key, identifier and API password, the environment (`demo` or
+`live`; **live is real money**, start with `demo`), and optionally trading.
+Trading is off by default and needs **Allowed EPICs** to be set. The bundle
+needs `uv` on your machine if Claude Desktop does not provide it (not yet
+confirmed either way). It is new in this release, and it never reads a `.env`
+file: it uses only the values you enter in the client.
+
+## One-click install (Cursor and VS Code)
+
+Cursor: paste this link into your browser's address bar; Cursor opens its
+install prompt.
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC44LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
+```
+
+VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.8.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D)
+
+The links add the server entry only, pinned to this release, and carry no
+credentials. The entry they add reads the `init` file by default, so run
+`uvx capitalcom-mcp init` first (and `uvx capitalcom-mcp doctor` to check it).
+
+**VS Code:** the link installs the server into your VS Code **user profile**,
+while `uvx capitalcom-mcp setup --client vscode --write` writes the workspace
+file `.vscode/mcp.json` of the folder you run it in. Use one or the other, not
+both.
+
+## Let `setup` write the config for you
+
+`uvx capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode>`
+prints the exact configuration for your machine (it points at the credentials
+file `init` writes). Add `--write` to merge it into the client's config file:
+it backs up the existing file first, refuses a file it cannot parse as plain
+JSON, keeps all your other servers, and replaces an existing `capitalcom` entry
+only with `--force`. For Claude Code it prints the `claude mcp add-json`
+command instead. `--no-pin` drops the version pin. `--link` prints the
+one-click link for Cursor or VS Code.
+
+The snippets below are the manual form of the same entry. `setup` generates it
+pinned to the installed version (`capitalcom-mcp==0.8.0`), which is recommended
+for real-money use (see [Pinning](#pinning-for-production--real-money-use)).
 
 ## Claude Desktop
 
@@ -94,7 +153,7 @@ above) are not supported. Run the server with streamable-HTTP instead:
 
 ```bash
 CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \
-  capitalcom-mcp run --transport http --host 127.0.0.1 --port 8000
+  uvx capitalcom-mcp run --transport http --host 127.0.0.1 --port 8000
 # endpoint: http://127.0.0.1:8000/mcp (a reverse proxy on the same machine
 # forwards public HTTPS traffic to it)
 ```
@@ -113,23 +172,25 @@ requires Developer Mode to access.
 
 ## Pinning for production / real-money use
 
-`uvx capitalcom-mcp` always runs the **latest** published release, which is
-fine for trying things out. For production or real-money use, pin the exact
-version so an unexpected update can't change tool behavior under you:
+`uvx capitalcom-mcp` without a version reuses the release already in its
+cache (it fetches the newest one only the first time), so it can lag behind.
+Use `uvx capitalcom-mcp@latest …` to refresh. For production or real-money use,
+pin the exact version so an unexpected update can't change tool behavior under
+you:
 
 ```json
 {
   "mcpServers": {
     "capitalcom": {
       "command": "uvx",
-      "args": ["capitalcom-mcp==0.7.0"],
+      "args": ["capitalcom-mcp==0.8.0"],
       "env": { "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env" }
     }
   }
 }
 ```
 
-The CLI form is `uvx capitalcom-mcp==0.7.0 run …`. Pin to a version you've
+The CLI form is `uvx capitalcom-mcp==0.8.0 run …`. Pin to a version you've
 reviewed, and bump deliberately after reading the CHANGELOG. See
 [[API Stability]] for what a version pin actually protects you against.
 

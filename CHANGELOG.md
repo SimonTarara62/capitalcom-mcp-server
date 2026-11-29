@@ -6,6 +6,49 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-11-29
+
+0.8.0 makes installation easier. No tool or parameter changed. One behaviour
+change: where the server looks for credentials (see Fixed).
+
+### Added
+- `capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode>`:
+  prints the client configuration by default (pointing at the credentials file
+  `capitalcom-mcp init` writes); `--write` merges it into the client's config
+  file after a timestamped backup; `--link` prints a one-click install link for
+  Cursor or VS Code. It never writes a secret.
+- One-click install links for Cursor and VS Code in the README and the wiki
+  Client Setup page, pinned to the release.
+- An MCPB bundle (`capitalcom-mcp-vX.Y.Z.mcpb`) attached to each GitHub Release
+  for Claude Desktop. Credentials are entered in the client's form and stored
+  by the client. New in this release; it needs `uv` on the machine if the
+  client does not provide it.
+- A description on every tool parameter, and fuller tool descriptions (when to
+  use each tool, the alternative, side effects). No tool, parameter or
+  behaviour changed. The tool list a client loads is larger: about 50,000
+  characters instead of about 28,000.
+- `capitalcom-mcp --version` prints the installed version.
+- `pydantic>=2.0` is now a declared dependency (it was only a transitive one).
+
+### Changed
+- `capitalcom-mcp init` now points to `capitalcom-mcp setup --client` instead of
+  printing a JSON snippet.
+
+### Fixed
+- `run`, `doctor` and `config` now find the credentials file that `init`
+  writes without `CAP_ENV_FILE`. Precedence: `CAP_ENV_FILE`, then `./.env` in
+  the working directory, then the `init` file, then the SDK's
+  `~/.config/capital-cli/.env`. A client entry without an `env` block (such as
+  the install links add) therefore finds the credentials after `init`.
+- `setup --write` prints the same credentials line as print mode.
+
+### Security
+- The bundle ignores every ambient `.env` file and `CAP_*_CMD` variable and
+  uses only the values entered in the client.
+- The release workflow packs the bundle in a job without write access.
+- `init` creates the credentials file with owner-only permissions from the first
+  byte; every workflow declares read-only default permissions.
+
 ## [0.7.0] - 2026-11-29
 
 0.7.0 carries the last planned default changes before 1.0.0.
@@ -196,7 +239,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.1...v0.5.0
