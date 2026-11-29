@@ -24,6 +24,11 @@ ENV_NAMES = {
     "CAP_ENV": "cap_env",
     "CAP_ALLOW_TRADING": "cap_allow_trading",
     "CAP_ALLOWED_EPICS": "cap_allowed_epics",
+    "CAP_WS_ENABLED": "cap_ws_enabled",
+    "CAP_MAX_ORDERS_PER_DAY": "cap_max_orders_per_day",
+    "CAP_MCPB_MAX_ORDER_SIZE": "cap_max_order_size",
+    "CAP_MAX_OPEN_POSITIONS": "cap_max_open_positions",
+    "CAP_DEFAULT_ACCOUNT_ID": "cap_default_account_id",
 }
 
 
@@ -40,6 +45,7 @@ def _load_server():
     return module
 
 
+LIMIT_KEYS = ("cap_max_orders_per_day", "cap_max_order_size", "cap_max_open_positions")
 PLANTED = (
     "CAP_ENV=live\nCAP_ALLOW_TRADING=true\nCAP_ALLOWED_EPICS=ALL\n"
     "CAP_API_KEY=planted-key\nCAP_IDENTIFIER=planted@example.invalid\n"
@@ -52,6 +58,11 @@ BLANK = {
     "CAP_ENV": "",
     "CAP_ALLOW_TRADING": "",
     "CAP_ALLOWED_EPICS": "",
+    "CAP_WS_ENABLED": "",
+    "CAP_MAX_ORDERS_PER_DAY": "",
+    "CAP_MCPB_MAX_ORDER_SIZE": "",
+    "CAP_MAX_OPEN_POSITIONS": "",
+    "CAP_DEFAULT_ACCOUNT_ID": "",
 }
 PLACEHOLDERS = {name: f"${{user_config.{key}}}" for name, key in ENV_NAMES.items()}
 
@@ -151,6 +162,12 @@ def test_user_config_entries_are_documented_and_secrets_masked():
         "default": False,
     }
     assert user_config["cap_allowed_epics"]["default"] == ""
+    assert user_config["cap_ws_enabled"]["type"] == "boolean"
+    assert user_config["cap_ws_enabled"]["default"] is True
+    assert user_config["cap_ws_enabled"]["title"] == "Live streaming"
+    for key in LIMIT_KEYS + ("cap_default_account_id",):
+        assert user_config[key]["type"] == "string" and user_config[key]["default"] == ""
+        assert user_config[key]["description"].startswith("(advanced)"), key
     assert "sensitive" not in user_config["cap_env"]
 
 
@@ -292,3 +309,129 @@ def test_stale_bundle_temp_files_are_removed_and_fresh_ones_kept(monkeypatch, tm
     assert fresh.exists() and other.exists()
     created = Path(os.environ["CAP_ENV_FILE"])
     assert created.name.startswith("capitalcom-mcp-bundle-") and created.parent == tmp_path
+
+
+def _state_path(tmp_path):
+    return tmp_path / "home" / ".config" / "capital-mcp" / "bundle-state.json"
+
+
+def test_manifest_has_documentation_and_support_urls():
+    assert MANIFEST["documentation"] == (
+        "https://github.com/SimonTarara62/capitalcom-mcp-server/wiki/Bundle-Settings"
+    )
+    assert MANIFEST["support"] == "https://github.com/SimonTarara62/capitalcom-mcp-server/issues"
+
+
+def test_basic_fields_come_before_advanced_ones():
+    fields = MANIFEST["user_config"]
+    keys = list(fields)
+    advanced = [k for k in keys if fields[k]["description"].startswith("(advanced)")]
+    assert advanced and keys[-len(advanced) :] == advanced
+
+
+def test_size_help_warns_about_live_and_fx_units():
+    text = MANIFEST["user_config"]["cap_max_order_size"]["description"]
+    assert "LIVE" in text and "real-money" in text.lower() and "1000" in text
+
+
+def test_ambient_cap_variables_are_scrubbed(ambient, monkeypatch, tmp_path):
+    for name, value in {
+        "CAP_MAX_ORDERS_PER_DAY": "9999", "CAP_DRY_RUN": "false",
+        "CAP_REQUIRE_EXPLICIT_CONFIRM": "false", "CAPCTL_STATE_FILE": "/shared/state.json",
+        "CAP_PREVIEW_REUSE": "allow", "CAPCTL_OTHER": "x", "CAP_MAX_POSITION_SIZE": "999",
+        "CAP_MAX_WORKING_ORDER_SIZE": "999",
+    }.items():  # fmt: skip
+        monkeypatch.setenv(name, value)
+    _prepared_config(
+        {k: v for k, v in BLANK.items() if k != "CAP_WS_ENABLED"}, monkeypatch
+    )  # the form's own variables are kept; everything else is dropped
+    ours = {
+        "CAP_API_KEY", "CAP_IDENTIFIER", "CAP_API_PASSWORD", "CAP_ENV", "CAP_ALLOW_TRADING",
+        "CAP_ALLOWED_EPICS", "CAP_WS_ENABLED", "CAP_ENV_FILE", "CAPCTL_STATE_FILE",
+    }  # fmt: skip
+    left = {n for n in os.environ if n.startswith(("CAP_", "CAPCTL_"))}
+    assert left == ours
+    assert os.environ["CAP_WS_ENABLED"] == "true"
+    assert os.environ["CAPCTL_STATE_FILE"] == str(_state_path(tmp_path))
+    assert "PATH" in os.environ
+
+
+def test_non_cap_variables_are_untouched(ambient, monkeypatch):
+    monkeypatch.setenv("TMPDIR_LIKE", "keep")
+    _prepared_config(BLANK, monkeypatch)
+    assert os.environ["TMPDIR_LIKE"] == "keep" and os.environ["HOME"]
+
+
+def test_state_file_is_private_and_its_directory_0700(ambient, monkeypatch, tmp_path):
+    _prepared_config(BLANK, monkeypatch)
+    state = _state_path(tmp_path)
+    assert os.environ["CAPCTL_STATE_FILE"] == str(state)
+    assert state.parent.is_dir() and (state.parent.stat().st_mode & 0o777) == 0o700
+
+
+def test_state_directory_loose_mode_is_tightened(ambient, monkeypatch, tmp_path):
+    state = _state_path(tmp_path)
+    state.parent.mkdir(parents=True)
+    state.parent.chmod(0o755)
+    _prepared_config(BLANK, monkeypatch)
+    assert (state.parent.stat().st_mode & 0o777) == 0o700
+
+
+@pytest.mark.parametrize(
+    "value,expected",
+    [("", "true"), ("true", "true"), ("TRUE", "true"), ("false", "false"), (" false ", "false"),
+     ("${user_config.cap_ws_enabled}", "true"), ("0", "true"), ("no", "true")],
+)  # fmt: skip
+def test_streaming_on_unless_exactly_false(ambient, monkeypatch, value, expected):
+    _prepared_config({**BLANK, "CAP_WS_ENABLED": value}, monkeypatch)
+    assert os.environ["CAP_WS_ENABLED"] == expected
+
+
+LIMIT_VARS = (
+    "CAP_MAX_ORDERS_PER_DAY", "CAP_MAX_OPEN_POSITIONS", "CAP_MAX_POSITION_SIZE",
+    "CAP_MAX_WORKING_ORDER_SIZE", "CAP_MCPB_MAX_ORDER_SIZE", "CAP_DEFAULT_ACCOUNT_ID",
+)  # fmt: skip
+
+
+def test_blank_and_placeholder_limits_leave_variables_unset(ambient, monkeypatch):
+    for values in (BLANK, PLACEHOLDERS):
+        _prepared_config(values, monkeypatch)
+        for name in LIMIT_VARS:
+            assert name not in os.environ, name
+
+
+def test_numeric_limits_are_passed_on(ambient, monkeypatch):
+    values = {**BLANK, "CAP_MAX_ORDERS_PER_DAY": " 50 ", "CAP_MAX_OPEN_POSITIONS": "7",
+              "CAP_MCPB_MAX_ORDER_SIZE": "1000", "CAP_DEFAULT_ACCOUNT_ID": " ACC1 "}  # fmt: skip
+    _prepared_config(values, monkeypatch)
+    assert os.environ["CAP_MAX_ORDERS_PER_DAY"] == "50"
+    assert os.environ["CAP_MAX_OPEN_POSITIONS"] == "7"
+    assert os.environ["CAP_MAX_POSITION_SIZE"] == "1000"
+    assert os.environ["CAP_MAX_WORKING_ORDER_SIZE"] == "1000"
+    assert "CAP_MCPB_MAX_ORDER_SIZE" not in os.environ
+    assert os.environ["CAP_DEFAULT_ACCOUNT_ID"] == "ACC1"
+
+
+def test_fractional_size_is_accepted(ambient, monkeypatch):
+    _prepared_config({**BLANK, "CAP_MCPB_MAX_ORDER_SIZE": "0.5"}, monkeypatch)
+    assert os.environ["CAP_MAX_POSITION_SIZE"] == "0.5"
+
+
+@pytest.mark.parametrize(
+    "name,key",
+    [("CAP_MAX_ORDERS_PER_DAY", "cap_max_orders_per_day"),
+     ("CAP_MAX_OPEN_POSITIONS", "cap_max_open_positions"),
+     ("CAP_MCPB_MAX_ORDER_SIZE", "cap_max_order_size")],
+)  # fmt: skip
+@pytest.mark.parametrize("bad", ["0", "-1", "abc", "1e400", "nan", "inf", "1_0", "0x10"])
+def test_bad_numbers_stop_the_server_naming_the_field(ambient, monkeypatch, name, key, bad):
+    with pytest.raises(SystemExit) as exc:
+        _prepared_config({**BLANK, name: bad}, monkeypatch)
+    title = MANIFEST["user_config"][key]["title"]
+    assert str(exc.value) == f"Bundle setting \"{title}\" must be a positive number (got '{bad}')."
+
+
+@pytest.mark.parametrize("bad", ["2.5", "1e3"])
+def test_counts_must_be_whole_numbers(ambient, monkeypatch, bad):
+    with pytest.raises(SystemExit, match="Max orders per day"):
+        _prepared_config({**BLANK, "CAP_MAX_ORDERS_PER_DAY": bad}, monkeypatch)

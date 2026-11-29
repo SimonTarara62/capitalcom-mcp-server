@@ -6,6 +6,8 @@
   "description": "Unofficial Model Context Protocol server for the Capital.com Open API: market data, account info and guarded trading tools.",
   "author": {"name": "Simon Tarara"},
   "repository": {"type": "git", "url": "https://github.com/SimonTarara62/capitalcom-mcp-server"},
+  "documentation": "https://github.com/SimonTarara62/capitalcom-mcp-server/wiki/Bundle-Settings",
+  "support": "https://github.com/SimonTarara62/capitalcom-mcp-server/issues",
   "license": "Apache-2.0",
   "server": {
     "type": "uv",
@@ -19,7 +21,12 @@
         "CAP_API_PASSWORD": "${user_config.cap_api_password}",
         "CAP_ENV": "${user_config.cap_env}",
         "CAP_ALLOW_TRADING": "${user_config.cap_allow_trading}",
-        "CAP_ALLOWED_EPICS": "${user_config.cap_allowed_epics}"
+        "CAP_ALLOWED_EPICS": "${user_config.cap_allowed_epics}",
+        "CAP_WS_ENABLED": "${user_config.cap_ws_enabled}",
+        "CAP_MAX_ORDERS_PER_DAY": "${user_config.cap_max_orders_per_day}",
+        "CAP_MCPB_MAX_ORDER_SIZE": "${user_config.cap_max_order_size}",
+        "CAP_MAX_OPEN_POSITIONS": "${user_config.cap_max_open_positions}",
+        "CAP_DEFAULT_ACCOUNT_ID": "${user_config.cap_default_account_id}"
       }
     }
   },
@@ -64,6 +71,36 @@
       "type": "string",
       "title": "Allowed EPICs",
       "description": "Comma-separated EPICs trading may touch, or ALL. Empty means none.",
+      "default": ""
+    },
+    "cap_ws_enabled": {
+      "type": "boolean",
+      "title": "Live streaming",
+      "description": "Lets the server stream live prices and account updates. On by default; turn it off if you only want request-and-answer data.",
+      "default": true
+    },
+    "cap_max_orders_per_day": {
+      "type": "string",
+      "title": "Max orders per day",
+      "description": "(advanced) The most orders this install may place per day. Leave empty for the default (demo: 200, live: 20). Whole number, 1 or more.",
+      "default": ""
+    },
+    "cap_max_order_size": {
+      "type": "string",
+      "title": "Max order size",
+      "description": "(advanced) The largest size of a single order or position. Leave empty for the default (demo: 100000, live: 1.0). FX sizes are in units (e.g. 1000). On a LIVE account, raising this raises your real-money risk.",
+      "default": ""
+    },
+    "cap_max_open_positions": {
+      "type": "string",
+      "title": "Max open positions",
+      "description": "(advanced) The most positions this install may hold open at once. Leave empty for the default (demo: 10, live: 3). Whole number, 1 or more.",
+      "default": ""
+    },
+    "cap_default_account_id": {
+      "type": "string",
+      "title": "Default account ID",
+      "description": "(advanced) Capital.com account ID to use when a tool is not given one. Leave empty to use your account's own default.",
       "default": ""
     }
   }
