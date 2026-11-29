@@ -94,7 +94,7 @@ jobs:
             echo "::error::demo secrets missing:$missing - the end-to-end job cannot run. Add them under Settings > Secrets and variables > Actions."
             exit 1
           fi
-          printf 'CAP_ENV=demo\nCAP_API_KEY=%s\nCAP_IDENTIFIER=%s\nCAP_API_PASSWORD=%s\nCAP_ALLOW_TRADING=true\nCAP_ALLOWED_EPICS=BTCUSD,GOLD\nCAP_WS_ENABLED=true\n' \
+          printf 'CAP_ENV=demo\nCAP_API_KEY=%s\nCAP_IDENTIFIER=%s\nCAP_API_PASSWORD=%s\nCAP_ALLOW_TRADING=true\nCAP_ALLOWED_EPICS=BTCUSD,GOLD,EURUSD\nCAP_WS_ENABLED=true\n' \
             "$CAP_API_KEY" "$CAP_IDENTIFIER" "$CAP_API_PASSWORD" > .env
       - name: Full e2e via MCP (every tool, incl. executions)
         run: CAP_MCP_E2E=1 pytest tests/e2e -m e2e -v
