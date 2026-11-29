@@ -51,14 +51,14 @@ version** so an unexpected update can't change tool behavior under you:
   "mcpServers": {
     "capitalcom": {
       "command": "uvx",
-      "args": ["capitalcom-mcp==0.4.0"],
+      "args": ["capitalcom-mcp==0.4.1"],
       "env": { "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env" }
     }
   }
 }
 ```
 
-The CLI form is `uvx capitalcom-mcp==0.4.0 run …`. Pin to a version you have
+The CLI form is `uvx capitalcom-mcp==0.4.1 run …`. Pin to a version you have
 reviewed, and bump deliberately after reading the [CHANGELOG](CHANGELOG.md).
 
 ## 1. Add your credentials (once)
@@ -179,12 +179,16 @@ Run with streamable-HTTP instead of stdio:
 
 ```bash
 CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \
-  capitalcom-mcp run --transport http --host 0.0.0.0 --port 8000
-# endpoint: http://<host>:8000/mcp
+  capitalcom-mcp run --transport http --host 127.0.0.1 --port 8000
+# endpoint: http://127.0.0.1:8000/mcp (a reverse proxy on the same machine
+# forwards public HTTPS traffic to it)
 ```
 
 Or via env (handy in systemd): `CAP_MCP_TRANSPORT=http`, `CAP_MCP_HOST`,
-`CAP_MCP_PORT`. Put it behind a TLS-terminating reverse proxy for any public use.
+`CAP_MCP_PORT`. The HTTP endpoint has **no authentication**: anyone who can
+reach the port can use your account through the server. Bind it to `127.0.0.1`
+unless it sits behind a reverse proxy that terminates TLS **and** authenticates
+callers, and never expose it directly to the internet.
 
 ## What's inside — tools, resources & prompts
 
@@ -299,6 +303,33 @@ their own.
 - **Known limitation:** a preview can be executed again until it expires
   (120 s by default), and each execution places another order. Check open
   positions and orders before retrying an execute call.
+
+### Audit log (optional)
+
+Set the environment variable `CAP_AUDIT_LOG` to a file path and the server
+appends one JSON line for every **executed** trade change (execute, close,
+cancel, amend), with the time, environment, account id, instrument, size, deal
+reference and broker outcome. It is off by default.
+
+```json
+{
+  "mcpServers": {
+    "capitalcom": {
+      "command": "uvx",
+      "args": ["capitalcom-mcp"],
+      "env": {
+        "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env",
+        "CAP_AUDIT_LOG": "/Users/you/.config/capital-mcp/audit.jsonl"
+      }
+    }
+  }
+}
+```
+
+It never contains API keys, passwords or session tokens. Previews, blocked
+attempts, read-only calls and calls that fail with an error are not recorded, so
+the broker's own history stays the authoritative record. See the wiki's Safety Model page
+for the details.
 
 ## Development
 ```bash

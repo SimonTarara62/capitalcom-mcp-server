@@ -94,12 +94,18 @@ above) are not supported. Run the server with streamable-HTTP instead:
 
 ```bash
 CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \
-  capitalcom-mcp run --transport http --host 0.0.0.0 --port 8000
-# endpoint: http://<host>:8000/mcp
+  capitalcom-mcp run --transport http --host 127.0.0.1 --port 8000
+# endpoint: http://127.0.0.1:8000/mcp (a reverse proxy on the same machine
+# forwards public HTTPS traffic to it)
 ```
 
-Put it behind a TLS-terminating reverse proxy for any public use. Once your
-server is reachable over HTTPS, enable **Developer Mode** in ChatGPT
+The HTTP endpoint has **no authentication**: anyone who can reach the port can
+use your account through the server. Bind it to `127.0.0.1` unless it sits
+behind a reverse proxy that terminates TLS **and** authenticates callers, and
+never expose it directly to the internet.
+
+Once your server is reachable over HTTPS,
+enable **Developer Mode** in ChatGPT
 (Settings → Connectors → Advanced) and add the server URL ending in `/mcp`.
 ChatGPT's **Deep Research** connector calls two read-only tools, `search` and
 `fetch`, which this server implements natively; the rest of the tool surface
@@ -116,14 +122,14 @@ version so an unexpected update can't change tool behavior under you:
   "mcpServers": {
     "capitalcom": {
       "command": "uvx",
-      "args": ["capitalcom-mcp==0.4.0"],
+      "args": ["capitalcom-mcp==0.4.1"],
       "env": { "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env" }
     }
   }
 }
 ```
 
-The CLI form is `uvx capitalcom-mcp==0.4.0 run …`. Pin to a version you've
+The CLI form is `uvx capitalcom-mcp==0.4.1 run …`. Pin to a version you've
 reviewed, and bump deliberately after reading the CHANGELOG. See
 [[API Stability]] for what a version pin actually protects you against.
 

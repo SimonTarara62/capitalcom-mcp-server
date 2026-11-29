@@ -6,9 +6,20 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-11-29
+
+### Added
+- Documentation for the optional audit log (`CAP_AUDIT_LOG`): what it records,
+  what it leaves out, and how to enable it.
+- `SECURITY.md`: a threat model and a note on release provenance.
+
 ### Changed
 - `RELEASING.md`: the Glama steps now reflect its automatic release on every
   GitHub Release (update the pinned version first; no manual build).
+- Packaging: licence metadata now uses the SPDX form (PEP 639). No change to
+  the licence itself.
+- Docs: the README and the wiki's Client Setup page now warn that the HTTP
+  transport has no authentication, and their example binds to `127.0.0.1`.
 
 ## [0.4.0] - 2026-11-28
 
@@ -109,7 +120,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.2...v0.3.3

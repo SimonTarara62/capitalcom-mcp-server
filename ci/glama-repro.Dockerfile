@@ -26,6 +26,6 @@ ENV PATH="/app/node_modules/.bin:$PATH"
 # The fix: install into a fresh uv venv (NOT externally-managed). `--system`
 # resolved to Debian's locked /usr python; a venv sidesteps PEP 668 entirely.
 RUN uv venv /opt/capvenv \
-    && uv pip install --python /opt/capvenv/bin/python capitalcom-mcp==0.4.0
+    && uv pip install --python /opt/capvenv/bin/python capitalcom-mcp==0.4.1
 
 # No ENTRYPOINT/CMD: the CI probes exec the candidate commands explicitly.
