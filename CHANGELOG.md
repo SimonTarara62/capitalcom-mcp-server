@@ -6,6 +6,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+- Documentation for the optional audit log (`CAP_AUDIT_LOG`): what it records,
+  what it leaves out, and how to enable it.
+- `SECURITY.md`: a threat model and a note on release provenance.
+
 ### Changed
 - `RELEASING.md`: the Glama steps now reflect its automatic release on every
   GitHub Release (update the pinned version first; no manual build).

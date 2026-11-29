@@ -87,6 +87,39 @@ and a retry could double it up. Instead, reconcile: check
 `cap_trade_confirm_get` / `cap_trade_confirm_wait` with the original
 reference) to see what actually happened before deciding on a next action.
 
+## Audit log
+
+An optional, append-only record of what was actually sent to the broker.
+
+**Turn it on** by setting the environment variable `CAP_AUDIT_LOG` to a file
+path for the server process — in your MCP client's `env` block (see
+[[Client Setup]]) or in the shell that starts the server. It is an environment
+variable, not a setting in the credentials file, and it is off by default.
+
+**What is recorded:** one JSON object per line for every *executed* trade
+change — `execute-position`, `execute-order`, `close`, `cancel`,
+`amend-position`, `amend-order`.
+
+| Field | Meaning |
+|---|---|
+| `timestamp` | UTC time, ISO 8601 |
+| `command` | which of the six operations ran |
+| `env` | `demo` or `live` |
+| `account` | the account id the change applied to |
+| `status` | the broker's outcome, e.g. `ACCEPTED` or `REJECTED` |
+| `epic`, `size` | instrument and size, when the operation has them |
+| `preview_id`, `deal_reference` | identifiers, when available |
+
+**What is not recorded:** previews, attempts blocked by the safety checks, and
+read-only calls.
+
+**Privacy:** the file never contains API keys, passwords or session tokens. It
+does contain your account id and deal references, so keep it private.
+
+**Reliability:** writing is best-effort. If the file cannot be written, the
+server logs a warning and the trade proceeds unchanged. The file is not
+rotated; archive or truncate it yourself.
+
 ## See also
 
 - [[Error Reference]] — the full list of safety-refusal and other errors

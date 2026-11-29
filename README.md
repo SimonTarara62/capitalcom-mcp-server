@@ -300,6 +300,32 @@ their own.
   (120 s by default), and each execution places another order. Check open
   positions and orders before retrying an execute call.
 
+### Audit log (optional)
+
+Set the environment variable `CAP_AUDIT_LOG` to a file path and the server
+appends one JSON line for every **executed** trade change (execute, close,
+cancel, amend), with the time, environment, account id, instrument, size, deal
+reference and broker outcome. It is off by default.
+
+```json
+{
+  "mcpServers": {
+    "capitalcom": {
+      "command": "uvx",
+      "args": ["capitalcom-mcp"],
+      "env": {
+        "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env",
+        "CAP_AUDIT_LOG": "/Users/you/.config/capital-mcp/audit.jsonl"
+      }
+    }
+  }
+}
+```
+
+It never contains API keys, passwords or session tokens. Previews, blocked
+attempts and read-only calls are not recorded. See the wiki's Safety Model page
+for the details.
+
 ## Development
 ```bash
 make install   # editable MCP + capitalcom-cli SDK from PyPI

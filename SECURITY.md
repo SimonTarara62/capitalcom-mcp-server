@@ -49,3 +49,44 @@ The full policy — what is guaranteed within a major version, what is additive,
 and how deprecations work — is documented in
 [docs/api-stability.md](docs/api-stability.md) and enforced by an automated
 API-surface snapshot test.
+
+## Threat model
+
+What this server defends against, and what it does not.
+
+**Text from the market is untrusted.** Instrument names, news-like fields and
+any other text returned by the API reach the model as data. A model can still
+be misled by it (prompt injection). The server's defence is that text alone
+cannot trade: execution needs trading enabled, an allowlisted instrument, a
+size within your limits, and an explicit confirmation — and these checks run in
+the server, not in the model. Keep trading disabled unless you need it, keep
+the allowlist short, and review previews before confirming.
+
+**The model can set `confirm=true` itself.** Confirmation proves the call was
+deliberate, not that a human approved it. Use your MCP client's own tool
+approval prompts for anything that changes your account.
+
+**Credentials.** The server never logs secrets and writes its credential file
+with `0600` permissions. It cannot protect a credential file that other
+software on your machine can read, or secrets pasted into a client config that
+is synced or shared.
+
+**HTTP transport has no authentication.** Anyone who can reach the port can use
+your account through the server. Bind it to localhost, or put it behind a
+reverse proxy that terminates TLS and authenticates callers. Never expose it
+directly to the internet.
+
+**A preview can be executed more than once** until it expires. See the
+changelog's known issues.
+
+**Out of scope:** a compromised machine, a malicious MCP client, and the
+broker's own systems.
+
+## Release provenance
+
+Releases are published from GitHub Actions through PyPI Trusted Publishing: no
+long-lived upload token exists, and the publisher is restricted to this
+repository's `publish.yml` workflow in its `pypi` environment. PyPI attaches a
+provenance attestation to each release file; it is shown under "Verified
+details" on the project's PyPI page and links the file to the commit and
+workflow run that built it.
