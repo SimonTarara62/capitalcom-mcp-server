@@ -67,13 +67,13 @@ async def test_risk_policy_reports_each_limit_with_its_source(client, fake_app):
         **fake_app.risk_policy.limit_sources, "max_orders_per_day": "set"
     }
     payload = await _risk_policy(client)
-    assert payload["limits_detail"] == {
+    assert payload["effective_limits"] == {
         "max_position_size": {"value": 100000.0, "source": "default"},
         "max_working_order_size": {"value": 1.0, "source": "default"},
         "max_open_positions": {"value": 3, "source": "default"},
         "max_orders_per_day": {"value": 20, "source": "set"},
     }
-    assert set(payload["limits"]) == set(payload["limits_detail"])  # the old block stays
+    assert set(payload["limits"]) == set(payload["effective_limits"])  # the old block stays
 
 
 async def test_risk_policy_reports_environment_streaming_and_preview_lifetime(client, fake_app):
@@ -124,4 +124,4 @@ async def test_risk_policy_stays_readable_with_a_malformed_state_file(client, co
     get_state_store().path.write_text(content.replace("TODAY", today))
     payload = await _risk_policy(client)
     assert payload["orders_today"] is None
-    assert payload["limits_detail"]["max_orders_per_day"]["value"] == 20
+    assert payload["effective_limits"]["max_orders_per_day"]["value"] == 20

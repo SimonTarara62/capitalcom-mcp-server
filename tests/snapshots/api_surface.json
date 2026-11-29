@@ -397,11 +397,11 @@
               }
             ],
             "default": null,
-            "description": "Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "Start of the period, UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00."
           },
           "max": {
             "default": 50,
-            "description": "Maximum number of candles (default 50; the broker allows up to 1000).",
+            "description": "Maximum number of candles: 1 to 1000 (default 50).",
             "type": "integer"
           },
           "resolution": {
@@ -419,7 +419,7 @@
               }
             ],
             "default": null,
-            "description": "End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "End of the period, UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00."
           }
         },
         "required": [

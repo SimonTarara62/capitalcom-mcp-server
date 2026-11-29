@@ -106,7 +106,7 @@ installed on your machine, because Claude Desktop uses it to start the server.
 - `remove_stop` and `remove_profit` on both amend tools. `remove_stop` cannot be
   combined with a new stop, and on a position not with `guaranteed_stop` or
   `trailing_stop` (`INVALID_REQUEST`).
-- `cap://risk-policy` gains `limits_detail` (value and `default` / `set` source
+- `cap://risk-policy` gains `effective_limits` (value and `default` / `set` source
   of each limit), `orders_today`, `orders_reset_at_utc`, `streaming_enabled`,
   `preview_ttl_s` and `environment`. The existing `limits` block is unchanged.
   `orders_today` is `null` when the state cannot be read.

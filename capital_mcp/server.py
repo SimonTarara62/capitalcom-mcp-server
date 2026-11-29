@@ -49,6 +49,9 @@ from .shaping import (
 )
 
 _PRICE_FORMATS = ("compact", "full")
+_MAX_CANDLES = 1000
+# The only date form the broker's price history accepts (a bare date is refused).
+_BROKER_DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}", re.ASCII)
 
 logger = logging.getLogger(__name__)
 
@@ -270,9 +273,14 @@ Confirm = Annotated[
         )
     ),
 ]
-Epic = Annotated[str, Field(description="Instrument identifier (EPIC) from cap_market_search, e.g. GOLD.")]
+# EPICs are upper-cased (and trimmed) before use: the allowlist compares without case, the
+# broker does not (a lower-case EPIC passed the allowlist, then failed with a 404).
+_EpicText = Annotated[str, BeforeValidator(upper_case)]
+Epic = Annotated[
+    _EpicText, Field(description="Instrument identifier (EPIC) from cap_market_search, e.g. GOLD.")
+]
 Epics = Annotated[
-    list[str],
+    list[_EpicText],
     Field(description="1 to 40 instrument identifiers (EPICs) from cap_market_search, e.g. [\"GOLD\"]."),
 ]
 WaitForConfirm = Annotated[
@@ -303,7 +311,7 @@ WatchlistId = Annotated[str, Field(description="Watchlist id from cap_watchlists
 StreamDuration = Annotated[
     float, Field(description="How long to stream, in seconds: 1 to 600 (default 30).")
 ]
-_ISO_DATE = "ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+_ISO_DATE = "UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00."
 FromDate = Annotated[str | None, Field(description=f"Start of the period, {_ISO_DATE}")]
 ToDate = Annotated[str | None, Field(description=f"End of the period, {_ISO_DATE}")]
 _UTC_DATE = "ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
@@ -540,7 +548,7 @@ async def cap_market_search(
         Field(description="Free-text name or keyword, e.g. gold or Tesla. Omit when using epics."),
     ] = None,
     epics: Annotated[
-        list[str] | None,
+        list[_EpicText] | None,
         Field(description="Exact EPICs to look up, e.g. [\"GOLD\", \"SILVER\"]."),
     ] = None,
     limit: Annotated[
@@ -617,7 +625,7 @@ async def cap_market_prices(
         ),
     ] = "MINUTE_15",
     max: Annotated[
-        int, Field(description="Maximum number of candles (default 50; the broker allows up to 1000).")
+        int, Field(description="Maximum number of candles: 1 to 1000 (default 50).")
     ] = 50,
     from_date: FromDate = None,
     to_date: ToDate = None,
@@ -631,13 +639,19 @@ async def cap_market_prices(
         ),
     ] = "compact",
 ) -> dict[str, Any]:
-    """Get historical OHLC candles for one EPIC. By default returns the latest 50 MINUTE_15
-    candles in a compact columnar form (time and mid-price open, high, low, close, volume);
-    format="full" returns the broker's bid/ask candles. Use from_date/to_date for a fixed
-    window, cap_stream_candles for live bars and cap_market_get for the current price.
-    Read-only."""
+    """Get historical OHLC candles for one EPIC: at most 1000 per call. By default returns the
+    latest 50 MINUTE_15 candles in a compact columnar form (time and mid-price open, high, low,
+    close, volume); format="full" returns the broker's bid/ask candles. Resolutions: MINUTE,
+    MINUTE_5, MINUTE_15, MINUTE_30, HOUR, HOUR_4, DAY, WEEK. Use from_date/to_date (UTC,
+    YYYY-MM-DDTHH:MM:SS) for a fixed window, cap_stream_candles for live bars and
+    cap_market_get for the current price. Read-only."""
     if format not in _PRICE_FORMATS:
         raise ToolError(f"INVALID_REQUEST: format must be 'compact' or 'full' (got {format!r}).")
+    if not 1 <= max <= _MAX_CANDLES:
+        raise ToolError(f"INVALID_REQUEST: max must be between 1 and {_MAX_CANDLES}.")
+    for name, value in (("from_date", from_date), ("to_date", to_date)):
+        if value is not None and not _BROKER_DATE.fullmatch(value):
+            raise ToolError(f"INVALID_REQUEST: {name} must look like 2026-11-29T10:00:00 (UTC).")
     app = get_app()
     await app.session.ensure_logged_in()
     raw = await app.markets.prices(
@@ -724,6 +738,12 @@ async def cap_account_preferences_set(
     )
 
 
+def _require_last_period(last_period: int, from_date: str | None, to_date: str | None) -> None:
+    """Refuse a look-back below one second when it is used (no dates); the SDK caps the top."""
+    if from_date is None and to_date is None and last_period < 1:
+        raise ToolError("INVALID_REQUEST: last_period must be between 1 and 86400 seconds.")
+
+
 @mcp.tool(title="Get account activity history", annotations=_READ_ONLY)
 async def cap_account_history_activity(
     from_date: HistoryFrom = None,
@@ -742,6 +762,7 @@ async def cap_account_history_activity(
     now, no from_date = one day before to_date). detailed=true gives full details, deal_id one
     deal. For money movements (deposits, withdrawals, P&L, fees) use
     cap_account_history_transactions. Read-only."""
+    _require_last_period(last_period, from_date, to_date)
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.accounts.history_activity(
@@ -773,6 +794,7 @@ async def cap_account_history_transactions(
     last_period or from_date/to_date and filter with type. The broker returns at most 100 rows,
     newest first: narrow the dates to see older ones. For a log of positions and orders use
     cap_account_history_activity. Read-only."""
+    _require_last_period(last_period, from_date, to_date)
     app = get_app()
     await app.session.ensure_logged_in()
     return await app.accounts.history_transactions(
@@ -1629,6 +1651,17 @@ async def cap_stream_candles(
         }
 
 
+def _positive_number(value: Any) -> float | None:
+    """`value` as a finite number above zero (a numeric string is read), else None."""
+    if isinstance(value, bool):
+        return None
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) and number > 0 else None
+
+
 @mcp.tool(title="Stream price alerts", annotations=_READ_ONLY)
 async def cap_stream_alerts(
     alerts: Annotated[
@@ -1663,9 +1696,18 @@ async def cap_stream_alerts(
         return bad
     if not alerts:
         return _stream_error("No alerts configured", "Specify at least one alert.")
-    epics = list(alerts.keys())
-    if len(epics) > 40:
-        return _stream_error("Too many alerts", f"Max 40 (requested: {len(epics)}).")
+    if len(alerts) > 40:
+        return _stream_error("Too many alerts", f"Max 40 (requested: {len(alerts)}).")
+    checked: dict[str, tuple[float, str]] = {}
+    for raw_epic, spec in alerts.items():
+        epic = upper_case(raw_epic)
+        level, direction = (spec.get("level"), spec.get("direction")) if isinstance(spec, dict) else (None, None)
+        if not isinstance(direction, str) or direction.strip().upper() not in ("ABOVE", "BELOW"):
+            return _stream_error("Invalid alert", f"alert for {epic}: direction must be ABOVE or BELOW.")
+        if (number := _positive_number(level)) is None:
+            return _stream_error("Invalid alert", f"alert for {epic}: level must be a positive number.")
+        checked[epic] = (number, direction.strip().upper())
+    epics = list(checked)
     app = get_app()
     await app.session.ensure_logged_in()
     triggered: list[dict[str, Any]] = []
@@ -1675,11 +1717,9 @@ async def cap_stream_alerts(
         async for tick in app.stream.prices(epics, duration=duration_s):
             if auto_close and tick.epic in triggered_epics:
                 continue
-            cfg = alerts.get(tick.epic)
-            if not cfg:
+            if tick.epic not in checked:
                 continue
-            level = float(cfg["level"])
-            direction = str(cfg["direction"]).upper()
+            level, direction = checked[tick.epic]
             mid = (tick.bid + tick.offer) / 2
             hit = (direction == "ABOVE" and mid >= level) or (direction == "BELOW" and mid <= level)
             if hit:
@@ -1857,7 +1897,7 @@ async def cap_risk_policy_resource() -> dict[str, Any]:
             "max_open_positions": policy.max_open_positions,
             "max_orders_per_day": policy.max_orders_per_day,
         },
-        "limits_detail": {
+        "effective_limits": {
             name: {"value": getattr(policy, name), "source": policy.limit_sources[name]}
             for name in _LIMIT_NAMES
         },
@@ -1892,6 +1932,7 @@ async def cap_market_cache_resource(epic: str) -> dict[str, Any]:
     """Live market details for an EPIC (no real cache)."""
     if (problem := _bundle_problem()) is not None:
         return problem
+    epic = upper_case(epic)
     app = get_app()
     await app.session.ensure_logged_in()
     data = await app.markets.get(epic)
@@ -2943,6 +2984,7 @@ async def fetch(
     full cap_market_get response serialised as JSON. It exists for clients (such as ChatGPT deep
     research) that require a tool named fetch with this result shape; other clients should call
     cap_market_get directly. Read-only."""
+    id = upper_case(id)  # noqa: A001 - the public parameter name; an EPIC
     app = get_app()
     await app.session.ensure_logged_in()
     data = await app.markets.get(id)

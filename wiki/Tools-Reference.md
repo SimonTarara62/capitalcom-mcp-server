@@ -167,19 +167,20 @@ _No parameters._
 
 **Get historical prices** · Read-only
 
-Get historical OHLC candles for one EPIC. By default returns the latest 50 MINUTE_15
-candles in a compact columnar form (time and mid-price open, high, low, close, volume);
-format="full" returns the broker's bid/ask candles. Use from_date/to_date for a fixed
-window, cap_stream_candles for live bars and cap_market_get for the current price.
-Read-only.
+Get historical OHLC candles for one EPIC: at most 1000 per call. By default returns the
+latest 50 MINUTE_15 candles in a compact columnar form (time and mid-price open, high, low,
+close, volume); format="full" returns the broker's bid/ask candles. Resolutions: MINUTE,
+MINUTE_5, MINUTE_15, MINUTE_30, HOUR, HOUR_4, DAY, WEEK. Use from_date/to_date (UTC,
+YYYY-MM-DDTHH:MM:SS) for a fixed window, cap_stream_candles for live bars and
+cap_market_get for the current price. Read-only.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `epic` | string | **yes** | — | Instrument identifier (EPIC) from cap_market_search, e.g. GOLD. |
 | `resolution` | string | no | `'MINUTE_15'` | Candle size: MINUTE, MINUTE_5, MINUTE_15, MINUTE_30, HOUR, HOUR_4, DAY or WEEK (default MINUTE_15). |
-| `max` | integer | no | `50` | Maximum number of candles (default 50; the broker allows up to 1000). |
-| `from_date` | string | no | `None` | Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00. |
-| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00. |
+| `max` | integer | no | `50` | Maximum number of candles: 1 to 1000 (default 50). |
+| `from_date` | string | no | `None` | Start of the period, UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00. |
+| `to_date` | string | no | `None` | End of the period, UTC, exactly YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00. |
 | `format` | string | no | `'compact'` | compact (default): mid-price columns t,o,h,l,c,v; full: the broker's complete bid/ask candles. |
 
 ### `cap_market_search`

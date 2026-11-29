@@ -225,11 +225,11 @@ async def test_e2e_demo_defaults(mcp_client):
         "max_position_size": 100000,
         "max_working_order_size": 100000,
     }
-    explicit = [n for n in expected if policy["limits_detail"][n]["source"] != "default"]
+    explicit = [n for n in expected if policy["effective_limits"][n]["source"] != "default"]
     if explicit:
         pytest.skip(f"the env file sets {explicit} explicitly, so the defaults are not in play")
     for name, value in expected.items():
-        detail = policy["limits_detail"][name]
+        detail = policy["effective_limits"][name]
         assert detail == {"value": value, "source": "default"}, (
             f"{name}: expected {value} from the default, got {detail}"
         )
