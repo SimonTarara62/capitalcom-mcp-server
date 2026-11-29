@@ -95,3 +95,14 @@ def test_install_links_match_current_version():
                 f"{path.name}: {client} install link is missing or stale for {version}; "
                 f"run `capitalcom-mcp setup --client {client} --link` and paste the result"
             )
+
+
+def test_mcpb_bundle_versions_match():
+    version = _pyproject_version()
+    manifest = json.loads((ROOT / "mcpb" / "manifest.json").read_text(encoding="utf-8"))
+    assert manifest["version"] == version
+    pins = re.findall(
+        r"capitalcom-mcp==([0-9][0-9A-Za-z.]*)",
+        (ROOT / "mcpb" / "pyproject.toml").read_text(encoding="utf-8"),
+    )
+    assert pins == [version], f"mcpb/pyproject.toml pins {pins}, expected [{version}]"

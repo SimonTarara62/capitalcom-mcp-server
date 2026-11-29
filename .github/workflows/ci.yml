@@ -33,6 +33,21 @@ jobs:
       - name: Wiki reference up to date
         run: make wiki-check
 
+  mcpb:
+    name: MCPB bundle (validate + pack)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate the manifest
+        run: npx -y @anthropic-ai/mcpb@2.1.2 validate mcpb/manifest.json
+      - name: Pack the bundle
+        run: npx -y @anthropic-ai/mcpb@2.1.2 pack mcpb capitalcom-mcp-ci.mcpb
+      - name: Upload the bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: capitalcom-mcp-bundle
+          path: capitalcom-mcp-ci.mcpb
+
   e2e:
     name: full demo e2e via MCP (all tools)
     needs: test

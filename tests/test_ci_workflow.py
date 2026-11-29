@@ -57,3 +57,46 @@ def test_matrix_matches_classifiers():
 def test_setup_python_v7():
     for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
         assert "setup-python@v6" not in wf.read_text(encoding="utf-8"), wf.name
+
+
+PUBLISH = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
+
+
+def _job(text: str, name: str) -> str:
+    marker = f"\n  {name}:\n"
+    assert marker in text, f"job '{name}' not found"
+    rest = text.split(marker, 1)[1]
+    nxt = re.search(r"\n  [A-Za-z0-9_-]+:\n", rest)
+    return rest[: nxt.start()] if nxt else rest
+
+
+def test_both_workflows_pin_the_mcpb_cli():
+    for text in (CI, PUBLISH):
+        uses = re.findall(r"@anthropic-ai/mcpb@\S+", text)
+        assert uses and set(uses) == {"@anthropic-ai/mcpb@2.1.2"}
+
+
+def test_ci_packs_and_uploads_the_bundle_without_secrets():
+    job = _job(CI, "mcpb")
+    assert "mcpb@2.1.2 validate mcpb/manifest.json" in job
+    assert "mcpb@2.1.2 pack mcpb" in job
+    assert "actions/upload-artifact@" in job
+    assert "secrets." not in job
+
+
+def test_publish_uploads_bundle_after_pypi_with_minimal_permissions():
+    job = _job(PUBLISH, "release-bundle")
+    assert re.search(r"needs:\s*publish\s*\n", job)
+    assert "contents: write" in job
+    assert "id-token" not in job
+    assert 'gh release upload "$GITHUB_REF_NAME"' in job
+    assert "--clobber" in job
+    assert "GH_TOKEN: ${{ github.token }}" in job
+    assert "contents: write" not in PUBLISH.replace(job, "")
+
+
+def test_no_third_party_actions_added():
+    allowed = ("actions/", "pypa/")
+    for text in (CI, PUBLISH):
+        for ref in re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", text, re.MULTILINE):
+            assert ref.startswith(allowed), f"unexpected action {ref}"
