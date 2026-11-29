@@ -6,8 +6,10 @@ a clear message if it isn't enabled, and always clean up (close/cancel) what the
 open. Run on a DEMO account only.
 """
 
+import asyncio
 import json
 import os
+import sys
 
 import pytest
 
@@ -190,6 +192,43 @@ async def _second_execute_error(client, tool, preview_id, *, cap_reached=False):
     return text
 
 
+async def _cleanup_new(list_new, close_one, what):
+    """Close/cancel everything the test opened; never mask an in-flight error.
+
+    Each close is isolated, the listing is retried once after a short wait (a
+    just-accepted order may not be visible yet), and anything left over is
+    reported (raised only when no other error is already propagating).
+    """
+    in_flight = sys.exc_info()[0] is not None
+    problems = []
+    for attempt in range(2):
+        try:
+            new = await list_new()
+        except Exception as exc:  # noqa: BLE001 - collect, keep cleaning
+            problems.append(f"listing {what} failed: {exc!r}")
+            new = []
+        for item in new:
+            try:
+                await close_one(item)
+            except Exception as exc:  # noqa: BLE001
+                problems.append(f"closing {what} failed: {exc!r}")
+        if attempt == 0:
+            await asyncio.sleep(2)
+    try:
+        left = await list_new()
+    except Exception as exc:  # noqa: BLE001
+        left = []
+        problems.append(f"final listing of {what} failed: {exc!r}")
+    if left:
+        problems.append(f"{len(left)} {what} left open on the demo account: {left}")
+    if problems:
+        message = "demo cleanup problems: " + "; ".join(problems)
+        if in_flight:
+            print(message)
+        else:
+            pytest.fail(message)
+
+
 async def test_e2e_execute_position_twice_is_refused(mcp_client):
     assert _trading_enabled_for(EPIC), (
         "Full e2e places real DEMO orders: set CAP_ALLOW_TRADING=true and add "
@@ -201,38 +240,43 @@ async def test_e2e_execute_position_twice_is_refused(mcp_client):
         return (await _call(mcp_client, "cap_trade_positions_list")).get("positions", [])
 
     before_ids = {p.get("position", {}).get("dealId") for p in await _positions()}
+
+    async def _new():
+        return [p for p in await _positions() if p.get("position", {}).get("dealId") not in before_ids]
+
+    async def _close(p):
+        await _call(
+            mcp_client,
+            "cap_trade_positions_close",
+            {"deal_id": p["position"]["dealId"], "confirm": True},
+        )
+
     preview = await _call(
         mcp_client,
         "cap_trade_preview_position",
         {"epic": EPIC, "direction": "BUY", "size": SIZE},
     )
     assert preview["all_checks_passed"], preview["checks"]
-    executed = await _call(
-        mcp_client,
-        "cap_trade_execute_position",
-        {"preview_id": preview["preview_id"], "confirm": True, "wait_for_confirm": True},
-    )
-    deal_ref = executed.get("dealReference")
-    assert deal_ref
     try:
+        executed = await _call(
+            mcp_client,
+            "cap_trade_execute_position",
+            {"preview_id": preview["preview_id"], "confirm": True, "wait_for_confirm": True},
+        )
+        deal_ref = executed.get("dealReference")
+        assert deal_ref
         max_open = policy.get("max_open_positions")
+        # len(...) counts the positions that existed before the test plus ours.
         cap_reached = max_open is not None and len(await _positions()) >= max_open
         text = await _second_execute_error(
             mcp_client, "cap_trade_execute_position", preview["preview_id"], cap_reached=cap_reached
         )
         if "PREVIEW_ALREADY_USED" in text:
             assert deal_ref in text
-        new = [p for p in await _positions() if p.get("position", {}).get("dealId") not in before_ids]
+        new = await _new()
         assert len(new) == 1, f"expected exactly one new position, got {len(new)}"
     finally:
-        for p in [
-            p for p in await _positions() if p.get("position", {}).get("dealId") not in before_ids
-        ]:
-            await _call(
-                mcp_client,
-                "cap_trade_positions_close",
-                {"deal_id": p["position"]["dealId"], "confirm": True},
-            )
+        await _cleanup_new(_new, _close, "positions")
 
 
 async def test_e2e_execute_working_order_twice_is_refused(mcp_client):
@@ -246,6 +290,17 @@ async def test_e2e_execute_working_order_twice_is_refused(mcp_client):
         return (await _call(mcp_client, "cap_trade_orders_list")).get("workingOrders", [])
 
     before_ids = {o["workingOrderData"]["dealId"] for o in await _orders()}
+
+    async def _new():
+        return [o for o in await _orders() if o["workingOrderData"]["dealId"] not in before_ids]
+
+    async def _cancel(o):
+        await _call(
+            mcp_client,
+            "cap_trade_orders_cancel",
+            {"deal_id": o["workingOrderData"]["dealId"], "confirm": True},
+        )
+
     market = await _call(mcp_client, "cap_market_get", {"epic": EPIC})
     level = round(market["snapshot"]["bid"] * 0.5, 2)
     preview = await _call(
@@ -254,24 +309,19 @@ async def test_e2e_execute_working_order_twice_is_refused(mcp_client):
         {"epic": EPIC, "direction": "BUY", "type": "LIMIT", "level": level, "size": SIZE},
     )
     assert preview["all_checks_passed"], preview["checks"]
-    executed = await _call(
-        mcp_client,
-        "cap_trade_execute_working_order",
-        {"preview_id": preview["preview_id"], "confirm": True, "wait_for_confirm": True},
-    )
-    deal_ref = executed.get("dealReference")
-    assert deal_ref
     try:
+        executed = await _call(
+            mcp_client,
+            "cap_trade_execute_working_order",
+            {"preview_id": preview["preview_id"], "confirm": True, "wait_for_confirm": True},
+        )
+        deal_ref = executed.get("dealReference")
+        assert deal_ref
         text = await _second_execute_error(
             mcp_client, "cap_trade_execute_working_order", preview["preview_id"]
         )
         assert "PREVIEW_ALREADY_USED" in text and deal_ref in text, text
-        new = [o for o in await _orders() if o["workingOrderData"]["dealId"] not in before_ids]
+        new = await _new()
         assert len(new) == 1, f"expected exactly one new working order, got {len(new)}"
     finally:
-        for o in [o for o in await _orders() if o["workingOrderData"]["dealId"] not in before_ids]:
-            await _call(
-                mcp_client,
-                "cap_trade_orders_cancel",
-                {"deal_id": o["workingOrderData"]["dealId"], "confirm": True},
-            )
+        await _cleanup_new(_new, _cancel, "working orders")
