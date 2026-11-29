@@ -39,6 +39,11 @@ def _trading_enabled_for(epic: str) -> bool:
     return "ALL" in allowed or epic.upper() in allowed
 
 
+def _assert_account_marker(data):
+    assert data["account"]["environment"] == "demo"
+    assert data["account"]["account_id"]
+
+
 async def test_e2e_preview_position(mcp_client):
     data = await _call(
         mcp_client,
@@ -47,6 +52,7 @@ async def test_e2e_preview_position(mcp_client):
     )
     assert data["preview_id"]
     assert isinstance(data["all_checks_passed"], bool)
+    _assert_account_marker(data)
 
 
 async def test_e2e_preview_working_order(mcp_client):
@@ -58,6 +64,7 @@ async def test_e2e_preview_working_order(mcp_client):
         {"epic": EPIC, "direction": "BUY", "type": "LIMIT", "level": bid * 0.5, "size": SIZE},
     )
     assert data["preview_id"]
+    _assert_account_marker(data)
 
 
 async def test_e2e_preferences_set(mcp_client):
@@ -93,6 +100,7 @@ async def test_e2e_execute_close_position(mcp_client):
     )
     deal_ref = executed.get("dealReference")
     assert deal_ref
+    _assert_account_marker(executed)
     confirm = await _call(
         mcp_client, "cap_trade_confirm_wait", {"deal_reference": deal_ref, "timeout_s": 15.0}
     )
@@ -143,6 +151,7 @@ async def test_e2e_execute_cancel_order(mcp_client):
         {"preview_id": preview["preview_id"], "confirm": True, "wait_for_confirm": True},
     )
     assert executed.get("dealReference")
+    _assert_account_marker(executed)
     orders = (await _call(mcp_client, "cap_trade_orders_list")).get("workingOrders", [])
     deal_id = next(
         (
@@ -265,6 +274,7 @@ async def test_e2e_execute_position_twice_is_refused(mcp_client):
         )
         deal_ref = executed.get("dealReference")
         assert deal_ref
+        _assert_account_marker(executed)
         max_open = policy.get("max_open_positions")
         # len(...) counts the positions that existed before the test plus ours.
         cap_reached = max_open is not None and len(await _positions()) >= max_open
@@ -317,6 +327,7 @@ async def test_e2e_execute_working_order_twice_is_refused(mcp_client):
         )
         deal_ref = executed.get("dealReference")
         assert deal_ref
+        _assert_account_marker(executed)
         text = await _second_execute_error(
             mcp_client, "cap_trade_execute_working_order", preview["preview_id"]
         )

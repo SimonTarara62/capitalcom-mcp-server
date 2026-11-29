@@ -56,3 +56,12 @@ def invalid_duration(duration_s: float) -> dict[str, Any] | None:
             f"(requested: {duration_s}). Run several shorter streams for longer monitoring."
         ),
     }
+
+
+def with_account(
+    result: dict[str, Any], *, environment: str, account_id: str | None
+) -> dict[str, Any]:
+    """Copy of result with a top-level account marker; ValueError if it already has one."""
+    if "account" in result:
+        raise ValueError("result already has an 'account' key")
+    return {**result, "account": {"environment": environment, "account_id": account_id}}

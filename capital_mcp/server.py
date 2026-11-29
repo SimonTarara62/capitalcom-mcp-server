@@ -31,6 +31,7 @@ from .shaping import (
     MAX_STREAM_DURATION_S,
     compact_candles,
     invalid_duration,
+    with_account,
 )
 
 _PRICE_FORMATS = ("compact", "full")
@@ -394,6 +395,16 @@ async def cap_trade_confirm_wait(
 # ============================================================
 
 
+def _marked(result: dict[str, Any]) -> dict[str, Any]:
+    """Add the account marker (environment + current account id, read at call time)."""
+    app = get_app()
+    return with_account(
+        result,
+        environment=app.config.cap_env.value,
+        account_id=app.session.get_status().account_id,
+    )
+
+
 @mcp.tool(title="Preview position", annotations=_READ_ONLY)
 async def cap_trade_preview_position(
     epic: str,
@@ -425,7 +436,7 @@ async def cap_trade_preview_position(
         profit_amount=profit_amount,
     )
     preview = await app.trading.preview_position(request)
-    return preview_to_dict(preview)
+    return _marked(preview_to_dict(preview))
 
 
 @mcp.tool(title="Preview working order", annotations=_READ_ONLY)
@@ -465,7 +476,7 @@ async def cap_trade_preview_working_order(
         good_till_date=good_till_date,
     )
     preview = await app.trading.preview_working_order(request)
-    return preview_to_dict(preview)
+    return _marked(preview_to_dict(preview))
 
 
 # ============================================================
@@ -483,9 +494,10 @@ async def cap_trade_execute_position(
     """Execute a previewed position (CREATES A REAL TRADE). SDK enforces all safety gates."""
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.trading.execute_position(
+    result = await app.trading.execute_position(
         preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
+    return _marked(result)
 
 
 @mcp.tool(title="Execute previewed working order", annotations=_DESTRUCTIVE)
@@ -498,9 +510,10 @@ async def cap_trade_execute_working_order(
     """Execute a previewed working order (CREATES A REAL ORDER). SDK enforces all safety gates."""
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.trading.execute_working_order(
+    result = await app.trading.execute_working_order(
         preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
+    return _marked(result)
 
 
 @mcp.tool(title="Close position", annotations=_DESTRUCTIVE)

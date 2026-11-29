@@ -1,6 +1,6 @@
 import json
 
-from capital_mcp.shaping import compact_candles, invalid_duration
+from capital_mcp.shaping import compact_candles, invalid_duration, with_account
 
 
 def _candle(t, o, h, low, c, v=7):
@@ -102,3 +102,25 @@ def test_invalid_duration_rejects_out_of_range():
                 "Run several shorter streams for longer monitoring."
             ),
         }
+
+
+def test_with_account_adds_key_without_mutating_input():
+    src = {"preview_id": "pv-1"}
+    out = with_account(src, environment="demo", account_id="TEST123")
+    assert out == {
+        "preview_id": "pv-1",
+        "account": {"environment": "demo", "account_id": "TEST123"},
+    }
+    assert src == {"preview_id": "pv-1"}
+
+
+def test_with_account_allows_missing_account_id():
+    out = with_account({}, environment="live", account_id=None)
+    assert out["account"] == {"environment": "live", "account_id": None}
+
+
+def test_with_account_refuses_existing_account_key():
+    import pytest
+
+    with pytest.raises(ValueError):
+        with_account({"account": "x"}, environment="demo", account_id="A")
