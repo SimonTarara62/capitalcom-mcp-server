@@ -50,6 +50,7 @@ The project is still on `0.x`. The guarantees above take **full effect at
   [CHANGELOG.md](../CHANGELOG.md).
 - A **patch** release (`0.x.y`) changes behavior only to fix a bug.
 - 0.7.0 carries the last planned default changes before 1.0.0.
+- Tool and parameter descriptions are documentation and may be improved in any release.
 
 If you depend on exact behavior today, pin the exact version — see "Pinning"
 below.

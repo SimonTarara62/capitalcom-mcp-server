@@ -1,11 +1,14 @@
 # Security Policy
 
+> ⚠️ **Unofficial & educational.** A community project, not affiliated with
+> Capital.com.
+
 ## Supported versions
 
 | Version | Supported |
 | ------- | --------- |
-| 0.7.x   | ✅        |
-| < 0.7   | ❌        |
+| 0.8.x   | ✅        |
+| < 0.8   | ❌        |
 
 0.5.x is the last line for Python 3.10 and receives no further updates.
 

@@ -20,7 +20,7 @@ pipx install capitalcom-mcp
 ```
 
 For production or real-money use, pin the exact version in your client
-config (e.g. `capitalcom-mcp==0.7.0`) so an unexpected upstream release can't
+config (e.g. `capitalcom-mcp==0.8.0`) so an unexpected upstream release can't
 change tool behavior under you — see the README's pinning note and
 [[Configuration Reference]].
 
@@ -37,9 +37,9 @@ uvx capitalcom-mcp init
 `CAP_IDENTIFIER` (login email), and `CAP_API_PASSWORD` (the API key's custom
 password), then writes them to `~/.config/capital-mcp/.env` with **file mode
 `0600`** (owner read/write only). Trading and the EPIC allowlist are written
-disabled by default. It also prints the exact client-config snippet
-(`CAP_ENV_FILE` pointing at the file it just wrote) so you can paste it
-straight into your MCP client. Pass `--path` to write the file somewhere else.
+disabled by default. It then points you to `capitalcom-mcp setup --client`,
+which prints (or, with `--write`, saves) the client config with `CAP_ENV_FILE`
+pointing at the file it just wrote. Pass `--path` to write the file somewhere else.
 
 ## Verify your setup
 

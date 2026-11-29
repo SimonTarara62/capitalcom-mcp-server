@@ -12,13 +12,13 @@ broker engine (SDK).
 **Works with** Claude Desktop · Claude Code · Cursor · VS Code (Copilot) ·
 Windsurf · ChatGPT — any MCP client.
 
-[![PyPI version](https://img.shields.io/pypi/v/capitalcom-mcp.svg)](https://pypi.org/project/capitalcom-mcp/)
-[![Python versions](https://img.shields.io/pypi/pyversions/capitalcom-mcp.svg)](https://pypi.org/project/capitalcom-mcp/)
+[![PyPI version](https://img.shields.io/pypi/v/capitalcom-mcp.svg?cacheSeconds=3600)](https://pypi.org/project/capitalcom-mcp/)
+[![Python versions](https://img.shields.io/pypi/pyversions/capitalcom-mcp.svg?cacheSeconds=3600)](https://pypi.org/project/capitalcom-mcp/)
 [![CI](https://github.com/SimonTarara62/capitalcom-mcp-server/actions/workflows/ci.yml/badge.svg)](https://github.com/SimonTarara62/capitalcom-mcp-server/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-listed-0098FF)](https://registry.modelcontextprotocol.io/?search=io.github.SimonTarara62/capitalcom-mcp-server)
-[![Glama quality score](https://glama.ai/mcp/servers/nmcob5apit/badges/score.svg)](https://glama.ai/mcp/servers/nmcob5apit)
-[![PyPI downloads](https://img.shields.io/pypi/dm/capitalcom-mcp.svg)](https://pypi.org/project/capitalcom-mcp/)
+[![Glama quality score](https://glama.ai/mcp/servers/SimonTarara62/capitalcom-mcp-server/badges/score.svg)](https://glama.ai/mcp/servers/SimonTarara62/capitalcom-mcp-server)
+[![PyPI downloads](https://img.shields.io/pypi/dm/capitalcom-mcp.svg?cacheSeconds=3600)](https://pypi.org/project/capitalcom-mcp/)
 
 > ⚠️ **Unofficial & educational.** Not affiliated with Capital.com. Trading is
 > risky and this is not financial advice. Trading is **disabled by default**;
@@ -26,6 +26,23 @@ Windsurf · ChatGPT — any MCP client.
 > size/rate limits. Start on a **demo** account. Apache-2.0 licensed.
 
 ## Install
+
+Pick the route that fits your client:
+
+- **Claude Desktop:** the `.mcpb` bundle from the latest GitHub Release (below).
+- **Cursor or VS Code:** the one-click link in [step 2](#2-add-the-server-to-your-client).
+- **Any client:** `capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode>`
+  prints the config for you (add `--write` to save it).
+
+**Claude Desktop (bundle, new in 0.8.0).** Download `capitalcom-mcp-v0.8.0.mcpb`
+from the [latest GitHub Release](https://github.com/SimonTarara62/capitalcom-mcp-server/releases/latest)
+and open it in Claude Desktop (Settings → Extensions also works). Fill in the
+form: API key, identifier and API password, the environment (`demo` or
+`live`; **live is real money**, start with `demo`), and optionally trading.
+Trading is off by default and needs **Allowed EPICs** to be set. The bundle
+needs `uv` on your machine if Claude Desktop does not provide it (not yet
+confirmed either way). It is new in this release, and it never reads a `.env`
+file: it uses only the values you enter in the client.
 
 No clone required — `uvx` runs it in an isolated, throwaway environment and
 always fetches the latest tested release:
@@ -51,21 +68,21 @@ version** so an unexpected update can't change tool behavior under you:
   "mcpServers": {
     "capitalcom": {
       "command": "uvx",
-      "args": ["capitalcom-mcp==0.7.0"],
+      "args": ["capitalcom-mcp==0.8.0"],
       "env": { "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env" }
     }
   }
 }
 ```
 
-The CLI form is `uvx capitalcom-mcp==0.7.0 run …`. Pin to a version you have
+The CLI form is `uvx capitalcom-mcp==0.8.0 run …`. Pin to a version you have
 reviewed, and bump deliberately after reading the [CHANGELOG](CHANGELOG.md).
 
 ## 1. Add your credentials (once)
 
 Get an API key in the Capital.com app: **Settings → API integrations** (make a
-**demo** key first). Then run the wizard — it writes a `0600` file and prints
-the exact client snippet:
+**demo** key first). Then run the wizard — it writes a `0600` file and tells
+you to run `capitalcom-mcp setup --client` next:
 
 ```bash
 uvx capitalcom-mcp init
@@ -100,10 +117,10 @@ put `CAP_API_KEY`/`CAP_IDENTIFIER`/`CAP_API_PASSWORD` directly in `env`.
 opens its install prompt.
 
 ```text
-cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC43LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
+cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC44LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
 ```
 
-VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.7.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D).
+VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.8.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D).
 
 The links add the (unofficial) server entry only, pinned to this release, and
 carry no credentials. Run `capitalcom-mcp init` first (it creates the
