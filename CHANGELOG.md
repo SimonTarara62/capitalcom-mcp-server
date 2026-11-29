@@ -6,6 +6,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- `RELEASING.md`: the Glama steps now reflect its automatic release on every
+  GitHub Release (update the pinned version first; no manual build).
+
 ## [0.4.0] - 2026-11-28
 
 ### Added
