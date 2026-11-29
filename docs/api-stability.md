@@ -46,18 +46,30 @@ Beyond the tool surface, these are held stable within a major version:
   `PREVIEW_EXPIRED`, `INVALID_REQUEST`, and the rest of the
   [Error Reference](../wiki/Error-Reference.md)) is not renamed or removed. New
   codes may be added. Message text may change, so match on the code.
-- **Settings.** The names of the `CAP_*` environment variables and what each
-  one means. `CAP_REQUIRE_EXPLICIT_CONFIRM=false` stays available; it removes
+- **Settings.** The **names** of the `CAP_*` environment variables. Their
+  meaning is documented in the generated
+  [Configuration Reference](../wiki/Configuration-Reference.md) but no test
+  enforces it. `CAP_REQUIRE_EXPLICIT_CONFIRM=false` stays available; it removes
   the `confirm=true` requirement for **every** state-changing tool and is at
   your own risk.
-- **Command line.** The subcommand names and options of `run`, `init`,
-  `doctor`, `config` and `setup`, the `--client` choices of `setup`, and the
-  fact that `setup --client vscode` targets the workspace file
+- **Command line.** The snapshot freezes the subcommand names (`run`, `init`,
+  `doctor`, `config`, `setup`), their option strings, and the `--client` and
+  `--transport` choices. Separately,
+  `tests/test_client_setup.py::test_default_paths` (the workspace-path test)
+  pins that `setup --client vscode` targets the workspace file
   `.vscode/mcp.json`.
-- **Credentials lookup order.** `CAP_ENV_FILE`, then `./.env` in the working
-  directory, then the file `capitalcom-mcp init` writes
-  (`~/.config/capital-mcp/.env`), then the SDK default
-  (`~/.config/capital-cli/.env`).
+- **Credentials lookup order.** Values in the process environment and the
+  `CAP_*_CMD` commands take precedence over any file (the environment beats a
+  command, a command beats a file). Among files the order is `CAP_ENV_FILE`,
+  then `./.env` in the working directory, then the file `capitalcom-mcp init`
+  writes (`~/.config/capital-mcp/.env`), then the SDK default
+  (`~/.config/capital-cli/.env`). This project's tests enforce the choice among
+  `CAP_ENV_FILE`, `./.env` and the `init` file; the environment/command
+  precedence and the SDK default file are the SDK's own behaviour within the
+  pinned `capitalcom-cli` range.
+
+Some frozen error codes and settings come from the SDK, so the
+`capitalcom-cli` dependency stays pinned to a range that honours them.
 
 ## Not covered
 
@@ -107,8 +119,8 @@ The `CAP_*` setting names are guarded by a third superset snapshot:
 [Configuration Reference](../wiki/Configuration-Reference.md) lists them.
 `make snapshot` regenerates all three, only ever adding entries.
 
-The credentials lookup order is pinned by the resolver tests in
-`tests/test_cli.py`: `test_default_env_applied_when_nothing_else_set`,
+The choice among `CAP_ENV_FILE`, `./.env` and the `init` file is pinned by the
+resolver tests in `tests/test_cli.py`: `test_default_env_applied_when_nothing_else_set`,
 `test_default_env_not_set_when_file_missing`,
 `test_explicit_cap_env_file_wins`,
 `test_empty_file_in_cap_env_file_is_left_alone`,

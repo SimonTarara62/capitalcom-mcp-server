@@ -216,10 +216,11 @@ Read-only.
 
 Log in to Capital.com with the credentials configured on the server, or confirm that the
 current session is still valid. Rarely needed: the other tools log in on demand. With
-account_id the session always ends on that account, whether it is a new login or a reused
-session (cap_session_switch_account does the same switch alone). Refused when the server is
-pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker's login response
-plus active_account_id.
+account_id the session ends on that account, whether it is a new login or a reused session
+(cap_session_switch_account does the same switch alone); this lasts until the session is
+re-created, then the broker's default account returns unless CAP_DEFAULT_ACCOUNT_ID is set.
+Refused when the server is pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns
+the broker's login response plus active_account_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -261,11 +262,12 @@ _No parameters._
 
 **Switch account** · Changes state
 
-Make another account on the same login the active one for all following calls (balances,
-positions and trades then refer to it). Find ids with cap_account_list; cap_session_login
-with account_id ends on the same account. Refused when the server is pinned to a different
-account by CAP_DEFAULT_ACCOUNT_ID, since the next call would switch back. Returns the broker
-response plus active_account_id.
+Make another account on the same login the active one (balances, positions and trades
+then refer to it). It lasts until the session is re-created (a new login after about 10
+minutes idle or on expiry), which falls back to the broker's default account; set
+CAP_DEFAULT_ACCOUNT_ID to keep one account for good. Trade results carry an account marker
+to check. Find ids with cap_account_list; cap_session_login with account_id does the same. Refused when the server is pinned to a different
+account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response plus active_account_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

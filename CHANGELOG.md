@@ -17,7 +17,13 @@ removed or renamed, and no default changed.
   Before, the switch was reported as done and silently undone by the next call,
   so you could keep trading on an account you thought you had left.
 - `cap_session_login` with `account_id` now ends on that account even when it
-  reuses an existing session.
+  reuses an existing session. Before, the argument was ignored there (as the
+  description then said).
+- `cap_session_switch_account` refuses a blank `account_id`, and
+  `cap_session_login` treats a blank one as not given. Switching to the account
+  that is already active is a no-op that sends nothing to the broker. The pin is
+  read from the SDK session's own config, ignoring surrounding whitespace, and
+  `cap_session_login` without `account_id` now returns the pinned account.
 - `cap_trade_positions_amend`, `cap_trade_orders_amend` and
   `cap_account_preferences_set` refuse a call with nothing to change
   (`INVALID_REQUEST`) instead of sending an empty request to the broker.
@@ -27,12 +33,19 @@ removed or renamed, and no default changed.
   them from the wrong place).
 - `cap_stream_alerts` returns at most 100 triggered alerts and adds `truncated`;
   `alerts_triggered` still counts all of them.
+  Its error result also carries `alerts_triggered`.
 
 ### Changed
 - The stability contract (`docs/api-stability.md`) now also covers error codes,
   `CAP_*` setting names, CLI subcommands and options, and the credentials lookup
   order, each enforced by a test. The MCPB bundle is explicitly outside the
   promise.
+- The generated Configuration Reference now lists the MCP-layer settings
+  (`CAP_ENV_FILE`, `CAP_MCP_*`, `CAP_*_CMD`) and marks `CAP_PING_INTERVAL_S` as
+  reserved (it has no effect).
+- The `cap_session_switch_account` and `cap_session_login` descriptions now say
+  a switch lasts until the session is re-created; set `CAP_DEFAULT_ACCOUNT_ID`
+  to keep one account.
 - One parameter description changed: `cap_session_login.account_id` now says the
   account is applied to a reused session too (it said it was ignored).
 

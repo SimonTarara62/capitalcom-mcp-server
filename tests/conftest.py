@@ -29,6 +29,8 @@ def fake_app():
         )
     )
 
+    session.config = SimpleNamespace(cap_default_account_id=None)
+
     app = SimpleNamespace(
         session=session,
         markets=AsyncMock(),

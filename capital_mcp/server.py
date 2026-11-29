@@ -294,10 +294,17 @@ async def cap_session_status() -> dict[str, Any]:
     return get_app().session.get_status().model_dump()
 
 
+def _pinned_account(app: Any) -> str | None:
+    """The CAP_DEFAULT_ACCOUNT_ID the SDK session itself reconciles to, whitespace stripped."""
+    config = getattr(app.session, "config", None) or app.config
+    pinned = getattr(config, "cap_default_account_id", None)
+    return (str(pinned).strip() or None) if pinned else None
+
+
 def _refuse_pinned_account(app: Any, requested: str) -> None:
     """Refuse a switch that CAP_DEFAULT_ACCOUNT_ID would undo on the next call."""
-    pinned = getattr(app.config, "cap_default_account_id", None)
-    if pinned and str(pinned) != requested:
+    pinned = _pinned_account(app)
+    if pinned and pinned != requested:
         raise ToolError(
             f"INVALID_REQUEST: this server is pinned to account {pinned} by "
             f"CAP_DEFAULT_ACCOUNT_ID; switching to {requested} would be undone by the next "
@@ -322,15 +329,19 @@ async def cap_session_login(
 ) -> dict[str, Any]:
     """Log in to Capital.com with the credentials configured on the server, or confirm that the
     current session is still valid. Rarely needed: the other tools log in on demand. With
-    account_id the session always ends on that account, whether it is a new login or a reused
-    session (cap_session_switch_account does the same switch alone). Refused when the server is
-    pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker's login response
-    plus active_account_id."""
+    account_id the session ends on that account, whether it is a new login or a reused session
+    (cap_session_switch_account does the same switch alone); this lasts until the session is
+    re-created, then the broker's default account returns unless CAP_DEFAULT_ACCOUNT_ID is set.
+    Refused when the server is pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns
+    the broker's login response plus active_account_id."""
     app = get_app()
     account_id = (account_id or "").strip() or None
     if account_id is not None:
         _refuse_pinned_account(app, account_id)
     data = await app.session.login(force=force, account_id=account_id)
+    if account_id is None and _pinned_account(app):
+        # A reused session skips the pin; ensure_logged_in reconciles it.
+        await app.session.ensure_logged_in()
     active = app.session.get_status().account_id
     if account_id is not None and str(active) != str(account_id):
         # A reused session skips the account step of login; switch explicitly.
@@ -363,17 +374,22 @@ async def cap_session_logout() -> dict[str, str]:
 async def cap_session_switch_account(
     account_id: Annotated[str, Field(description="Target account id, as listed by cap_account_list.")],
 ) -> dict[str, Any]:
-    """Make another account on the same login the active one for all following calls (balances,
-    positions and trades then refer to it). Find ids with cap_account_list; cap_session_login
-    with account_id ends on the same account. Refused when the server is pinned to a different
-    account by CAP_DEFAULT_ACCOUNT_ID, since the next call would switch back. Returns the broker
-    response plus active_account_id."""
+    """Make another account on the same login the active one (balances, positions and trades
+    then refer to it). It lasts until the session is re-created (a new login after about 10
+    minutes idle or on expiry), which falls back to the broker's default account; set
+    CAP_DEFAULT_ACCOUNT_ID to keep one account for good. Trade results carry an account marker
+    to check. Find ids with cap_account_list; cap_session_login with account_id does the same. Refused when the server is pinned to a different
+    account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response plus active_account_id."""
     app = get_app()
     account_id = account_id.strip()
     if not account_id:
         raise ToolError("INVALID_REQUEST: account_id is required.")
     _refuse_pinned_account(app, account_id)
     await app.session.ensure_logged_in()
+    active = app.session.get_status().account_id
+    if active is not None and str(active) == account_id:
+        # Already active: the broker may reject a switch to the current account.
+        return {"active_account_id": active}
     data = await app.session.switch_account(account_id)
     data["active_account_id"] = app.session.get_status().account_id
     return data
