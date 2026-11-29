@@ -8,7 +8,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [0.8.0] - 2026-11-29
 
-0.8.0 makes installation easier. No tool, parameter or behaviour changed.
+0.8.0 makes installation easier. No tool or parameter changed. One behaviour
+change: where the server looks for credentials (see Fixed).
 
 ### Added
 - `capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode>`:
