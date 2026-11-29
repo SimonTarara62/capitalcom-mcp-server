@@ -250,3 +250,4 @@ def test_links_never_carry_credentials():
     ):
         assert "CAP_API" not in link
         assert "CAP_API" not in str(cs.decode_link(link))
+        assert "env" not in cs.decode_link(link)

@@ -14,13 +14,20 @@ the `CAP_*_CMD` secret-exec variables) is the safer default — see
 
 ## One-click install (Cursor and VS Code)
 
-[Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC43LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19) · [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.7.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D)
+Cursor: paste this link into your browser's address bar; Cursor opens its
+install prompt.
 
-The link adds the server entry only, pinned to this release, and carries no
-credentials. After adding it, run `capitalcom-mcp setup --client cursor --write --force`
-(or `--client vscode`) to point the entry at your credentials file, or set
-`CAP_ENV_FILE` in the entry yourself, then run `capitalcom-mcp init` if you
-have not yet.
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC43LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
+```
+
+VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.7.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D)
+
+The links add the server entry only, pinned to this release, and carry no
+credentials. Run `capitalcom-mcp init` first (it creates the credentials
+file), then `capitalcom-mcp setup --client cursor --write --force` (or
+`--client vscode`) to point the added entry at it, or set `CAP_ENV_FILE` in
+the entry yourself.
 
 ## Let `setup` write the config for you
 

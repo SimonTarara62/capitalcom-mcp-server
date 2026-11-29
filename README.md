@@ -96,12 +96,21 @@ Every client uses the same `command`/`args`/`env` shape. Pasting
 `"CAP_ENV_FILE": "<path from init>"` keeps secrets out of the client file; or
 put `CAP_API_KEY`/`CAP_IDENTIFIER`/`CAP_API_PASSWORD` directly in `env`.
 
-**One click:** [Add to Cursor](cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC43LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19) · [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.7.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D). The link adds
-the (unofficial) server entry only, pinned to this release, and carries no
-credentials. Afterwards run `capitalcom-mcp setup --client cursor --write --force`
-(or `vscode`) to point it at your credentials file (or set `CAP_ENV_FILE` in
-the entry yourself), and run `capitalcom-mcp init` if you have not yet.
-The simplest route is `capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode> --write`,
+**One click.** Cursor: paste this link into your browser's address bar; Cursor
+opens its install prompt.
+
+```text
+cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC43LjAiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
+```
+
+VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.7.0%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D).
+
+The links add the (unofficial) server entry only, pinned to this release, and
+carry no credentials. Run `capitalcom-mcp init` first (it creates the
+credentials file), then `capitalcom-mcp setup --client cursor --write --force`
+(or `vscode`) to point the added entry at it, or set `CAP_ENV_FILE` in the
+entry yourself. The simplest route is
+`capitalcom-mcp setup --client <claude-desktop|claude-code|cursor|vscode> --write`,
 which writes the whole entry for you.
 
 ### Claude Desktop
