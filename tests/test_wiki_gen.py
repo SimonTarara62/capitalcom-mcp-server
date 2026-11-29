@@ -55,3 +55,12 @@ def test_tools_page_shows_title_and_marker(tmp_path, monkeypatch):
     assert "Read-only" in section("cap_market_get")
     assert "Changes state" in section("cap_watchlists_create")
     assert "destructive" not in section("cap_watchlists_create")
+
+
+def test_type_name_is_stable_across_python_versions():
+    # Python 3.14 gives unions the name "Union"; the page must not depend on that.
+    import typing
+
+    assert gen._type_name(str | None) == "str | None"
+    assert gen._type_name(typing.Optional[int]) == "int | None"  # noqa: UP045
+    assert gen._type_name(bool) == "bool"

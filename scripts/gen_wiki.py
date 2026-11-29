@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import types
+import typing
 from pathlib import Path
 
 WIKI = Path(__file__).resolve().parents[1] / "wiki"
@@ -40,6 +42,20 @@ def _category(name: str) -> str:
 def _cell(value: object) -> str:
     """Escape a value for safe insertion into a Markdown table cell (GFM splits on `|`)."""
     return str(value).replace("|", "\\|")
+
+
+def _type_name(annotation: object) -> str:
+    """Render a type the same way on every Python version.
+
+    A union such as ``str | None`` has no ``__name__`` before Python 3.14 and
+    the name ``Union`` from 3.14 on, so unions are spelled out from their members.
+    """
+    members = typing.get_args(annotation)
+    if members and typing.get_origin(annotation) in (typing.Union, types.UnionType):
+        return " | ".join(_type_name(m) for m in members)
+    if annotation is type(None):
+        return "None"
+    return getattr(annotation, "__name__", str(annotation))
 
 
 def _schema_type(spec: dict) -> str:
@@ -150,7 +166,7 @@ def _config_page() -> str:
         "| Env var | Type | Default | Description |", "| --- | --- | --- | --- |",
     ]
     for name, field in CapitalComConfig.model_fields.items():
-        ann = getattr(field.annotation, "__name__", str(field.annotation))
+        ann = _type_name(field.annotation)
         desc = (field.description or "").strip() or "—"
         if name == "cap_preview_reuse":
             desc += " In this release `ask` behaves like `block`."
