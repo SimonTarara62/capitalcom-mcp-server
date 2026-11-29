@@ -6,12 +6,13 @@ a clear message if it isn't enabled, and always clean up (close/cancel) what the
 open. Run on a DEMO account only.
 """
 
-import asyncio
 import json
 import os
-import sys
 
 import pytest
+
+from tests.e2e import helpers
+from tests.e2e.helpers import cleanup_new as _cleanup_new
 
 pytestmark = pytest.mark.e2e
 
@@ -204,43 +205,6 @@ async def _second_execute_error(client, tool, preview_id, *, cap_reached=False):
     return text
 
 
-async def _cleanup_new(list_new, close_one, what):
-    """Close/cancel everything the test opened; never mask an in-flight error.
-
-    Each close is isolated, the listing is retried once after a short wait (a
-    just-accepted order may not be visible yet), and anything left over is
-    reported (raised only when no other error is already propagating).
-    """
-    in_flight = sys.exc_info()[0] is not None
-    problems = []
-    for attempt in range(2):
-        try:
-            new = await list_new()
-        except Exception as exc:  # noqa: BLE001 - collect, keep cleaning
-            problems.append(f"listing {what} failed: {exc!r}")
-            new = []
-        for item in new:
-            try:
-                await close_one(item)
-            except Exception as exc:  # noqa: BLE001
-                problems.append(f"closing {what} failed: {exc!r}")
-        if attempt == 0:
-            await asyncio.sleep(2)
-    try:
-        left = await list_new()
-    except Exception as exc:  # noqa: BLE001
-        left = []
-        problems.append(f"final listing of {what} failed: {exc!r}")
-    if left:
-        problems.append(f"{len(left)} {what} left open on the demo account: {left}")
-    if problems:
-        message = "demo cleanup problems: " + "; ".join(problems)
-        if in_flight:
-            print(message)
-        else:
-            pytest.fail(message)
-
-
 async def test_e2e_execute_position_twice_is_refused(mcp_client):
     assert _trading_enabled_for(EPIC), (
         "Full e2e places real DEMO orders: set CAP_ALLOW_TRADING=true and add "
@@ -339,3 +303,185 @@ async def test_e2e_execute_working_order_twice_is_refused(mcp_client):
         assert len(new) == 1, f"expected exactly one new working order, got {len(new)}"
     finally:
         await _cleanup_new(_new, _cancel, "working orders")
+
+
+# ---- 0.9.0 proofs: working orders on FX, amend, failed previews, deal ids ----
+
+FX_EPIC = "EURUSD"
+
+
+async def test_e2e_fx_working_order_minimum_size(mcp_client):
+    """A far-from-market EURUSD limit order at the broker minimum is accepted on any day.
+
+    A working order passes the market_open check even when FX is closed, so this
+    does not depend on the hour.
+    """
+    helpers.require_trading(FX_EPIC)
+    facts = await helpers.market_facts(mcp_client, FX_EPIC)
+    size = facts["min_size"]
+    before_ids = await helpers.order_ids(mcp_client)
+    try:
+        level = round(facts["bid"] * 0.8, 5)
+        preview = await _call(
+            mcp_client,
+            "cap_trade_preview_working_order",
+            {"epic": FX_EPIC, "direction": "BUY", "type": "LIMIT", "level": level, "size": size},
+        )
+        assert preview["all_checks_passed"], (
+            f"expected EURUSD working order {size} @ {level} (market status "
+            f"{facts['status']}) to pass; checks: {preview['checks']}"
+        )
+        executed = await _call(
+            mcp_client,
+            "cap_trade_execute_working_order",
+            {"preview_id": preview["preview_id"], "confirm": True, "wait_for_confirm": True},
+        )
+        assert executed.get("dealReference"), executed
+        confirmation = executed.get("confirmation") or {}
+        assert confirmation.get("dealStatus") == "ACCEPTED", (
+            f"expected the working order to be ACCEPTED, got {confirmation}"
+        )
+        assert "position_deal_id" not in executed, executed
+        new = await helpers.new_orders_lister(mcp_client, before_ids)()
+        assert len(new) == 1, f"expected exactly one new working order, got {new}"
+        assert new[0]["marketData"]["epic"] == FX_EPIC
+    finally:
+        await _cleanup_new(
+            helpers.new_orders_lister(mcp_client, before_ids),
+            helpers.order_canceller(mcp_client),
+            "working orders",
+        )
+
+
+async def _position_levels(client, deal_id):
+    got = await _call(client, "cap_trade_positions_get", {"deal_id": deal_id})
+    position = got["position"]
+    return position.get("stopLevel"), position.get("profitLevel")
+
+
+async def test_e2e_amend_keeps_take_profit(mcp_client):
+    """Amending only the stop leaves the take-profit; remove_profit removes just that."""
+    helpers.require_trading(EPIC)
+    facts = await helpers.market_facts(mcp_client, EPIC)
+    before_ids = await helpers.position_ids(mcp_client)
+    try:
+        # Both levels stay within about 2% of the price: the broker rejects distant stops.
+        stop = round(facts["bid"] * 0.98, 1)
+        profit = round(facts["offer"] * 1.02, 1)
+        executed = await helpers.open_position(
+            mcp_client, EPIC, facts["min_size"], stop_level=stop, profit_level=profit
+        )
+        deal_id = executed.get("position_deal_id")
+        assert deal_id, f"no position_deal_id after opening a position: {executed}"
+        stop_0, profit_0 = await _position_levels(mcp_client, deal_id)
+        assert stop_0 is not None and profit_0 is not None, (
+            f"expected a stop and a take-profit after opening, got stop={stop_0} profit={profit_0}"
+        )
+
+        new_stop = round(facts["bid"] * 0.985, 1)
+        await _call(
+            mcp_client,
+            "cap_trade_positions_amend",
+            {"deal_id": deal_id, "stop_level": new_stop, "confirm": True},
+        )
+        stop_1, profit_1 = await _position_levels(mcp_client, deal_id)
+        assert stop_1 == pytest.approx(new_stop, abs=0.2), (
+            f"expected the stop at {new_stop}, read back {stop_1}"
+        )
+        assert profit_1 == profit_0, (
+            f"amending only the stop changed the take-profit: {profit_0} -> {profit_1}"
+        )
+
+        await _call(
+            mcp_client,
+            "cap_trade_positions_amend",
+            {"deal_id": deal_id, "remove_profit": True, "confirm": True},
+        )
+        stop_2, profit_2 = await _position_levels(mcp_client, deal_id)
+        assert profit_2 is None, f"expected the take-profit removed, read back {profit_2}"
+        assert stop_2 == stop_1, f"remove_profit changed the stop: {stop_1} -> {stop_2}"
+    finally:
+        await _cleanup_new(
+            helpers.new_positions_lister(mcp_client, before_ids),
+            helpers.position_closer(mcp_client),
+            "positions",
+        )
+
+
+async def test_e2e_failed_preview_execute_lists_checks(mcp_client):
+    """Executing a preview that failed a check is refused and the refusal names the check.
+
+    Picks a closed market when one exists (a position preview there fails
+    market_open); otherwise a size above the broker maximum (fails size).
+    """
+    from fastmcp.exceptions import ToolError
+
+    helpers.require_trading(EPIC)
+    before_positions = await helpers.position_ids(mcp_client)
+    before_orders = await helpers.order_ids(mcp_client)
+    orders_before = (await helpers.read_policy(mcp_client))["orders_today"]
+    request = None
+    expected = None
+    for epic in (FX_EPIC, "GOLD"):
+        if not helpers.trading_enabled_for(epic):
+            continue
+        facts = await helpers.market_facts(mcp_client, epic)
+        if facts["status"] != "TRADEABLE":
+            request = {"epic": epic, "direction": "BUY", "size": facts["min_size"]}
+            expected = "market_open"
+            break
+    if request is None:
+        facts = await helpers.market_facts(mcp_client, EPIC)
+        assert facts["max_size"], f"{EPIC}: no maximum deal size to exceed in the market details"
+        request = {"epic": EPIC, "direction": "BUY", "size": facts["max_size"] * 2}
+        expected = "size"
+    try:
+        preview = await _call(mcp_client, "cap_trade_preview_position", request)
+        failed = [c["check"] for c in preview["checks"] if not c.get("passed", True)]
+        assert preview["all_checks_passed"] is False and expected in failed, (
+            f"expected the check {expected!r} to fail for {request}; checks: {preview['checks']}"
+        )
+        with pytest.raises(ToolError) as exc:
+            await mcp_client.call_tool(
+                "cap_trade_execute_position",
+                {"preview_id": preview["preview_id"], "confirm": True, "wait_for_confirm": True},
+            )
+        text = str(exc.value)
+        assert "PREVIEW_CHECKS_FAILED" in text, f"expected PREVIEW_CHECKS_FAILED, got: {text}"
+        assert f"{expected}:" in text, f"expected the refusal to name {expected!r}, got: {text}"
+        assert (await helpers.read_policy(mcp_client))["orders_today"] == orders_before, (
+            "a refused execute must not count as an order"
+        )
+    finally:
+        await _cleanup_new(
+            helpers.new_positions_lister(mcp_client, before_positions),
+            helpers.position_closer(mcp_client),
+            "positions",
+        )
+        await _cleanup_new(
+            helpers.new_orders_lister(mcp_client, before_orders),
+            helpers.order_canceller(mcp_client),
+            "working orders",
+        )
+
+
+async def test_e2e_position_deal_id_resolves(mcp_client):
+    """The position_deal_id of an execute result is accepted by cap_trade_positions_get."""
+    helpers.require_trading(EPIC)
+    facts = await helpers.market_facts(mcp_client, EPIC)
+    before_ids = await helpers.position_ids(mcp_client)
+    try:
+        executed = await helpers.open_position(mcp_client, EPIC, facts["min_size"])
+        deal_id = executed.get("position_deal_id")
+        assert deal_id, f"no position_deal_id after opening a position: {executed}"
+        got = await _call(mcp_client, "cap_trade_positions_get", {"deal_id": deal_id})
+        assert got["position"]["dealId"] == deal_id, (
+            f"cap_trade_positions_get({deal_id}) returned another position: {got}"
+        )
+        assert got["market"]["epic"] == EPIC, got
+    finally:
+        await _cleanup_new(
+            helpers.new_positions_lister(mcp_client, before_ids),
+            helpers.position_closer(mcp_client),
+            "positions",
+        )

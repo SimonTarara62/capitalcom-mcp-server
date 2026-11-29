@@ -49,9 +49,16 @@ human-readable descriptions.
   tests enforce the choice among `CAP_ENV_FILE`, `./.env` and the `init` file;
   the environment/command precedence and the SDK default file are the SDK's own
   behaviour within the pinned `capitalcom-cli` range.
+- **Result keys the server adds.** The snake_case keys this server puts in
+  results (for example `account`, `position_deal_id`, `amend_request`, the
+  `cap://risk-policy` fields and the `cap_stream_*` envelope keys such as
+  `status`, `ticks` or `snapshots`) are not renamed or removed within a major
+  version; new keys may be added. Keys inside the broker's own data (camelCase,
+  such as `dealReference`) follow Capital.com.
 
 Some frozen error codes and settings come from the SDK, so the `capitalcom-cli`
-dependency stays pinned to a range that honours them.
+dependency stays pinned to a range that honours them (`capitalcom-cli>=0.8,<0.9`
+in 0.9.0).
 - **Credentials lookup order.** `CAP_ENV_FILE`, then `./.env` in the working
   directory, then the file `capitalcom-mcp init` writes
   (`~/.config/capital-mcp/.env`), then the SDK default
@@ -59,6 +66,9 @@ dependency stays pinned to a range that honours them.
 
 ## Not covered
 
+- **The bundle's internal variables.** `CAP_MCPB_*` and
+  `CAPITALCOM_MCP_BUNDLE*` are internal to the bundle and may change in any
+  release; set the form fields instead.
 - **The MCPB bundle.** Its format is experimental upstream; it is provided as a
   convenience and may change or be withdrawn in a minor release.
 - **Data returned by the broker**, and the **wording of descriptions**.
@@ -68,7 +78,7 @@ dependency stays pinned to a range that honours them.
 The project is still on `0.x`, and the contract takes full effect at 1.0.0.
 Names are already stable. Until then a minor release (`0.x.0`) may still
 change a default — always listed under **Changed** in the CHANGELOG — and a
-patch release only fixes bugs. 0.7.0 carries the last planned default changes before 1.0.0. Tool and parameter descriptions are documentation and may be improved in any release. Pin an exact
+patch release only fixes bugs. 0.9.0 carries the last planned default changes before 1.0.0. Tool and parameter descriptions are documentation and may be improved in any release. Pin an exact
 version if you depend on today's behavior.
 
 ## How it's enforced
@@ -95,7 +105,7 @@ Tool titles and annotations (read-only, destructive, idempotent and open-world h
 Version stability is a promise about *major* versions — a `1.x` release can
 still add tools between `1.0` and `1.4`. To pin against **any** change at
 all, including additive ones, pin the exact package version in your client
-config (`capitalcom-mcp==0.8.1`) — see [[Client Setup]].
+config (`capitalcom-mcp==0.9.0`) — see [[Client Setup]].
 
 ## See also
 

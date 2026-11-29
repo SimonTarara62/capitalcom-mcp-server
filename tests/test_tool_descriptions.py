@@ -123,11 +123,87 @@ def _strip_descriptions(node):
     return node
 
 
+# The only schema changes allowed since 0.7.0 (tightening, 0.9.0): the two enums below.
+# Each is {"enum": [...]} added to a parameter that was a plain string.
+ALLOWED_ENUM_ADDITIONS = {
+    "direction": ["BUY", "SELL"],  # cap_trade_preview_position, cap_trade_preview_working_order
+    "type": ["LIMIT", "STOP"],  # cap_trade_preview_working_order only
+}
+ENUM_TOOLS = {
+    "direction": {"cap_trade_preview_position", "cap_trade_preview_working_order"},
+    "type": {"cap_trade_preview_working_order"},
+}
+
+
+# Optional parameters added since 0.7.0 (0.9.0, SDK 0.8 amend merge): name -> exact schema.
+ALLOWED_NEW_PARAMETERS = {
+    "cap_trade_positions_amend": {
+        "remove_stop": {"default": False, "type": "boolean"},
+        "remove_profit": {"default": False, "type": "boolean"},
+    },
+    "cap_trade_orders_amend": {
+        "remove_stop": {"default": False, "type": "boolean"},
+        "remove_profit": {"default": False, "type": "boolean"},
+    },
+}
+
+
+def _without_allowed_enums(name, schema):
+    schema = json.loads(json.dumps(schema))
+    for param, values in ALLOWED_ENUM_ADDITIONS.items():
+        if name in ENUM_TOOLS[param]:
+            spec = schema["properties"][param]
+            assert spec.pop("enum") == values, (name, param)
+    for param, expected in ALLOWED_NEW_PARAMETERS.get(name, {}).items():
+        spec = _strip_descriptions(schema["properties"].pop(param))
+        assert spec == expected, (name, param)
+        assert param not in schema.get("required", []), (name, param)
+    return schema
+
+
+# What SDK 0.8 changed, stated where a model reads it. tool -> phrases its description has.
+SDK_08_PHRASES = {
+    "cap_trade_positions_amend": ["are kept", "remove_stop", "remove_profit", "best effort"],
+    "cap_trade_orders_amend": ["are kept", "remove_stop", "remove_profit"],
+    "cap_trade_preview_position": [
+        "fails when the market is closed", "cannot be combined", "tied to the account"
+    ],
+    "cap_trade_preview_working_order": [
+        "closed market", "cannot be combined", "tied to the account"
+    ],
+    "cap_account_history_activity": ["31 days", "a day at a time"],
+    "cap_account_history_transactions": ["100 rows"],
+    "cap_trade_execute_position": ["PREVIEW_CHECKS_FAILED", "PREVIEW_ACCOUNT_MISMATCH"],
+    "cap_trade_execute_working_order": ["PREVIEW_CHECKS_FAILED", "PREVIEW_ACCOUNT_MISMATCH"],
+    "cap_stream_portfolio": ["current_price", "pnl", "total_pnl"],
+}
+
+
+@pytest.mark.parametrize("name", sorted(SDK_08_PHRASES))
+async def test_descriptions_state_the_sdk_0_8_behaviour(client, name):
+    text = (await _tools(client))[name].description
+    for phrase in SDK_08_PHRASES[name]:
+        assert phrase in text, (name, phrase)
+
+
+async def test_last_period_states_its_ceiling(client):
+    tools = await _tools(client)
+    for name in ("cap_account_history_activity", "cap_account_history_transactions"):
+        assert "86400" in _params(tools[name])["last_period"]["description"], name
+
+
+@pytest.mark.parametrize("name", ["cap_trade_positions_amend", "cap_trade_orders_amend"])
+async def test_remove_parameters_are_described(client, name):
+    params = _params((await _tools(client))[name])
+    assert "removes the stop" in params["remove_stop"]["description"]
+    assert "removes the take-profit" in params["remove_profit"]["description"]
+
+
 async def test_schemas_unchanged_apart_from_descriptions(client):
     frozen = json.loads(FIXTURE_0_7_0.read_text())["tools"]
     live = await _tools(client)
     assert set(live) == set(frozen)
     for name, t in live.items():
-        assert _strip_descriptions(t.input_schema) == _strip_descriptions(
-            frozen[name]["input_schema"]
+        assert _strip_descriptions(_without_allowed_enums(name, t.input_schema)) == (
+            _strip_descriptions(frozen[name]["input_schema"])
         ), name

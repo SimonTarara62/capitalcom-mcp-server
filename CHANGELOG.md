@@ -6,6 +6,211 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-29
+
+0.9.0 makes the server usable out of the box, above all through the Claude
+Desktop bundle. It is the last release before the 1.0.0 freeze. **LIVE limits
+are unchanged:** on a live account the defaults are still 20 orders per day, 3
+open positions and order size 1.0. No tool, resource, prompt or parameter was
+removed or renamed. It needs `capitalcom-cli` 0.8 (`capitalcom-cli>=0.8,<0.9`),
+which pip and uvx install for you. The Claude Desktop bundle needs `uv`
+installed on your machine, because Claude Desktop uses it to start the server.
+
+### Changed
+- **Demo limits are higher.** With `CAP_ENV=demo` and no limit set, the defaults
+  are now 200 orders per day (was 20), 10 open positions (was 3) and order size
+  100000 (was 1.0). A limit you set yourself always wins. To get the old demo
+  behaviour set `CAP_MAX_ORDERS_PER_DAY=20`, `CAP_MAX_OPEN_POSITIONS=3`,
+  `CAP_MAX_POSITION_SIZE=1.0` and `CAP_MAX_WORKING_ORDER_SIZE=1.0`. Live is
+  unchanged.
+- **`capitalcom-mcp config` and `doctor` show the effective limits**, each marked
+  `(default)` when it comes from `CAP_ENV` and `(set)` when you configured it.
+- **The Claude Desktop bundle streams by default.** The new **Live streaming**
+  form field is on, so the `cap_stream_*` tools work without any setup. Streaming
+  is read-only. Turn the field off to get the old behaviour.
+- **`cap://allowed-epics`: `mode` is now `ALL` or `SPECIFIC`.** It was `WILDCARD`
+  or `SPECIFIC`; `cap://status` already said `ALL`.
+- **Every argument error now starts with `INVALID_REQUEST`**, for example
+  `INVALID_REQUEST: direction must be BUY or SELL (got 'LONG').` You used to get
+  the validation library's multi-line text. A `size` that is not a positive,
+  finite number and an empty `search` query are refused the same way.
+- **`cap_market_search` needs a `search_term` or `epics`.** With neither it is
+  refused with `INVALID_REQUEST` instead of returning an arbitrary list.
+- **Amend keeps what you do not mention.** `cap_trade_positions_amend` and
+  `cap_trade_orders_amend` now re-send the current stop, take-profit, level and
+  expiry for the fields you leave out, because the broker removes anything an
+  amend omits. Use `remove_stop` / `remove_profit` to remove one on purpose.
+  Carrying a trailing stop through an amend is best effort: the SDK could not
+  verify it against the broker on release day, and the stop is re-sent at the
+  current distance, which can be tighter than the original trail. On a working
+  order a trailing stop becomes a fixed stop.
+- **Previews are stricter.** A position preview fails the `market_open` check
+  when the market is closed. A working-order preview does not: a working order
+  can be previewed and placed on a closed market (the broker accepts it; the SDK
+  could not verify more than the cases tried on release day). A stop or
+  take-profit level combined with a distance or amount for the same side fails
+  `exclusive_inputs`. A preview is tied to the account it was made on: executing
+  it on another account is refused with the new code `PREVIEW_ACCOUNT_MISMATCH`.
+- **Executing a failed preview gives `PREVIEW_CHECKS_FAILED`** (it was
+  `PREVIEW_NOT_FOUND`), and the message lists each failed check. Failed previews
+  are now stored until they expire.
+- **Refusal texts changed.** The daily limit reads `Daily order limit reached
+  (20/20 today, resets at 00:00 UTC). The limit is set by
+  CAP_MAX_ORDERS_PER_DAY.` and the size limit `Size 100.0 exceeds the limit of
+  1.0 set by CAP_MAX_POSITION_SIZE.` Inside the bundle these, the open-position
+  message and the streaming message add a sentence naming the form field to
+  change. On a live account, a message about a limit also ends with `This is a
+  real-money account.`
+- **Streaming off has its own code**, `STREAMING_DISABLED` (it was
+  `SESSION_EXPIRED`). The message text is the same.
+- **The selected account survives a re-login.** If you switch account and the
+  session is later renewed, you stay on the account you chose. A
+  `CAP_DEFAULT_ACCOUNT_ID` pin still takes precedence.
+- **`cap_trade_orders_amend` is no longer marked idempotent** in its tool
+  annotations.
+- **`cap_stream_portfolio` has a new result shape.** Each snapshot has
+  `timestamp` (ISO 8601 UTC ending in `Z`), `total_pnl` and `positions`, each
+  position with exactly `deal_id`, `epic`, `direction`, `size`, `open_level`,
+  `current_price`, `pnl` and `currency`. The first snapshot comes at once, then
+  at most one per `update_interval_s` as prices move, and every snapshot re-reads
+  your open positions from the broker (so `update_interval_s` below 1 is treated
+  as 1). The result keeps the last 20 snapshots; nothing open gives
+  `status: no_positions`. When the stream fails, the error result returns the
+  snapshots collected so far (`snapshots`, with their count in
+  `snapshots_before_error`). Update any code that read the old keys.
+- **`cap_stream_prices` and `cap_stream_candles` throttle per EPIC** (candles: per
+  EPIC and resolution) instead of with one shared clock.
+- **Limits are checked again at execute.** `cap_trade_execute_position` and
+  `cap_trade_execute_working_order` re-check the allowed markets, the daily order
+  limit and the size limit against the settings in force when you execute,
+  before anything is sent. A preview made in advance, or before a restart with
+  tighter settings, is refused with `EPIC_NOT_ALLOWED` or `RISK_LIMIT` (for
+  example `Daily order limit reached (2/2 today, …)`) instead of being placed.
+  The refusals the SDK gave before (`TRADING_DISABLED`, `DRY_RUN_ENABLED`,
+  `CONFIRM_REQUIRED`, `PREVIEW_EXPIRED`, `PREVIEW_ALREADY_USED`,
+  `PREVIEW_ACCOUNT_MISMATCH`, …) still come first, unchanged, except the
+  open-position limit, which is checked after these. A stored preview that
+  cannot be read is refused (`RISK_LIMIT: this preview cannot be re-checked
+  …`). Executes are processed one at a time within a server process, so
+  parallel calls cannot pass the daily limit. Two separate server processes
+  sharing one state file are not coordinated.
+- **A working-order amend no longer silently removes a distance-based stop or
+  take-profit.** If the order holds its stop (or take-profit) as a distance and
+  the amend does not mention that side, it is refused with `INVALID_REQUEST`
+  and nothing is sent: pass `stop_distance` / `profit_distance` again, or
+  `remove_stop` / `remove_profit`.
+- **A problem in the bundle form is reported by every tool** instead of a
+  disconnect. A value that does not parse, an **Environment** other than `demo`
+  or `live` (`"Environment" must be demo or live.`), **Allow trading** on with
+  **Allowed EPICs** empty, or an unusable state folder no longer stops the
+  server (the client showed only "Connection closed"). The server starts with
+  trading and streaming off (on demo when the environment is not valid), and
+  every tool answers `CONFIG_INVALID: <the problem> Change it in the extension's
+  settings, then restart the extension.` (for the state folder: `Fix the
+  folder, then restart the extension.`); the resources return the same text as
+  data. Nothing is sent to Capital.com in that mode.
+- **More messages name the bundle form field**: trading off ("Allow trading"),
+  a market outside the allowlist ("Allowed EPICs"), the account pin ("Default
+  account ID") and an invalid configuration that names a setting. On live,
+  "Allow trading" and "Allowed EPICs" also say it is a real-money account.
+- **Stricter arguments.** `cap_stream_alerts` refuses an alert without a
+  positive `level` or with a `direction` other than `ABOVE` / `BELOW` (case does
+  not matter); `"UP"` used to run silently with no triggers. `cap_market_prices`
+  refuses `max` outside 1–1000 and a `from_date` / `to_date` that is not
+  `YYYY-MM-DDTHH:MM:SS` (UTC; a trailing `Z` and fractional seconds are accepted
+  and dropped, a bare date is refused). The history tools refuse a `last_period`
+  below 1.
+  All with `INVALID_REQUEST`, before any broker call.
+- **EPICs are upper-cased.** Every `epic` / `epics` argument is upper-cased
+  before use: `btcusd` used to pass the allowlist and then fail at the broker.
+- **Prompts describe what the tools really return.** `trade_proposal` no longer
+  promises a margin figure or profit and loss. `live_price_monitor` says it
+  returns once with the last ticks. `live_portfolio_monitor` reads prices and
+  P&L from the stream. `real_time_alerts` states its `auto_stop` / `auto_close`
+  behaviour. `execute_trade` and `position_review` use the real field names and
+  error codes.
+
+### Added
+- **Bundle form fields:** **Live streaming**, **Max orders per day**, **Max
+  order size** (it sets both the position and the working-order limit), **Max
+  open positions** and **Default account ID**. The limit fields start empty,
+  which means the default for the environment. A value that is not a positive
+  number is reported by every tool with a message naming the field (the value
+  is not echoed). The form links to a new wiki page,
+  [Bundle Settings](https://github.com/SimonTarara62/capitalcom-mcp-server/wiki/Bundle-Settings),
+  which covers every field, the limits and each refusal message.
+- **The bundle keeps its own state file**, `~/.config/capital-mcp/bundle-state.json`
+  (in a folder only you can read). It no longer shares the daily order counter,
+  previews and login session with the command-line tool. A preview made before
+  the upgrade is not found afterwards: create it again.
+- `position_deal_id` on `cap_trade_execute_position`: the id to give
+  `cap_trade_positions_get`. It is present only when the order opened a new
+  position, not when it only reduced or closed one, was rejected or had no
+  confirmation. `confirmation.dealId` is the order id.
+- The `account` marker (demo or live) on the results of
+  `cap_trade_positions_close`, `cap_trade_orders_cancel`,
+  `cap_trade_positions_amend` and `cap_trade_orders_amend`. Amend results also
+  carry `amend_request`, what was actually sent.
+- `remove_stop` and `remove_profit` on both amend tools. `remove_stop` cannot be
+  combined with a new stop, and on a position not with `guaranteed_stop` or
+  `trailing_stop` (`INVALID_REQUEST`).
+- `cap://risk-policy` gains `effective_limits` (value and `default` / `set` source
+  of each limit), `orders_today`, `orders_reset_at_utc`, `streaming_enabled`,
+  `preview_ttl_s` and `environment`. The existing `limits` block is unchanged.
+  `orders_today` is `null` when the state cannot be read.
+- `cap_stream_portfolio` snapshots carry prices and P&L: `total_pnl` and, per
+  position, `current_price`, `pnl`, `open_level`, `direction`, `size` and
+  `currency`. `positions_monitored` counts the positions open at the start.
+- History beyond 24 hours: `cap_account_history_activity` takes a window of up
+  to 31 days with `from_date` / `to_date` (fetched a day at a time, newest
+  first). Dates are read as UTC. `cap_account_history_transactions` returns at
+  most 100 rows, newest first. `last_period` stays limited to 86400 seconds and
+  is ignored when a date is given.
+- Prompts accept plain text: `live_price_monitor` takes `GOLD, SILVER` and
+  `real_time_alerts` takes `GOLD:2050, BTCUSD:60000` (JSON still works). A
+  malformed or duplicate alert and an invalid market code are named in the
+  prompt, never guessed at or dropped.
+- `direction` (`BUY` / `SELL`) and the working-order `type` (`LIMIT` / `STOP`)
+  are enums in the tool schemas. Lower case is still accepted.
+- `suggested_size` on a preview whose size is not a multiple of the broker's
+  increment: the nearest valid size.
+- New error codes `PREVIEW_ACCOUNT_MISMATCH` and `STREAMING_DISABLED`. Every
+  stream failure returned as data carries a code: `INVALID_REQUEST` for a refused
+  call, `INVALID_DURATION` for a `duration_s` outside 1–600, the SDK's own code
+  for an SDK error, and `INTERNAL_ERROR` for an unexpected failure.
+
+### Fixed
+- Amending only a stop no longer drops the take-profit, and amending only a
+  working order's level no longer clears its stop and take-profit.
+- A preview on a closed market no longer passes and then fails at the broker.
+- The size-increment refusal no longer tells you to pass a command-line flag; it
+  names the nearest valid size.
+- Activity and transaction history older than 24 hours can be reached: the date
+  window was ignored before. `last_period` above 86400 is refused with a clear
+  message instead of a raw broker error.
+- `cap_stream_prices` on several EPICs no longer returns ticks for only the
+  busiest one.
+- The preview's `normalized_request` always echoes the full request, also when a
+  check failed.
+- `live_price_monitor` and `real_time_alerts` no longer fail on plain-text
+  arguments.
+
+### Security
+- **On a live account each install has its own daily order budget.** The
+  bundle keeps its own counter, so the bundle and a command-line install
+  together can place up to twice the daily limit, and after this upgrade the
+  bundle's counter starts at 0. This is a real-money account: keep that in mind
+  if you use both.
+- The bundle ignores every ambient `CAP_*` and `CAPCTL_*` setting. It reads only
+  what you type in its form: the form values reach the server under bundle-only
+  names and everything else is discarded, so a leftover environment variable or
+  `.env` file can no longer make the bundle live, switch trading on or raise a
+  limit.
+- The bundle's state folder must be a real directory (a symbolic link is
+  refused) and is set to mode 0700.
+- The test suite uses a private state file, so running the tests, including the
+  demo end-to-end tests, can no longer use up your own daily order counter.
+
 ## [0.8.1] - 2026-11-29
 
 0.8.1 is a pre-freeze cleanup. No tool, resource, prompt or parameter was added,
@@ -282,7 +487,8 @@ change: where the server looks for credentials (see Fixed).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.6.0...v0.7.0

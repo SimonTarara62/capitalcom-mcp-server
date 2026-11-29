@@ -21,3 +21,13 @@ async def test_fetch_returns_document_shape(client, fake_app):
     assert result.data["id"] == "GOLD"
     assert "Gold" in result.data["title"]
     assert isinstance(result.data["text"], str)
+
+
+@pytest.mark.parametrize("query", ["", "   "])
+async def test_search_requires_a_query(client, fake_app, query):
+    from fastmcp.exceptions import ToolError
+
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("search", {"query": query})
+    assert str(exc.value) == "INVALID_REQUEST: query is required."
+    fake_app.markets.search.assert_not_awaited()

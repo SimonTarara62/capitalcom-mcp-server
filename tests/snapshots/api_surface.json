@@ -151,11 +151,11 @@
               }
             ],
             "default": null,
-            "description": "Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
           },
           "last_period": {
             "default": 600,
-            "description": "Look-back window in seconds ending now (default 600). Use from_date/to_date for older periods.",
+            "description": "Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods.",
             "type": "integer"
           },
           "to_date": {
@@ -168,7 +168,7 @@
               }
             ],
             "default": null,
-            "description": "End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
           }
         },
         "type": "object"
@@ -195,11 +195,11 @@
               }
             ],
             "default": null,
-            "description": "Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
           },
           "last_period": {
             "default": 600,
-            "description": "Look-back window in seconds ending now (default 600). Use from_date/to_date for older periods.",
+            "description": "Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods.",
             "type": "integer"
           },
           "to_date": {
@@ -212,7 +212,7 @@
               }
             ],
             "default": null,
-            "description": "End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
           },
           "type": {
             "anyOf": [
@@ -397,11 +397,11 @@
               }
             ],
             "default": null,
-            "description": "Start of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "Start of the period, UTC, YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00 (a trailing Z and fractional seconds are dropped; a bare date is refused)."
           },
           "max": {
             "default": 50,
-            "description": "Maximum number of candles (default 50; the broker allows up to 1000).",
+            "description": "Maximum number of candles: 1 to 1000 (default 50).",
             "type": "integer"
           },
           "resolution": {
@@ -419,7 +419,7 @@
               }
             ],
             "default": null,
-            "description": "End of the period, ISO 8601 date-time passed to the broker as given, e.g. 2026-11-01T00:00:00."
+            "description": "End of the period, UTC, YYYY-MM-DDTHH:MM:SS, e.g. 2026-11-01T00:00:00 (a trailing Z and fractional seconds are dropped; a bare date is refused)."
           }
         },
         "required": [
@@ -666,7 +666,7 @@
           },
           "update_interval_s": {
             "default": 1.0,
-            "description": "Minimum seconds between kept bars (default 1); bars arriving sooner are dropped.",
+            "description": "Minimum seconds between kept bars of the same EPIC and resolution (default 1); bars arriving sooner are dropped.",
             "type": "number"
           }
         },
@@ -695,7 +695,7 @@
           },
           "update_interval_s": {
             "default": 5.0,
-            "description": "Minimum seconds between snapshots (default 5).",
+            "description": "Minimum seconds between snapshots (default 5); values below 1 are treated as 1. Each snapshot re-reads the open positions from the broker.",
             "type": "number"
           }
         },
@@ -727,7 +727,7 @@
           },
           "update_interval_s": {
             "default": 1.0,
-            "description": "Minimum seconds between kept ticks (default 1); ticks arriving sooner are dropped.",
+            "description": "Minimum seconds between kept ticks of the same EPIC (default 1); ticks arriving sooner are dropped.",
             "type": "number"
           }
         },
@@ -869,7 +869,7 @@
     "cap_trade_orders_amend": {
       "annotations": {
         "destructiveHint": true,
-        "idempotentHint": true,
+        "idempotentHint": false,
         "openWorldHint": true,
         "readOnlyHint": false
       },
@@ -895,7 +895,7 @@
               }
             ],
             "default": null,
-            "description": "New expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."
+            "description": "New expiry date-time in UTC, ISO 8601, e.g. 2026-12-31T23:59:00."
           },
           "level": {
             "anyOf": [
@@ -932,6 +932,16 @@
             ],
             "default": null,
             "description": "New take-profit price level. Alternative to profit_distance."
+          },
+          "remove_profit": {
+            "default": false,
+            "description": "true removes the take-profit; cannot be combined with a new profit_level or profit_distance.",
+            "type": "boolean"
+          },
+          "remove_stop": {
+            "default": false,
+            "description": "true removes the stop-loss; cannot be combined with a new stop_level or stop_distance.",
+            "type": "boolean"
           },
           "stop_distance": {
             "anyOf": [
@@ -1067,7 +1077,7 @@
               }
             ],
             "default": null,
-            "description": "New take-profit distance from the current price, in price units. Alternative to profit_level."
+            "description": "New take-profit distance in price units, measured from the reference price the broker uses for the position (its opening level in our checks). Alternative to profit_level."
           },
           "profit_level": {
             "anyOf": [
@@ -1081,6 +1091,16 @@
             "default": null,
             "description": "New take-profit price level. Alternative to profit_distance."
           },
+          "remove_profit": {
+            "default": false,
+            "description": "true removes the take-profit; cannot be combined with a new profit_level or profit_distance.",
+            "type": "boolean"
+          },
+          "remove_stop": {
+            "default": false,
+            "description": "true removes the stop-loss; cannot be combined with a new stop_level or stop_distance, nor with guaranteed_stop or trailing_stop.",
+            "type": "boolean"
+          },
           "stop_distance": {
             "anyOf": [
               {
@@ -1091,7 +1111,7 @@
               }
             ],
             "default": null,
-            "description": "New stop-loss distance from the current price, in price units. Alternative to stop_level."
+            "description": "New stop-loss distance in price units, measured from the reference price the broker uses for the position (its opening level in our checks). Alternative to stop_level."
           },
           "stop_level": {
             "anyOf": [
@@ -1183,7 +1203,7 @@
         "additionalProperties": false,
         "properties": {
           "deal_id": {
-            "description": "Deal id of an open position, from cap_trade_positions_list or a deal confirmation (dealId).",
+            "description": "The position id: from cap_trade_positions_list or the position_deal_id of an execute result; not the confirmation's dealId (that is the order id).",
             "type": "string"
           }
         },
@@ -1219,7 +1239,11 @@
         "additionalProperties": false,
         "properties": {
           "direction": {
-            "description": "BUY or SELL (case-insensitive).",
+            "description": "BUY or SELL (lower case is accepted).",
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
             "type": "string"
           },
           "epic": {
@@ -1333,7 +1357,11 @@
         "additionalProperties": false,
         "properties": {
           "direction": {
-            "description": "BUY or SELL (case-insensitive).",
+            "description": "BUY or SELL (lower case is accepted).",
+            "enum": [
+              "BUY",
+              "SELL"
+            ],
             "type": "string"
           },
           "epic": {
@@ -1350,7 +1378,7 @@
               }
             ],
             "default": null,
-            "description": "Optional expiry date-time, ISO 8601 passed to the broker as given, e.g. 2026-12-31T23:59:00."
+            "description": "Optional expiry date-time in UTC, ISO 8601, e.g. 2026-12-31T23:59:00."
           },
           "guaranteed_stop": {
             "default": false,
@@ -1443,7 +1471,11 @@
             "type": "boolean"
           },
           "type": {
-            "description": "LIMIT or STOP (case-insensitive).",
+            "description": "LIMIT or STOP (lower case is accepted).",
+            "enum": [
+              "LIMIT",
+              "STOP"
+            ],
             "type": "string"
           }
         },

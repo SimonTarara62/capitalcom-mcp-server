@@ -37,6 +37,9 @@ place real demo orders (cleaning up after themselves). They need a demo `.env`:
 CAP_MCP_E2E=1 pytest -m e2e -v
 ```
 
+The end-to-end suite uses its own temporary SDK state file (`CAPCTL_STATE_FILE`),
+so it does not count against your daily order limit.
+
 ## Adding a new tool
 
 The short version is below; for the architecture, a worked example, and the

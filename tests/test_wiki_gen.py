@@ -37,6 +37,16 @@ def test_config_page_has_env_vars(tmp_path, monkeypatch):
     assert "`CAP_ALLOW_TRADING`" in md
 
 
+def test_config_page_shows_each_limit_default_per_environment(tmp_path, monkeypatch):
+    md = (_run(tmp_path, monkeypatch) / "Configuration-Reference.md").read_text(encoding="utf-8")
+    rows = {ln.split("|")[1].strip(): ln.split("|")[3].strip() for ln in md.splitlines() if ln.startswith("| `CAP_")}
+    assert rows["`CAP_MAX_ORDERS_PER_DAY`"] == "live `20`, demo `200`"
+    assert rows["`CAP_MAX_OPEN_POSITIONS`"] == "live `3`, demo `10`"
+    assert rows["`CAP_MAX_POSITION_SIZE`"] == "live `1.0`, demo `100000.0`"
+    assert rows["`CAP_MAX_WORKING_ORDER_SIZE`"] == "live `1.0`, demo `100000.0`"
+    assert md.count("Reserved") == 1  # the SDK's own note on CAP_PING_INTERVAL_S, once
+
+
 def test_config_page_lists_every_frozen_setting(tmp_path, monkeypatch):
     import json
 

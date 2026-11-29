@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import math
+import os
+import re
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -70,6 +72,86 @@ def with_account(
     return {**result, "account": {"environment": environment, "account_id": account_id}}
 
 
+# Set to "1" by the install bundle (mcpb/server.py). Not a CAP_* name: the bundle scrubs those.
+BUNDLE_MARKER = "CAPITALCOM_MCP_BUNDLE"
+# Set by the bundle's start script, next to the marker, when its install form has a problem.
+BUNDLE_ERROR = "CAPITALCOM_MCP_BUNDLE_ERROR"
+_BUNDLE_ERROR_ADVICE = "Change it in the extension's settings, then restart the extension."
+# A problem the form cannot fix (the state folder) carries its own advice, ending like this.
+_OWN_ADVICE_END = "then restart the extension."
+
+
+def bundle_error(env: Any = None) -> str | None:
+    """The bundle form problem every call must report, or None.
+
+    Only in the bundle (marker "1", which only its start script sets together with the
+    problem): outside it the variable is ignored, so this mode is never entered by accident.
+    The form advice is added unless the start script's text already ends with its own.
+    """
+    env = os.environ if env is None else env
+    problem = (env.get(BUNDLE_ERROR) or "").strip()
+    if env.get(BUNDLE_MARKER) != "1" or not problem:
+        return None
+    if problem.endswith(_OWN_ADVICE_END):
+        return problem
+    text = problem if problem.endswith((".", "!", "?")) else problem + "."
+    return f"{text} {_BUNDLE_ERROR_ADVICE}"
+
+# Setting -> (mcpb/manifest.json user_config key, that form field's title). Both size limits
+# are one form field. tests/test_mcpb_bundle.py checks the titles against the manifest.
+BUNDLE_FORM_FIELDS: dict[str, tuple[str, str]] = {
+    "CAP_MAX_ORDERS_PER_DAY": ("cap_max_orders_per_day", "Max orders per day"),
+    "CAP_MAX_POSITION_SIZE": ("cap_max_order_size", "Max order size"),
+    "CAP_MAX_WORKING_ORDER_SIZE": ("cap_max_order_size", "Max order size"),
+    "CAP_MAX_OPEN_POSITIONS": ("cap_max_open_positions", "Max open positions"),
+    "CAP_WS_ENABLED": ("cap_ws_enabled", "Live streaming"),
+    "CAP_ALLOW_TRADING": ("cap_allow_trading", "Allow trading"),
+    "CAP_ALLOWED_EPICS": ("cap_allowed_epics", "Allowed EPICs"),
+    "CAP_DEFAULT_ACCOUNT_ID": ("cap_default_account_id", "Default account ID"),
+}
+# Settings whose hint also says, on live, that the account is real money: the limits and the
+# two trading gates.
+_MONEY_LIMITS = frozenset(BUNDLE_FORM_FIELDS) - {"CAP_WS_ENABLED", "CAP_DEFAULT_ACCOUNT_ID"}
+_REAL_MONEY = "This is a real-money account."
+
+
+def named_settings(message: str) -> list[str]:
+    """The settings of BUNDLE_FORM_FIELDS that `message` names, in the order they appear."""
+    found = {
+        m.start(): name
+        for name in BUNDLE_FORM_FIELDS
+        if (m := re.search(rf"\b{name}\b", message)) is not None
+    }
+    return [found[i] for i in sorted(found)]
+
+
+def setting_hint(message: str, *, in_bundle: bool, live: bool, scan: str | None = None) -> str:
+    """`message` plus where to change the setting(s) it names.
+
+    In the bundle: one sentence naming the install-form field(s). On live, a message that
+    names a limit or a trading gate (CAP_ALLOW_TRADING, CAP_ALLOWED_EPICS) also says the
+    account is real money (in or out of the bundle). Setting
+    names are looked for in `scan` (default: `message`); a caller passes only the server's
+    own text there, so a name inside caller- or broker-supplied text never adds a hint.
+    """
+    named = named_settings(message if scan is None else scan)
+    if not named:
+        return message
+    extra = []
+    if in_bundle:
+        titles = " and ".join(f'"{t}"' for t in dict.fromkeys(BUNDLE_FORM_FIELDS[n][1] for n in named))
+        extra.append(f"In the Claude Desktop extension, change {titles} in the extension's settings.")
+    if live and _MONEY_LIMITS.intersection(named):
+        extra.append(_REAL_MONEY)
+    extra = [s for s in extra if s not in message]  # never twice
+    if not extra:
+        return message
+    text = message.rstrip()
+    if not text.endswith((".", "!", "?")):
+        text += "."
+    return " ".join([text, *extra])
+
+
 def require_changes(fields: dict[str, Any], *, tool: str) -> None:
     """Refuse locally when every field is None (nothing to change); falsy real values count."""
     if all(v is None for v in fields.values()):
@@ -77,3 +159,41 @@ def require_changes(fields: dict[str, Any], *, tool: str) -> None:
             f"INVALID_REQUEST: {tool} needs at least one field to change: "
             f"{', '.join(fields)}."
         )
+
+
+def position_deal_id(result: dict[str, Any]) -> str | None:
+    """The id of the position a market order OPENED, else None.
+
+    ``confirmation.dealId`` is the ORDER id, which cap_trade_positions_get does not
+    accept. An id is returned only for an ACCEPTED confirmation (``dealStatus``), taken
+    from the first affected deal whose own ``status`` is OPENED. An order that only
+    reduced or closed an existing position (hedging off), a rejected one, a missing
+    confirmation (wait_for_confirm=false, TIMEOUT) or a deal without a status gives None.
+    """
+    confirmation = result.get("confirmation")
+    if not isinstance(confirmation, dict) or confirmation.get("dealStatus") != "ACCEPTED":
+        return None
+    affected = confirmation.get("affectedDeals")
+    if not isinstance(affected, list):
+        return None
+    for deal in affected:
+        if isinstance(deal, dict) and deal.get("status") == "OPENED" and deal.get("dealId"):
+            return str(deal["dealId"])
+    return None
+
+
+def short_repr(value: Any, limit: int = 40) -> str:
+    """repr(value), cut to ``limit`` characters with an ellipsis."""
+    text = repr(value)
+    return text if len(text) <= limit else text[:limit] + "…"
+
+
+def require_positive_size(size: float) -> None:
+    """Refuse locally a size that is not a finite number above zero."""
+    if not (math.isfinite(size) and size > 0):
+        raise ToolError("INVALID_REQUEST: size must be a positive number.")
+
+
+def upper_case(value: Any) -> Any:
+    """Normalise a string enum input to upper case; anything else is left for validation."""
+    return value.strip().upper() if isinstance(value, str) else value

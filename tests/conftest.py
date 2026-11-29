@@ -13,6 +13,31 @@ import pytest
 import capital_mcp.context as ctx
 
 
+@pytest.fixture(autouse=True)
+def _isolated_sdk_state(request, tmp_path_factory):
+    """No offline test may touch the user's real SDK state file.
+
+    Points ``CAPCTL_STATE_FILE`` at a temp file and rebuilds the SDK's global
+    state store around each test. The e2e suite manages its own session-wide
+    file (tests/e2e/conftest.py), so it is left alone here.
+    """
+    if "e2e" in request.node.path.parts:
+        yield
+        return
+    from capital_cli.core.state import reset_state_store
+
+    state = tmp_path_factory.mktemp("sdk-state") / "state.json"
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("CAPCTL_STATE_FILE", str(state))
+        # The bundle entry script sets this marker; record it so it is undone after the test.
+        for name in ("CAPITALCOM_MCP_BUNDLE", "CAPITALCOM_MCP_BUNDLE_ERROR"):
+            mp.setenv(name, "")
+            mp.delenv(name)
+        reset_state_store()
+        yield
+    reset_state_store()
+
+
 @pytest.fixture
 def fake_app():
     """A fake CapitalComApp with AsyncMock services and a sync session.get_status()."""
@@ -30,6 +55,7 @@ def fake_app():
     )
 
     session.config = SimpleNamespace(cap_default_account_id=None)
+    session.account_id = "TEST123"
 
     app = SimpleNamespace(
         session=session,
@@ -50,6 +76,12 @@ def fake_app():
             require_explicit_confirm=True,
             dry_run=False,
             preview_reuse="block",
+            limit_sources={
+                "max_orders_per_day": "default",
+                "max_open_positions": "default",
+                "max_position_size": "default",
+                "max_working_order_size": "default",
+            },
         ),
     )
     return app
@@ -64,6 +96,17 @@ def patch_app(monkeypatch, fake_app):
     monkeypatch.setattr(ctx, "get_app", lambda: fake_app)
     import capital_mcp.server as server
     monkeypatch.setattr(server, "get_app", lambda: fake_app)
+    # The SDK risk engine the server's execute / amend re-checks read. By default trading is
+    # off there, so those re-checks leave every call to the (mocked) SDK service. A test sets
+    # fake_app.risk_engine to exercise them.
+    default = SimpleNamespace(
+        config=SimpleNamespace(
+            cap_allow_trading=False, cap_dry_run=False, cap_require_explicit_confirm=True
+        )
+    )
+    monkeypatch.setattr(
+        server, "_risk_engine", lambda: getattr(fake_app, "risk_engine", default), raising=False
+    )
     return fake_app
 
 

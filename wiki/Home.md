@@ -30,6 +30,7 @@ the two-phase execution and risk checks are implemented. Start with the
 ## Quick links
 
 - [[Installation and Setup]] — install, get credentials, run the wizard
+- [[Bundle Settings]] — the Claude Desktop bundle form, its limits and refusal messages
 - [[Safety Model]] — how trading is gated, capped, and made two-phase
 - [[Tools Reference]] — the full list of 42 tools, grouped by area
 - [[Recipes]] — worked, copy-pasteable end-to-end workflows

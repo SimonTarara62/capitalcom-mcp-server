@@ -4,6 +4,8 @@ import json
 import re
 from pathlib import Path
 
+import pytest
+
 import capital_mcp
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -95,6 +97,28 @@ def test_install_links_match_current_version():
                 f"{path.name}: {client} install link is missing or stale for {version}; "
                 f"run `capitalcom-mcp setup --client {client} --link` and paste the result"
             )
+
+
+def test_no_sdk_verification_marker_is_left_in_tracked_files():
+    """Lines marked for a check against the released SDK had to be verified; none may remain."""
+    import subprocess
+
+    listing = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=False)
+    if listing.returncode != 0:
+        pytest.skip("not a checkout")
+    marker = "SDK-" + "0.8"  # built here so this file does not contain the literal
+    left = []
+    for name in listing.stdout.decode().split("\0"):
+        path = ROOT / name
+        if not name or not path.is_file():
+            continue
+        try:
+            text = path.read_text(encoding="utf-8")
+        except (UnicodeDecodeError, OSError):
+            continue
+        if marker in text:
+            left.append(name)
+    assert not left, f"unverified SDK markers left in: {left}"
 
 
 def test_mcpb_bundle_versions_match():

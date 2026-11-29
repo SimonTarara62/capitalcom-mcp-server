@@ -1,6 +1,7 @@
 **Getting Started**
 - [[Home]]
 - [[Installation and Setup]]
+- [[Bundle Settings]]
 - [[Safety Model]]
 
 **Reference**

@@ -19,11 +19,14 @@ are true:
 - the instrument's EPIC is present in `CAP_ALLOWED_EPICS` (a comma-separated
   allowlist), or that variable is set to `ALL`.
 
-Both conditions are checked on every mutating call. Leaving either unset — or
-misconfigured — keeps the account fully read-only from the server's
-perspective: market data, positions, orders, and history can still be read,
-but nothing can be opened, closed, or amended. An EPIC outside the allowlist
-raises `EpicNotAllowedError` even with trading enabled.
+`CAP_ALLOW_TRADING` is checked on every trading call (preview, execute, close,
+cancel, amend); with it off nothing can be opened, closed, or amended, while
+market data, positions, orders, and history can still be read. The allowlist
+is checked when a preview is made and again when it is executed: an EPIC
+outside it fails the preview check `epic_allowed`, and is refused at execute
+with `EPIC_NOT_ALLOWED`, even with trading enabled. Closing, cancelling and
+amending are not checked against the allowlist, so what is already open can
+always be managed.
 
 ## Two-phase execution
 
@@ -62,10 +65,15 @@ confirmation (the broker accepted the request and then rejected the deal) still
 uses the preview: create a new one.
 
 The mark is stored in the SDK's state file, so it survives a server restart.
-The daily-order limit is checked when a preview is created, and the
-open-position limit when a position is executed. A repeat after the first
-order filled the open-position cap returns `RISK_LIMIT`, not
-`PREVIEW_ALREADY_USED`. Errors from broker-backed tools reach the client as
+The daily-order limit, the size limits and the EPIC allowlist are checked when
+a preview is created **and again when it is executed**, against the settings
+in force at that moment: previews made in advance cannot add up past the daily
+limit, and a preview made before you narrowed a setting is refused at execute
+(`RISK_LIMIT` or `EPIC_NOT_ALLOWED`, nothing sent). Executes run one at a time
+within a server process, so parallel calls cannot pass the daily limit either;
+two server processes sharing one state file are not coordinated. The open-position limit is
+checked when a position is executed. A repeat after the first order filled the
+open-position cap returns `RISK_LIMIT`, not `PREVIEW_ALREADY_USED`. Errors from broker-backed tools reach the client as
 `<CODE>: <message>`; the `cap_stream_*` tools return errors as data (with `error`, `code`
 and `message`), and resource reads are not prefixed.
 
@@ -85,6 +93,44 @@ These are configured via `CAP_MAX_POSITION_SIZE`, `CAP_MAX_WORKING_ORDER_SIZE`,
 `CAP_MAX_OPEN_POSITIONS`, and `CAP_MAX_ORDERS_PER_DAY` — see
 [[Configuration Reference]] for defaults. Exceeding one raises
 `RiskLimitError`.
+
+### Limits per environment (from 0.9.0 with capitalcom-cli 0.8)
+
+If you do not set a limit yourself, the default depends on `CAP_ENV`. A value
+you set always wins.
+
+| Limit | Setting | Demo | Live |
+| --- | --- | --- | --- |
+| Orders per day | `CAP_MAX_ORDERS_PER_DAY` | 200 | 20 |
+| Open positions | `CAP_MAX_OPEN_POSITIONS` | 10 | 3 |
+| Order size | `CAP_MAX_POSITION_SIZE`, `CAP_MAX_WORKING_ORDER_SIZE` | 100000 | 1.0 |
+
+On a live account these limits protect real money; raising one raises your
+real-money risk. The Claude Desktop bundle sets them from its form: see
+[[Bundle Settings]].
+
+## What a preview checks, and what an amend keeps (0.9.0)
+
+- **A preview is tied to the account it was made on.** Executing it after you
+  switched account is refused with `PREVIEW_ACCOUNT_MISMATCH`; switch back or
+  create a new preview.
+- **A failed preview cannot be executed.** Executing one raises
+  `PREVIEW_CHECKS_FAILED`, and the message lists each failed check.
+- **Closed markets.** A position preview fails the `market_open` check when the
+  market is closed. A working-order preview does not: a working order can be
+  previewed and placed on a closed market (the broker accepts it). The SDK
+  could not verify this beyond the cases tried on release day.
+- **Conflicting stop or take-profit inputs** (a level together with a distance
+  or amount) fail the `exclusive_inputs` check before anything is sent to the
+  broker.
+- **Amend keeps what you do not mention.** `cap_trade_positions_amend` and
+  `cap_trade_orders_amend` now re-send the current stop, take-profit and
+  expiry for fields you leave out, because the broker removes anything an
+  amend omits. To remove a stop or take-profit, pass `remove_stop` or
+  `remove_profit`. Carrying a trailing stop through an amend is best effort:
+  the SDK could not verify it against the broker on release day, and the
+  re-sent distance is the current gap, which can be tighter than the original
+  trail. On a working order a trailing stop becomes a fixed stop.
 
 ## Dry run
 
