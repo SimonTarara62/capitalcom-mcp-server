@@ -19,6 +19,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Requires Python 3.11 or newer (3.10 is no longer supported). Tested on
   Python 3.11 to 3.14.
 
+### Removed
+- Python 3.10 support. On Python 3.10 stay on 0.5.x (`capitalcom-mcp==0.5.0`).
+
+### Fixed
+- The server now reports its own version to clients (it used to report the
+  FastMCP version).
+
 ## [0.5.0] - 2026-11-29
 
 ### Added

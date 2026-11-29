@@ -24,8 +24,8 @@ STATE_NOT_DESTRUCTIVE = {
     "cap_watchlists_create", "cap_watchlists_add_market", "cap_account_demo_topup",
 }
 IDEMPOTENT_WRITES = {
-    "cap_session_login", "cap_session_logout", "cap_session_switch_account",
-    "cap_account_preferences_set", "cap_trade_positions_amend", "cap_trade_orders_amend",
+    "cap_session_logout", "cap_session_switch_account",
+    "cap_account_preferences_set", "cap_trade_orders_amend",
 }
 CLOSED_WORLD = {"cap_session_status"}
 
@@ -80,3 +80,13 @@ async def test_titles_are_unique(client):
 async def test_table_covers_exactly_the_registered_tools(client):
     assert set(EXPECTED) == set(await _tools(client))
     assert len(READ_ONLY) == 27 and len(DESTRUCTIVE) == 9 and len(STATE_NOT_DESTRUCTIVE) == 6
+
+
+async def test_server_info_reports_package_version(patch_app):
+    from fastmcp import Client
+
+    from capital_mcp import __version__
+    from capital_mcp.server import mcp
+
+    async with Client(mcp, mode="legacy") as c:
+        assert c.initialize_result.server_info.version == __version__

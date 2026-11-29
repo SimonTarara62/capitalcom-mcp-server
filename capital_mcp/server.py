@@ -23,6 +23,7 @@ from fastmcp.exceptions import ToolError
 from fastmcp.server.middleware import Middleware
 from mcp.types import ToolAnnotations
 
+from . import __version__
 from .context import get_app, lifespan
 from .serialization import preview_to_dict
 
@@ -74,7 +75,12 @@ SAFETY (enforced server-side by the SDK risk engine — do not try to bypass)
 - Prefer the demo environment (CAP_ENV=demo) until a workflow is proven.
 """
 
-mcp = FastMCP("Capital.com MCP (unofficial)", instructions=INSTRUCTIONS, lifespan=lifespan)
+mcp = FastMCP(
+    "Capital.com MCP (unofficial)",
+    instructions=INSTRUCTIONS,
+    version=__version__,
+    lifespan=lifespan,
+)
 
 
 class _SdkErrorCodes(Middleware):
@@ -135,7 +141,7 @@ async def cap_session_status() -> dict[str, Any]:
     return get_app().session.get_status().model_dump()
 
 
-@mcp.tool(title="Log in", annotations=_STATE_IDEMPOTENT)
+@mcp.tool(title="Log in", annotations=_STATE_CHANGE)
 async def cap_session_login(force: bool = False, account_id: str | None = None) -> dict[str, Any]:
     """Create or verify a session. force=true re-logs in; account_id switches account."""
     app = get_app()
@@ -513,7 +519,7 @@ async def cap_trade_orders_cancel(
 # ============================================================
 
 
-@mcp.tool(title="Amend position", annotations=_DESTRUCTIVE_IDEMPOTENT)
+@mcp.tool(title="Amend position", annotations=_DESTRUCTIVE)
 async def cap_trade_positions_amend(
     deal_id: str,
     stop_level: float | None = None,
@@ -730,7 +736,10 @@ async def cap_stream_alerts(
     duration_s: float = 300.0,
     auto_close: bool = False,
 ) -> dict[str, Any]:
-    """Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE|BELOW}}."""
+    """Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE|BELOW}}.
+
+    auto_close stops monitoring once every alert has triggered; it never closes a position.
+    """
     if not alerts:
         return {"error": "No alerts configured", "message": "Specify at least one alert."}
     epics = list(alerts.keys())

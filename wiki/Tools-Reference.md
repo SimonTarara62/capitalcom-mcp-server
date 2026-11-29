@@ -221,6 +221,8 @@ Switch the active trading account by ID. Requires authentication.
 
 Monitor EPICs for price-level crossings. alerts: {EPIC: {level, direction: ABOVE|BELOW}}.
 
+auto_close stops monitoring once every alert has triggered; it never closes a position.
+
 | Parameter | Type | Required | Default |
 | --- | --- | --- | --- |
 | `alerts` | object | **yes** | — |

@@ -7,6 +7,8 @@
 | 0.6.x   | ✅        |
 | < 0.6   | ❌        |
 
+0.5.x is the last line for Python 3.10 and receives no further updates.
+
 ## Reporting a vulnerability
 
 **Please do not open public issues for security problems.** This project brokers
