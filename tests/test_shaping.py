@@ -93,7 +93,7 @@ def test_invalid_duration_accepts_valid():
 
 
 def test_invalid_duration_rejects_out_of_range():
-    for bad in (0, -5, 600.0001, float("nan"), float("inf"), 10_000):
+    for bad in (0, 0.5, -5, 600.0001, float("nan"), float("inf"), 10_000):
         assert invalid_duration(bad) == {
             "error": "Invalid duration",
             "code": "INVALID_DURATION",

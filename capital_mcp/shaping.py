@@ -46,7 +46,7 @@ def compact_candles(raw: dict[str, Any], *, epic: str, resolution: str) -> dict[
 
 def invalid_duration(duration_s: float) -> dict[str, Any] | None:
     """Error dict when duration_s is outside (0, MAX_STREAM_DURATION_S], else None."""
-    if math.isfinite(duration_s) and 0 < duration_s <= MAX_STREAM_DURATION_S:
+    if math.isfinite(duration_s) and 1 <= duration_s <= MAX_STREAM_DURATION_S:
         return None
     return {
         "error": "Invalid duration",

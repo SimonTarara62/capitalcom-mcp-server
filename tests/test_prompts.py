@@ -68,20 +68,42 @@ async def test_execute_trade_happy_path_mentions_two_phase(client):
     assert "confirm=true" in text
 
 
-@pytest.mark.parametrize("minutes", [10, 30])
-@pytest.mark.parametrize(
-    ("name", "args"),
-    [
-        ("live_price_monitor", {"epics": ["GOLD"]}),
-        ("real_time_alerts", {"alert_config": {"GOLD": 2050.0}}),
-        ("live_portfolio_monitor", {}),
-    ],
-)
-async def test_monitor_prompts_never_exceed_stream_max(client, name, args, minutes):
+MONITOR_PROMPTS = [
+    ("live_price_monitor", {"epics": ["GOLD"]}),
+    ("real_time_alerts", {"alert_config": {"GOLD": 2050.0}}),
+    ("live_portfolio_monitor", {}),
+]
+EMPTY_STATE_PROMPTS = [("live_price_monitor", {}), ("real_time_alerts", {})]
+
+
+async def _render(client, name, args, minutes):
     result = await client.get_prompt(
         name, {**{k: json.dumps(v) for k, v in args.items()}, "duration_minutes": str(minutes)}
     )
-    text = result.messages[0].content.text
+    return result.messages[0].content.text
+
+
+@pytest.mark.parametrize(("name", "args"), MONITOR_PROMPTS + EMPTY_STATE_PROMPTS)
+async def test_monitor_prompts_say_when_limited(client, name, args):
+    text = await _render(client, name, args, 30)
+    assert "Requested 30 minutes exceeds the 10-minute stream maximum" in text
+    assert "limited to 10 minutes" in text
     values = [float(v) for v in re.findall(r"duration_s:\s*([0-9.]+)", text)]
-    assert values, "prompt should name a duration_s"
-    assert max(values) <= 600
+    assert all(v <= 600 for v in values)
+
+
+@pytest.mark.parametrize(("name", "args"), MONITOR_PROMPTS + EMPTY_STATE_PROMPTS)
+async def test_monitor_prompts_no_notice_at_limit(client, name, args):
+    text = await _render(client, name, args, 10)
+    assert "exceeds" not in text
+    values = [float(v) for v in re.findall(r"duration_s:\s*([0-9.]+)", text)]
+    assert all(v <= 600 for v in values)
+
+
+@pytest.mark.parametrize(("name", "args"), MONITOR_PROMPTS)
+@pytest.mark.parametrize("minutes", [0, -3])
+async def test_monitor_prompts_reject_non_positive_duration(client, name, args, minutes):
+    text = await _render(client, name, args, minutes)
+    assert "positive" in text
+    assert "duration_s:" not in text
+    assert FOOTER in text

@@ -1407,6 +1407,25 @@ async def position_review() -> str:
     )
 
 
+_NON_POSITIVE_DURATION = (
+    "# Duration needed\n\n"
+    "duration_minutes must be a positive number (maximum 10 minutes). "
+    "Call this prompt again with a duration such as `duration_minutes=5.0`.\n\n---\n"
+    "_Capital.com MCP — demo account recommended; this is not financial advice._"
+)
+
+
+def _limit_minutes(requested: float) -> tuple[float, str]:
+    """Limit a prompt's duration to the stream maximum; the notice says when it did."""
+    limit = MAX_STREAM_DURATION_S / 60
+    if requested > limit:
+        return limit, (
+            f"> Requested {requested:g} minutes exceeds the {limit:g}-minute stream maximum; "
+            f"limited to {limit:g} minutes — run consecutive streams for longer monitoring.\n\n"
+        )
+    return requested, ""
+
+
 @mcp.prompt()
 async def live_price_monitor(
     epics: list[str] | None = None,
@@ -1440,12 +1459,14 @@ async def live_price_monitor(
     - "Watch BTC for next 5 minutes, alert on 2% moves"
     - "Track my watchlist in real-time"
     """
-    duration_minutes = min(duration_minutes, MAX_STREAM_DURATION_S / 60)
+    duration_minutes, notice = _limit_minutes(duration_minutes)
+    if duration_minutes <= 0:
+        return _NON_POSITIVE_DURATION
     if epics is None:
         epics = []
     if not epics:
         return (
-            "# 📊 Live Price Monitor Workflow\n\n"
+            f"# 📊 Live Price Monitor Workflow\n\n{notice}"
             "**Real-time price tracking with WebSocket streaming**\n\n"
             "---\n\n"
             "**Step 1: Select Markets**\n"
@@ -1464,7 +1485,7 @@ async def live_price_monitor(
         )
 
     return (
-        "# 📊 Live Price Monitor\n\n"
+        f"# 📊 Live Price Monitor\n\n{notice}"
         f"**Monitoring:** {', '.join(epics[:5])}"
         + (f" (+{len(epics) - 5} more)" if len(epics) > 5 else "")
         + "\n"
@@ -1549,12 +1570,14 @@ async def real_time_alerts(
     - "Notify when SILVER drops below 28"
     - "Watch breakout levels for BTC and ETH"
     """
-    duration_minutes = min(duration_minutes, MAX_STREAM_DURATION_S / 60)
+    duration_minutes, notice = _limit_minutes(duration_minutes)
+    if duration_minutes <= 0:
+        return _NON_POSITIVE_DURATION
     if alert_config is None:
         alert_config = {}
     if not alert_config:
         return (
-            "# ⚡ Real-Time Alerts Setup\n\n"
+            f"# ⚡ Real-Time Alerts Setup\n\n{notice}"
             "**Instant notifications when markets hit your target levels**\n\n"
             "---\n\n"
             "**Step 1: Identify Target Markets & Levels**\n"
@@ -1587,7 +1610,7 @@ async def real_time_alerts(
         )
 
     return (
-        "# ⚡ Real-Time Alert Monitoring\n\n"
+        f"# ⚡ Real-Time Alert Monitoring\n\n{notice}"
         f"**Configured alerts:** {len(alert_config)} markets\n"
         f"**Duration:** {duration_minutes} minutes | "
         f"**Auto-stop after alert:** {'Yes' if auto_stop else 'No'}\n\n"
@@ -1686,9 +1709,11 @@ async def live_portfolio_monitor(
     - "Watch positions in real-time, alert at $500 P&L"
     - "Track live portfolio performance"
     """
-    duration_minutes = min(duration_minutes, MAX_STREAM_DURATION_S / 60)
+    duration_minutes, notice = _limit_minutes(duration_minutes)
+    if duration_minutes <= 0:
+        return _NON_POSITIVE_DURATION
     return (
-        "# 💼 Live Portfolio Monitor\n\n"
+        f"# 💼 Live Portfolio Monitor\n\n{notice}"
         f"**Duration:** {duration_minutes} minutes | "
         f"**P&L alert threshold:** ${alert_pnl_threshold:,.2f}\n\n"
         "---\n\n"
