@@ -2,6 +2,7 @@
 
 import json
 import os
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -208,3 +209,49 @@ async def test_e2e_chatgpt_fetch(mcp_client):
     data = await _call(mcp_client, "fetch", {"id": EPIC})
     assert data["id"] == EPIC
     assert isinstance(data["text"], str)
+
+
+# ---- 0.9.0 proofs: limits and history ----
+
+
+async def test_e2e_demo_defaults(mcp_client):
+    from tests.e2e.helpers import read_policy
+
+    policy = await read_policy(mcp_client)
+    assert policy["environment"] == "demo"
+    expected = {
+        "max_orders_per_day": 200,
+        "max_open_positions": 10,
+        "max_position_size": 100000,
+        "max_working_order_size": 100000,
+    }
+    explicit = [n for n in expected if policy["limits_detail"][n]["source"] != "default"]
+    if explicit:
+        pytest.skip(f"the env file sets {explicit} explicitly, so the defaults are not in play")
+    for name, value in expected.items():
+        detail = policy["limits_detail"][name]
+        assert detail == {"value": value, "source": "default"}, (
+            f"{name}: expected {value} from the default, got {detail}"
+        )
+        assert policy["limits"][name] == value, policy["limits"]
+
+
+async def test_e2e_history_week(mcp_client):
+    from fastmcp.exceptions import ToolError
+
+    now = datetime.now(UTC)
+    fmt = "%Y-%m-%dT%H:%M:%S"
+    window = {
+        "from_date": (now - timedelta(days=7)).strftime(fmt),
+        "to_date": now.strftime(fmt),
+    }
+    activity = await _call(mcp_client, "cap_account_history_activity", window)
+    assert isinstance(activity.get("activities"), list), (
+        f"expected a list of activities for the past 7 days, got {activity}"
+    )
+    tx = await _call(mcp_client, "cap_account_history_transactions", window)
+    assert isinstance(tx, dict) and isinstance(tx.get("transactions", []), list), tx
+    # Without dates the broker's one-day limit still applies and is explained.
+    with pytest.raises(ToolError) as exc:
+        await mcp_client.call_tool("cap_account_history_activity", {"last_period": 86401})
+    assert "INVALID_REQUEST" in str(exc.value) and "from_date" in str(exc.value), str(exc.value)
