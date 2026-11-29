@@ -179,8 +179,9 @@ Run with streamable-HTTP instead of stdio:
 
 ```bash
 CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \
-  capitalcom-mcp run --transport http --host 0.0.0.0 --port 8000
-# endpoint: http://<host>:8000/mcp
+  capitalcom-mcp run --transport http --host 127.0.0.1 --port 8000
+# endpoint: http://127.0.0.1:8000/mcp (a reverse proxy on the same machine
+# forwards public HTTPS traffic to it)
 ```
 
 Or via env (handy in systemd): `CAP_MCP_TRANSPORT=http`, `CAP_MCP_HOST`,
@@ -326,7 +327,8 @@ reference and broker outcome. It is off by default.
 ```
 
 It never contains API keys, passwords or session tokens. Previews, blocked
-attempts and read-only calls are not recorded. See the wiki's Safety Model page
+attempts, read-only calls and calls that fail with an error are not recorded, so
+the broker's own history stays the authoritative record. See the wiki's Safety Model page
 for the details.
 
 ## Development

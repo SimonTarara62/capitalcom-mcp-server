@@ -54,12 +54,13 @@ API-surface snapshot test.
 
 What this server defends against, and what it does not.
 
-**Text from the market is untrusted.** Instrument names, news-like fields and
-any other text returned by the API reach the model as data. A model can still
+**Text from the market is untrusted.** Instrument names and
+any other market or account text returned by the API reach the model as data. A model can still
 be misled by it (prompt injection). The server's defence is that text alone
 cannot trade: execution needs trading enabled, an allowlisted instrument, a
-size within your limits, and an explicit confirmation — and these checks run in
-the server, not in the model. Keep trading disabled unless you need it, keep
+size within your limits, and an explicit confirmation (unless you turned off `CAP_REQUIRE_EXPLICIT_CONFIRM`)
+— and these checks run in the server, not in the model. Account-preference
+changes such as hedging mode need only the confirmation. Keep trading disabled unless you need it, keep
 the allowlist short, and review previews before confirming.
 
 **The model can set `confirm=true` itself.** Confirmation proves the call was

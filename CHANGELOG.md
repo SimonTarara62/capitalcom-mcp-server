@@ -18,6 +18,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   GitHub Release (update the pinned version first; no manual build).
 - Packaging: licence metadata now uses the SPDX form (PEP 639). No change to
   the licence itself.
+- Docs: the README and the wiki's Client Setup page now warn that the HTTP
+  transport has no authentication, and their example binds to `127.0.0.1`.
 
 ## [0.4.0] - 2026-11-28
 
