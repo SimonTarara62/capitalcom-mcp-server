@@ -184,7 +184,10 @@ CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \
 ```
 
 Or via env (handy in systemd): `CAP_MCP_TRANSPORT=http`, `CAP_MCP_HOST`,
-`CAP_MCP_PORT`. Put it behind a TLS-terminating reverse proxy for any public use.
+`CAP_MCP_PORT`. The HTTP endpoint has **no authentication**: anyone who can
+reach the port can use your account through the server. Bind it to `127.0.0.1`
+unless it sits behind a reverse proxy that terminates TLS **and** authenticates
+callers, and never expose it directly to the internet.
 
 ## What's inside — tools, resources & prompts
 

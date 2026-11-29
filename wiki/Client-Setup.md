@@ -98,8 +98,11 @@ CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \
 # endpoint: http://<host>:8000/mcp
 ```
 
-Put it behind a TLS-terminating reverse proxy for any public use. Once your
-server is reachable over HTTPS, enable **Developer Mode** in ChatGPT
+The HTTP endpoint has **no authentication**: anyone who can reach the port can
+use your account through the server. Bind it to `127.0.0.1` unless it sits
+behind a reverse proxy that terminates TLS **and** authenticates callers, and
+never expose it directly to the internet. Once your server is reachable over
+HTTPS, enable **Developer Mode** in ChatGPT
 (Settings → Connectors → Advanced) and add the server URL ending in `/mcp`.
 ChatGPT's **Deep Research** connector calls two read-only tools, `search` and
 `fetch`, which this server implements natively; the rest of the tool surface
