@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from datetime import UTC, datetime
 from typing import Annotated, Any, Literal
 
@@ -1597,7 +1598,7 @@ async def market_scan(
         "- Look for chart patterns (breakouts, reversals)\n"
         "- Calculate key metrics (volatility, momentum)\n\n"
         "**Step 5: Sentiment Check (Optional)**\n"
-        "For interesting markets, call `cap_market_sentiment` to see "
+        "For interesting markets, call `cap_market_sentiment` (market_id = the EPIC) to see "
         "how other clients are positioned (long vs short %).\n\n"
         "**Output Format:**\n"
         "Provide a summary table with:\n"
@@ -1667,7 +1668,7 @@ async def trade_proposal(
         "- Current bid/offer prices\n"
         "- Dealing rules (min/max size, increments)\n"
         "- Market status (open/closed)\n"
-        "- Margin requirements\n\n"
+        "- Margin factor, if the broker's instrument data includes it\n\n"
         "**Step 2: Calculate Position Size**\n"
         "Based on your risk management:\n"
         f"1. Account balance × {risk_percent}% = risk amount in currency\n"
@@ -1689,12 +1690,15 @@ async def trade_proposal(
         "- stop_level: your stop loss price\n"
         "- profit_level: your take profit price\n\n"
         "**Step 5: Review Preview Results**\n"
-        "The preview will return:\n"
-        "- ✅ All risk checks (must pass)\n"
-        "- Estimated entry price\n"
-        "- Margin requirement\n"
-        "- Potential profit/loss at targets\n"
-        "- **preview_id** (save this for execution)\n\n"
+        "The preview returns:\n"
+        "- `checks` and `all_checks_passed` (trading enabled, EPIC allowed, daily order limit, "
+        "size against the dealing rules and the server's size limit; must all pass)\n"
+        "- `estimated_entry` and `estimated_risk_notes`\n"
+        "- **preview_id** and `expires_in_seconds` (save the preview_id for execution)\n"
+        "- the account marker (demo or live)\n\n"
+        "The preview does NOT return a margin requirement or profit/loss figures, and it does not "
+        "check your stop and profit levels: the broker checks those only when the trade is "
+        "executed. Work out risk and reward yourself from your entry, stop and target.\n\n"
         "**Important Safety Notes:**\n"
         "- This workflow does NOT execute the trade\n"
         "- The preview_id is valid for about 2 minutes by default (`CAP_PREVIEW_CACHE_TTL_S`)\n"
@@ -1705,15 +1709,15 @@ async def trade_proposal(
         "```\n"
         f"Market: {epic}\n"
         f"Direction: {direction_upper}\n"
-        "Entry: [estimated price]\n"
+        "Account: [demo/live, from the preview]\n"
+        "Entry: [estimated_entry from the preview]\n"
         "Stop Loss: [price] ([distance] points, [risk %]%)\n"
         "Take Profit: [price] ([distance] points, [reward:risk ratio])\n"
         "Position Size: [size] units\n"
-        "Margin Required: [amount]\n"
-        "Risk: [currency amount]\n"
-        "Potential Reward: [currency amount]\n"
+        "Risk: [your own calculation, currency amount]\n"
+        "Reward: [your own calculation, currency amount]\n"
         "Preview ID: [uuid]\n"
-        "Risk Checks: [✅/❌ status]\n"
+        "Risk Checks: [✅/❌ per check, all_checks_passed]\n"
         "```"
         "\n\n---\n"
         "_Capital.com MCP — demo account recommended; this is not financial advice._"
@@ -1788,20 +1792,25 @@ async def execute_trade(preview_id: str = "") -> str:
         "1. Validate the preview_id is still valid\n"
         "2. Re-check all risk controls\n"
         "3. Submit the order to Capital.com broker\n"
-        "4. Return a deal_reference\n"
-        "5. Automatically poll for confirmation (if wait_for_confirm=true)\n\n"
+        "4. Return `dealReference`, the `confirmation` and the account marker (demo or live)\n"
+        "5. Poll for the confirmation (if wait_for_confirm=true)\n\n"
         "**Step 2: Confirmation Status**\n"
-        "The broker will respond with:\n"
-        "- **ACCEPTED:** Trade executed successfully\n"
-        "  - deal_id: Position identifier\n"
-        "  - level: Actual fill price\n"
-        "  - size: Actual position size\n"
-        "  - direction: BUY or SELL\n"
+        "The `confirmation` holds the broker's answer:\n"
+        "- **ACCEPTED** (`dealStatus`): the order was accepted\n"
+        "  - `confirmation.dealId` is the ORDER id, not the position id\n"
+        "  - the position's id is the result's `position_deal_id` (present only when a "
+        "position was opened and confirmed)\n"
+        "  - level and size as the broker reports them\n"
         "- **REJECTED:** Trade rejected by broker\n"
-        "  - reason: Why it was rejected (e.g., insufficient margin, market closed)\n\n"
+        "  - reason: Why it was rejected (e.g., insufficient margin, market closed)\n"
+        "- **TIMEOUT** (no confirmation in time) is ambiguous: the trade may still have gone "
+        "through. Check `cap_trade_positions_list` before trying anything again; "
+        "`cap_trade_confirm_get` with the dealReference reads the confirmation once.\n\n"
         "**Step 3: Post-Execution Actions**\n"
         "If ACCEPTED:\n"
-        "- Call `cap_trade_positions_get` with the deal_id to see position details\n"
+        "- Call `cap_trade_positions_get` with `position_deal_id` (NOT `confirmation.dealId`) "
+        "to see position details; if there is no `position_deal_id`, find the position in "
+        "`cap_trade_positions_list`\n"
         "- Verify stop loss and take profit were set correctly\n"
         "- Record the trade in your trading journal\n\n"
         "If REJECTED:\n"
@@ -1812,7 +1821,16 @@ async def execute_trade(preview_id: str = "") -> str:
         "**Error Handling:**\n"
         "Possible errors:\n"
         "- `TRADING_DISABLED`: CAP_ALLOW_TRADING is false\n"
+        "- `DRY_RUN_ENABLED`: dry-run mode (CAP_DRY_RUN=true) blocks every execution; "
+        "do not suggest turning it off on a live account without saying that this places real orders\n"
+        "- `CONFIRM_REQUIRED`: the call was made without confirm=true\n"
         "- `EPIC_NOT_ALLOWED`: Market not in allowlist\n"
+        "- `RISK_LIMIT`: a configured limit stopped the order (for example the open-position "
+        "limit); do not retry. Raising a limit is a configuration decision, and on a live "
+        "account it is real money\n"
+        "- `PREVIEW_CHECKS_FAILED`: the preview did not pass all its checks, for example the "
+        "failed check `daily_order_limit` (the daily order limit is reached); no new order is "
+        "possible until the limit resets (UTC day) or the limit is changed in configuration\n"
         "- `PREVIEW_EXPIRED`: Preview is older than its lifetime (about 2 minutes by default, `CAP_PREVIEW_CACHE_TTL_S`)\n"
         "- `PREVIEW_ALREADY_USED`: This preview was already executed — create a new preview\n"
         "- `PREVIEW_NOT_FOUND`: Invalid preview_id\n"
@@ -1821,7 +1839,9 @@ async def execute_trade(preview_id: str = "") -> str:
         "Report execution result clearly:\n"
         "```\n"
         "✅ TRADE EXECUTED SUCCESSFULLY\n"
-        "Deal ID: [deal_id]\n"
+        "Account: [demo/live marker]\n"
+        "Position ID: [position_deal_id]\n"
+        "Order ID: [confirmation.dealId]\n"
         "Market: [epic]\n"
         "Direction: [BUY/SELL]\n"
         "Size: [size] units\n"
@@ -1875,9 +1895,11 @@ async def position_review() -> str:
         "- deal_id & market (EPIC)\n"
         "- Direction (BUY/SELL)\n"
         "- Size & entry level (price)\n"
-        "- Current market price\n"
         "- Unrealized P&L\n"
         "- Stop loss & take profit levels\n\n"
+        "The list does not carry the market's current price: for each position that needs it, "
+        "call `cap_trade_positions_get` with its deal_id (it adds the market's current prices) "
+        "or `cap_market_get` with its EPIC.\n\n"
         "**Step 2: Fetch Working Orders**\n"
         "Call `cap_trade_orders_list` to get all pending orders.\n\n"
         "For each order, extract:\n"
@@ -1891,7 +1913,7 @@ async def position_review() -> str:
         "- P&L (currency and %)\n"
         "- Risk (distance to stop loss in currency)\n"
         "- Reward (distance to take profit in currency)\n"
-        "- Days held\n"
+        "- Days held (if the position shows when it was opened)\n"
         "- Status (winning/losing, at risk/safe)\n\n"
         "*Portfolio Level:*\n"
         "- Total unrealized P&L\n"
@@ -1923,7 +1945,7 @@ async def position_review() -> str:
         "- Reduce exposure in correlated markets\n\n"
         "**Step 7: Market Context (Optional)**\n\n"
         "For key positions:\n"
-        "- Call `cap_market_sentiment` to see client positioning\n"
+        "- Call `cap_market_sentiment` (market_id = the EPIC) to see client positioning\n"
         "- Call `cap_market_prices` to check recent price action\n"
         "- Consider if stop loss is at a logical level\n\n"
         "**Output Format:**\n\n"
@@ -1988,20 +2010,91 @@ def _limit_minutes(requested: float) -> tuple[float, str]:
     return requested, ""
 
 
+def _parse_epics(value: Any) -> list[str]:
+    """EPICs from plain text ("GOLD, SILVER"), a JSON list or a list: upper-cased, de-duplicated."""
+    if value is None:
+        return []
+    if isinstance(value, str):
+        text = value.strip()
+        if text.startswith("["):
+            try:
+                value = json.loads(text)
+            except ValueError:
+                value = re.split(r"[\s,\[\]\"']+", text)
+        else:
+            value = re.split(r"[\s,]+", text)
+    if not isinstance(value, list):
+        value = [value]
+    epics: list[str] = []
+    for item in value:
+        for part in re.split(r"[\s,]+", str(item)):
+            epic = part.strip("\"'").upper()
+            if epic and epic not in epics:
+                epics.append(epic)
+    return epics
+
+
+def _parse_alert_levels(value: Any) -> tuple[dict[str, float], list[str]]:
+    """Alert levels from "EPIC:level, EPIC:level", a JSON object or a dict.
+
+    Returns (levels, bad_entries). An entry whose level is not a positive finite number,
+    or that has no level, is never dropped or turned into 0: it is returned in bad_entries.
+    """
+    if value is None:
+        return {}, []
+    pairs: list[tuple[str, Any, str]] = []  # (epic, raw level, entry as written)
+    if isinstance(value, str):
+        text = value.strip()
+        if text.startswith("{"):
+            try:
+                value = json.loads(text)
+            except ValueError:
+                return {}, [text]
+        else:
+            for entry in text.split(","):
+                entry = entry.strip()
+                if not entry:
+                    continue
+                epic, sep, level_text = entry.rpartition(":")
+                if not sep:
+                    epic, level_text = entry, ""
+                pairs.append((epic, level_text.strip(), entry))
+    if isinstance(value, dict):
+        pairs = [(str(k), v, f"{k}:{v}") for k, v in value.items()]
+    elif not isinstance(value, str):
+        return {}, [str(value)]
+    levels: dict[str, float] = {}
+    bad: list[str] = []
+    for raw_epic, raw_level, entry in pairs:
+        epic = raw_epic.strip().strip("\"'").upper()
+        try:
+            if isinstance(raw_level, bool):
+                raise ValueError("not a number")
+            level = float(raw_level)
+        except (TypeError, ValueError):
+            level = math.nan
+        if not epic or not math.isfinite(level) or level <= 0:
+            bad.append(entry)
+        else:
+            levels[epic] = level
+    return levels, bad
+
+
 @mcp.prompt()
 async def live_price_monitor(
-    epics: list[str] | None = None,
+    epics: list[str] | str | None = None,
     duration_minutes: float = 1.0,
     threshold_percent: float = 1.0,
 ) -> str:
     """
     Live price monitor - Real-time price tracking with movement alerts (WebSocket streaming).
 
-    Monitor live market prices with instant alerts when prices move beyond threshold.
-    Uses WebSocket streaming for real-time updates with sub-second latency.
+    Monitor live market prices and flag prices that moved beyond a threshold.
+    Uses a WebSocket stream that is collected for the chosen duration and returned at its end.
 
     Args:
-        epics: List of market EPICs to monitor (leave empty to search/select, max 40)
+        epics: Market EPICs to monitor, as plain text ("GOLD, SILVER") or a JSON list
+            (leave empty to search/select, max 40)
         duration_minutes: How long to monitor (default: 1 minute, max: 10 minutes)
         threshold_percent: Alert when price moves > this % (default: 1.0%)
 
@@ -2024,8 +2117,7 @@ async def live_price_monitor(
     duration_minutes, notice = _limit_minutes(duration_minutes)
     if duration_minutes <= 0:
         return _NON_POSITIVE_DURATION
-    if epics is None:
-        epics = []
+    epics = _parse_epics(epics)
     if not epics:
         return (
             f"# 📊 Live Price Monitor Workflow\n\n{notice}"
@@ -2041,7 +2133,8 @@ async def live_price_monitor(
             f"- Duration: {duration_minutes} minutes\n"
             f"- Alert threshold: {threshold_percent}% price movement\n\n"
             "After you have your EPICs list, use this prompt again with the epics parameter.\n"
-            'Example: `live_price_monitor(epics=["GOLD", "SILVER"], duration_minutes=2.0)`'
+            "Example: `live_price_monitor(epics=\"GOLD, SILVER\", duration_minutes=2.0)` "
+            '(a JSON list such as `["GOLD", "SILVER"]` works too).'
             "\n\n---\n"
             "_Capital.com MCP — demo account recommended; this is not financial advice._"
         )
@@ -2061,19 +2154,23 @@ async def live_price_monitor(
         "- This establishes the starting point for threshold alerts\n\n"
         "**Step 3: [STREAM] Start Real-Time Monitoring**\n"
         f"Call `cap_stream_prices` to start WebSocket streaming:\n"
-        f"- epics: {epics}\n"
+        f"- epics: {json.dumps(epics)}\n"
         f"- duration_s: {duration_minutes * 60}\n"
         "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
-        "- update_interval_s: 1.0 (updates every second)\n\n"
-        "⚡ **While streaming:**\n"
-        "- Display live price board (update continuously as ticks arrive)\n"
-        "- Calculate % change from baseline for each market\n"
-        f"- **Alert** when any market moves > {threshold_percent}%\n"
-        "- Show timestamp for each update\n\n"
-        "**Step 4: Present Live Dashboard**\n"
-        "Format the output as a continuously updating table:\n"
+        "- update_interval_s: 1.0 (keeps at most one tick per EPIC per second)\n\n"
+        "⚡ **How the stream returns:** the call stays open for the whole duration and "
+        "returns once, when the stream ends, with the last 100 kept ticks "
+        "(your client's tool timeout must be longer than duration_s). Nothing arrives while it runs.\n\n"
+        "**When it returns:**\n"
+        "- Build the price board from the returned ticks\n"
+        "- Calculate % change from the baseline for each market\n"
+        f"- **Alert** for any market that moved > {threshold_percent}%\n"
+        "- Show the timestamp of the latest tick for each market\n"
+        "- If the result has an `error`, report it (for example CAP_WS_ENABLED is not true)\n\n"
+        "**Step 4: Present the Price Board**\n"
+        "Format the output as a table:\n"
         "```\n"
-        "📊 LIVE PRICES (auto-updating)\n"
+        "📊 PRICES AT END OF STREAM\n"
         "───────────────────────────────────────\n"
         "EPIC     | Bid      | Offer    | Change\n"
         "───────────────────────────────────────\n"
@@ -2091,11 +2188,10 @@ async def live_price_monitor(
         "   Time: 14:32:18\n"
         "```\n\n"
         "**Important Notes:**\n"
-        "- ✅ WebSocket provides sub-second updates\n"
         f"- ⏱️ Stream auto-stops after {duration_minutes} minutes\n"
-        "- 🔄 Auto-reconnects if connection drops (up to 3 attempts)\n"
+        "- 🔄 Reconnects if the connection drops (up to 3 attempts)\n"
         "- 🚫 Requires CAP_WS_ENABLED=true in config\n"
-        "- 📊 Capital.com sends updates when prices change (not on fixed interval)\n"
+        "- 📊 Capital.com sends updates when prices change (not on a fixed interval)\n"
         "\n\n---\n"
         "_Capital.com MCP — demo account recommended; this is not financial advice._"
     )
@@ -2103,27 +2199,31 @@ async def live_price_monitor(
 
 @mcp.prompt()
 async def real_time_alerts(
-    alert_config: dict[str, float] | None = None,
+    alert_config: dict[str, float] | str | None = None,
     duration_minutes: float = 1.0,
     auto_stop: bool = True,
 ) -> str:
     """
     Real-time alerts - Conditional alerts for trading opportunities (WebSocket streaming).
 
-    Set price level alerts and get instant notifications when markets hit your targets.
-    Uses WebSocket for real-time monitoring with immediate alert triggers.
+    Set price level alerts and find out which markets reached your targets.
+    Uses a WebSocket stream that is checked for the chosen duration and returned at its end.
 
     Args:
-        alert_config: Alert levels per EPIC (e.g., {"GOLD": 2050.0, "SILVER": 28.5})
+        alert_config: Alert levels per EPIC, as plain text ("GOLD:2050, SILVER:28.5") or a
+            JSON object (e.g., {"GOLD": 2050.0, "SILVER": 28.5})
         duration_minutes: Maximum monitoring duration (default: 1 minute)
-        auto_stop: Stop monitoring after first alert? (default: true)
+        auto_stop: Passed to the tool as auto_close (this prompt's default: true; the tool's
+            own default is false): true records the first hit per EPIC and stops once every
+            alert has hit; false records every qualifying tick for the whole duration.
+            It never closes a position.
 
     Workflow:
     1. Configure alert conditions (price levels for each market)
     2. [STREAM] Subscribe to WebSocket price updates
-    3. Monitor continuously for alert triggers
-    4. Emit instant alert when condition met
-    5. Optionally continue monitoring or stop after first alert
+    3. Check every tick against the alert levels
+    4. Report the alerts that triggered when the stream returns
+    5. With auto_close, stop early once every alert has triggered
 
     Note: Requires CAP_WS_ENABLED=true in configuration.
 
@@ -2135,12 +2235,20 @@ async def real_time_alerts(
     duration_minutes, notice = _limit_minutes(duration_minutes)
     if duration_minutes <= 0:
         return _NON_POSITIVE_DURATION
-    if alert_config is None:
-        alert_config = {}
-    if not alert_config:
+    alert_config, bad_entries = _parse_alert_levels(alert_config)
+    if bad_entries or not alert_config:
+        problem = ""
+        if bad_entries:
+            problem = (
+                "⚠️ **These entries are not usable and were not set up:** "
+                + ", ".join(f"`{entry}`" for entry in bad_entries)
+                + "\n\nEach alert needs an EPIC and a level that is a positive number, "
+                "written `EPIC:level` (for example `GOLD:2050`). Nothing has been "
+                "monitored; fix the entries and call this prompt again.\n\n"
+            )
         return (
-            f"# ⚡ Real-Time Alerts Setup\n\n{notice}"
-            "**Instant notifications when markets hit your target levels**\n\n"
+            f"# ⚡ Real-Time Alerts Setup\n\n{notice}{problem}"
+            "**Get notified when markets reach your target levels**\n\n"
             "---\n\n"
             "**Step 1: Identify Target Markets & Levels**\n"
             "Determine which markets you want to monitor and at what price levels:\n\n"
@@ -2155,18 +2263,19 @@ async def real_time_alerts(
             "**Step 2: Configure Alert Parameters**\n"
             "Decide:\n"
             f"- **Duration:** How long to monitor (default: {duration_minutes} min, max: 10 min)\n"
-            f"- **Auto-stop:** Stop after first alert? (default: {auto_stop})\n\n"
+            f"- **Auto-stop** (`auto_stop`, this prompt's default: {auto_stop}): "
+            "the prompt passes it to `cap_stream_alerts` as `auto_close`, whose own "
+            "default is false. true records the first hit per EPIC and stops once every "
+            "alert has hit; false records every qualifying tick for the whole duration. "
+            "It never closes a position.\n\n"
             "**Step 3: Format Alert Configuration**\n"
-            "Create alert_config dictionary:\n"
-            "```python\n"
-            "{\n"
-            '  "GOLD": 2050.0,    # Alert when GOLD hits 2050\n'
-            '  "SILVER": 28.5,    # Alert when SILVER hits 28.5\n'
-            '  "BTCUSD": 45000.0  # Alert when BTC hits 45000\n'
-            "}\n"
-            "```\n\n"
-            "Then call this prompt again with alert_config parameter.\n"
-            'Example: `real_time_alerts(alert_config={"GOLD": 2050.0}, duration_minutes=5.0)`'
+            "Write `alert_config` as comma-separated `EPIC:level` pairs:\n"
+            "```\n"
+            "GOLD:2050, SILVER:28.5, BTCUSD:45000\n"
+            "```\n"
+            'A JSON object such as `{"GOLD": 2050.0, "SILVER": 28.5}` works too.\n\n'
+            "Then call this prompt again with the alert_config parameter.\n"
+            'Example: `real_time_alerts(alert_config="GOLD:2050", duration_minutes=5.0)`'
             "\n\n---\n"
             "_Capital.com MCP — demo account recommended; this is not financial advice._"
         )
@@ -2175,7 +2284,7 @@ async def real_time_alerts(
         f"# ⚡ Real-Time Alert Monitoring\n\n{notice}"
         f"**Configured alerts:** {len(alert_config)} markets\n"
         f"**Duration:** {duration_minutes} minutes | "
-        f"**Auto-stop after alert:** {'Yes' if auto_stop else 'No'}\n\n"
+        f"**Auto-stop (`auto_close`):** {'Yes' if auto_stop else 'No'}\n\n"
         "---\n\n"
         "**Alert Configuration:**\n"
         + "\n".join(
@@ -2187,9 +2296,10 @@ async def real_time_alerts(
         "Get current market prices to determine direction:\n"
         "- For each EPIC in alert_config, call `cap_market_get`\n"
         "- Check if current price is above or below alert level\n"
-        "- Determine alert direction (ABOVE if currently below, BELOW if currently above)\n\n"
+        "- Determine alert direction (ABOVE if currently below, BELOW if currently above); "
+        "a level that is already passed hits on the first tick\n\n"
         "**Step 3: [STREAM] Start Alert Monitoring**\n"
-        "Call `cap_stream_alerts` with formatted configuration:\n"
+        "Call `cap_stream_alerts` with one entry per configured alert (first three shown):\n"
         "```python\n"
         "alerts = {\n"
         + "\n".join(
@@ -2202,27 +2312,31 @@ async def real_time_alerts(
         "```\n\n"
         f"- duration_s: {duration_minutes * 60}\n"
         "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
-        f"- auto_close: {auto_stop}\n\n"
+        f"- auto_close: {'true' if auto_stop else 'false'} "
+        "(always pass it explicitly: the tool's own default is false)\n\n"
         "⚡ **While monitoring:**\n"
-        "- WebSocket streams live price updates\n"
-        "- Each tick is checked against alert conditions\n"
-        "- Instant notification when level crossed\n"
+        "- The call stays open for the whole duration and returns once, when monitoring ends "
+        "(your client's tool timeout must be longer than duration_s); nothing arrives while it runs\n"
+        "- Each tick's mid price is checked against the alert conditions\n"
         + (
-            "- Monitoring stops after first alert\n"
+            "- auto_close=true records the first hit per EPIC and returns as soon as every "
+            "configured alert has hit (not after the first alert alone)\n"
             if auto_stop
-            else "- Continues monitoring all markets\n"
+            else "- auto_close=false records every qualifying tick until the duration ends\n"
         )
-        + "\n"
+        + "- It only reports: it never closes a position or places a trade\n\n"
         "**Step 4: Handle Alert Triggers**\n"
-        "When an alert fires, display:\n"
+        "The result has `alerts_configured`, `alerts_triggered`, `truncated` and "
+        "`triggered_alerts` (at most 100), each with `epic`, `condition` "
+        "(LEVEL_ABOVE or LEVEL_BELOW), `trigger_price` (your level) and `current_price` "
+        "(the mid price at the hit). No timestamp is returned. If the result has an `error`, "
+        "report it. For each triggered alert, display:\n"
         "```\n"
         "🚨 ALERT TRIGGERED! 🚨\n"
         "───────────────────────────────────────\n"
         "Market: GOLD\n"
-        "Condition: Price ABOVE 2050.00\n"
-        "Trigger Price: 2050.00\n"
+        "Condition: LEVEL_ABOVE 2050.00\n"
         "Current Price: 2050.25\n"
-        "Timestamp: 2026-01-16T14:32:18Z\n"
         "───────────────────────────────────────\n"
         "```\n\n"
         "**Optional Next Actions:**\n"
@@ -2232,8 +2346,7 @@ async def real_time_alerts(
         "3. ✅ Check `cap_market_sentiment` for positioning data\n"
         "4. ✅ Review technical levels with `cap_market_prices`\n\n"
         "**Important Notes:**\n"
-        "- ⚡ Alerts trigger within milliseconds of level breach\n"
-        "- 🔄 Auto-reconnects on WebSocket disconnection\n"
+        "- 🔄 Reconnects if the connection drops (up to 3 attempts)\n"
         "- 📊 Checks mid-price: (bid + offer) / 2\n"
         "- 🚫 Requires CAP_WS_ENABLED=true\n"
         f"- ⏱️ Max duration: {duration_minutes} minutes (Capital.com limit: 10 min)\n"
@@ -2248,20 +2361,21 @@ async def live_portfolio_monitor(
     alert_pnl_threshold: float = 100.0,
 ) -> str:
     """
-    Live portfolio monitor - Real-time P&L tracking for open positions (WebSocket streaming).
+    Live portfolio monitor - Track open positions and their P&L over a monitoring window.
 
-    Watch your portfolio P&L update in real-time as market prices move.
-    Get instant alerts when total P&L crosses thresholds.
+    The portfolio stream reports only which positions are open (deal id and EPIC), with no
+    prices, so P&L is read from cap_trade_positions_list before and after the stream.
+    Flags when total P&L crosses the threshold.
 
     Args:
         duration_minutes: Monitoring duration (default: 1 minute, max: 10 minutes)
         alert_pnl_threshold: Alert when total P&L exceeds this amount (default: $100)
 
     Workflow:
-    1. Fetch current open positions
-    2. [STREAM] Subscribe to price updates for position markets
-    3. Calculate live P&L as prices change
-    4. Display real-time portfolio dashboard
+    1. Fetch current open positions and their P&L
+    2. [STREAM] Hold the portfolio stream open for the duration
+    3. Compare its snapshots with the initial positions to detect changes
+    4. Re-read P&L from cap_trade_positions_list
     5. Alert when P&L crosses threshold
 
     Note: Requires CAP_WS_ENABLED=true and active positions.
@@ -2284,25 +2398,29 @@ async def live_portfolio_monitor(
         "- Call `cap_trade_positions_list` to get all open positions\n"
         "- Extract: deal IDs, EPICs, directions, sizes, current P&L\n"
         "- If no positions: Cannot monitor empty portfolio\n\n"
-        "**Step 2: Extract Position EPICs**\n"
-        "Identify which markets to monitor:\n"
-        "- Get unique EPICs from all positions\n"
-        "- Note: Max 40 markets (Capital.com WebSocket limit)\n"
-        "- If > 40 positions, prioritize largest positions\n\n"
-        "**Step 3: [STREAM] Monitor Portfolio in Real-Time**\n"
-        f"Call `cap_stream_portfolio`:\n"
+        "**Step 2: Note the Baseline**\n"
+        "Keep the list of deal IDs and the total P&L from Step 1; the stream needs no EPICs "
+        "(it takes them from your open positions).\n\n"
+        # SDK-0.8: revisit when the portfolio stream carries prices
+        "**Step 3: [STREAM] Watch the Portfolio**\n"
+        "Call `cap_stream_portfolio`:\n"
         f"- duration_s: {duration_minutes * 60}\n"
         "- duration_s above 600 is refused by the stream tools (longer monitoring = several calls)\n"
-        "- update_interval_s: 5.0 (updates every 5 seconds)\n\n"
-        "📊 **While streaming:**\n"
-        "- WebSocket streams price updates for all position markets\n"
-        "- Recalculates P&L every 5 seconds\n"
-        "- Displays live portfolio dashboard\n"
-        f"- **Alerts** when total P&L crosses ${alert_pnl_threshold:,.2f}\n\n"
-        "**Step 4: Display Live Dashboard**\n"
-        "Format as continuously updating portfolio summary:\n"
+        "- update_interval_s: 5.0 (at most one snapshot every 5 seconds, the last 20 are returned)\n\n"
+        "📊 **What the stream gives you:** the call stays open for the whole duration and "
+        "returns once, at the end. Each snapshot lists only the positions' `deal_id` and "
+        "`epic`: **no prices and no profit/loss**. If nothing is open it returns "
+        "`status: no_positions`. Use the stream only to detect changes: compare the "
+        "snapshots with the baseline to see whether a position was opened or closed.\n\n"
+        "**Step 3b: Read the P&L**\n"
+        "Profit/loss is NOT in the stream. Call `cap_trade_positions_list` again when the "
+        "stream returns (and in between if you can, by running the stream in several shorter "
+        "calls) and read each position's profit/loss from that result.\n"
+        f"- **Alert** when the total P&L from `cap_trade_positions_list` crosses ${alert_pnl_threshold:,.2f}\n\n"
+        "**Step 4: Display the Dashboard**\n"
+        "Format the latest `cap_trade_positions_list` figures as a portfolio summary:\n"
         "```\n"
-        "💼 LIVE PORTFOLIO DASHBOARD\n"
+        "💼 PORTFOLIO DASHBOARD\n"
         "═══════════════════════════════════════════════════════\n"
         "Position     | Direction | Size  | P&L       | Status\n"
         "───────────────────────────────────────────────────────\n"
@@ -2312,7 +2430,7 @@ async def live_portfolio_monitor(
         "───────────────────────────────────────────────────────\n"
         "TOTAL P&L:                         +$337.30  | 🎯\n"
         "═══════════════════════════════════════════════════════\n"
-        "Last update: 14:32:18 | Updates every 5s\n"
+        "P&L as of: 14:32:18 (time of the cap_trade_positions_list call)\n"
         "```\n\n"
         "**Status Indicators:**\n"
         "- ✅ Winning (P&L > 0)\n"
@@ -2328,18 +2446,16 @@ async def live_portfolio_monitor(
         "   Action: Review positions, consider taking profits\n"
         "```\n\n"
         "**Optional Follow-Up Actions:**\n"
-        "Based on live P&L:\n"
-        "1. 💰 **Taking Profits:** Use `cap_trade_positions_close` to close winning positions\n"
+        "Based on the P&L (suggest only; closing needs the user's explicit go-ahead and `confirm=true`):\n"
+        "1. 💰 **Taking Profits:** `cap_trade_positions_close` closes a position\n"
         "2. 🛑 **Cutting Losses:** Close losing positions before they worsen\n"
         "3. 📊 **Position Details:** Call `cap_trade_positions_get` for specific position\n"
         "4. 🎯 **Adjust Stops:** Update stop losses on running positions\n\n"
         "**Important Notes:**\n"
-        "- ⚡ P&L updates as prices change (real-time)\n"
-        "- 🔄 Updates every 5 seconds (configurable)\n"
-        "- 📊 Includes all open positions automatically\n"
+        "- 📊 P&L is the broker's figure from `cap_trade_positions_list`, as of the moment you read it\n"
+        "- 📊 The stream covers all open positions automatically\n"
         "- 🚫 Requires CAP_WS_ENABLED=true and active positions\n"
-        f"- ⏱️ Auto-stops after {duration_minutes} minutes\n"
-        "- 💡 Simplified P&L calculation (demo purposes - real calc needs more data)\n"
+        f"- ⏱️ The stream stops after {duration_minutes} minutes\n"
         "\n\n---\n"
         "_Capital.com MCP — demo account recommended; this is not financial advice._"
     )

@@ -19,10 +19,11 @@ previewed. It includes confirmation polling and proper error handling.
 
 ### `live_portfolio_monitor`
 
-Live portfolio monitor - Real-time P&L tracking for open positions (WebSocket streaming).
+Live portfolio monitor - Track open positions and their P&L over a monitoring window.
 
-Watch your portfolio P&L update in real-time as market prices move.
-Get instant alerts when total P&L crosses thresholds.
+The portfolio stream reports only which positions are open (deal id and EPIC), with no
+prices, so P&L is read from cap_trade_positions_list before and after the stream.
+Flags when total P&L crosses the threshold.
 
 | Argument | Required |
 | --- | --- |
@@ -33,8 +34,8 @@ Get instant alerts when total P&L crosses thresholds.
 
 Live price monitor - Real-time price tracking with movement alerts (WebSocket streaming).
 
-Monitor live market prices with instant alerts when prices move beyond threshold.
-Uses WebSocket streaming for real-time updates with sub-second latency.
+Monitor live market prices and flag prices that moved beyond a threshold.
+Uses a WebSocket stream that is collected for the chosen duration and returned at its end.
 
 | Argument | Required |
 | --- | --- |
@@ -84,8 +85,8 @@ _No arguments._
 
 Real-time alerts - Conditional alerts for trading opportunities (WebSocket streaming).
 
-Set price level alerts and get instant notifications when markets hit your targets.
-Uses WebSocket for real-time monitoring with immediate alert triggers.
+Set price level alerts and find out which markets reached your targets.
+Uses a WebSocket stream that is checked for the chosen duration and returned at its end.
 
 | Argument | Required |
 | --- | --- |

@@ -115,3 +115,122 @@ async def test_monitor_prompts_default_to_one_minute(client, name, args):
     text = result.messages[0].content.text
     assert "duration_s: 60" in text
     assert "5 minutes" not in text
+
+
+# --- plain-text arguments and truthful guidance (release 0.9.0) ---------------
+
+
+async def _text(client, name, args):
+    result = await client.get_prompt(name, args)
+    return result.messages[0].content.text
+
+
+@pytest.mark.parametrize(
+    "epics",
+    ["GOLD, SILVER", '["GOLD","SILVER"]', "gold silver", "GOLD,SILVER,GOLD", " gold ,, silver "],
+)
+async def test_live_price_monitor_accepts_plain_and_json_epics(client, epics):
+    text = await _text(client, "live_price_monitor", {"epics": epics})
+    assert "**Monitoring:** GOLD, SILVER\n" in text
+    assert '- epics: ["GOLD", "SILVER"]' in text
+
+
+async def test_live_price_monitor_blank_epics_shows_guidance(client):
+    text = await _text(client, "live_price_monitor", {"epics": " , "})
+    assert "Select Markets" in text
+
+
+async def test_live_price_monitor_describes_how_the_stream_returns(client):
+    text = await _text(client, "live_price_monitor", {"epics": "GOLD"})
+    assert "continuously updating" not in text
+    assert "sub-second" not in text
+    assert "returns" in text.lower()
+
+
+@pytest.mark.parametrize(
+    "config",
+    ["GOLD:2050, BTCUSD:60000", '{"GOLD": 2050.0, "BTCUSD": 60000}', "gold:2050,btcusd: 60000"],
+)
+async def test_real_time_alerts_accepts_plain_and_json(client, config):
+    text = await _text(client, "real_time_alerts", {"alert_config": config})
+    assert "**Configured alerts:** 2 markets" in text
+    assert "- GOLD: 2,050.00" in text
+    assert "- BTCUSD: 60,000.00" in text
+
+
+@pytest.mark.parametrize(
+    ("config", "bad"),
+    [
+        ("GOLD:abc", "GOLD:abc"),
+        ("GOLD", "GOLD"),
+        ("GOLD:2050, SILVER:", "SILVER:"),
+        ("GOLD:0", "GOLD:0"),
+        ("GOLD:-5", "GOLD:-5"),
+        ("GOLD:nan", "GOLD:nan"),
+        ('{"GOLD": "x"}', "GOLD:x"),
+        ('{"GOLD": true}', "GOLD:True"),
+    ],
+)
+async def test_real_time_alerts_bad_entry_is_named_not_dropped(client, config, bad):
+    text = await _text(client, "real_time_alerts", {"alert_config": config})
+    assert "**Alert Configuration:**" not in text
+    assert "duration_s:" not in text
+    assert f"`{bad}`" in text
+    assert "EPIC:level" in text
+    assert FOOTER in text
+
+
+async def test_real_time_alerts_states_real_auto_close_behaviour(client):
+    on = await _text(client, "real_time_alerts", {"alert_config": "GOLD:2050"})
+    assert "auto_close: true" in on
+    assert "every configured alert has hit" in on and "never closes a position" in on
+    off = await _text(
+        client, "real_time_alerts", {"alert_config": "GOLD:2050", "auto_stop": "false"}
+    )
+    assert "auto_close: false" in off
+    assert "every qualifying tick" in off
+    assert "default is false" in off
+
+
+async def test_real_time_alerts_empty_state_states_tool_default(client):
+    text = await _text(client, "real_time_alerts", {})
+    assert "default is false" in text
+    assert "GOLD:2050" in text
+
+
+async def test_execute_trade_lists_every_refusal_and_position_deal_id(client):
+    text = await _text(client, "execute_trade", {"preview_id": "p-1"})
+    for code in (
+        "RISK_LIMIT",
+        "CONFIRM_REQUIRED",
+        "DRY_RUN_ENABLED",
+        "PREVIEW_ALREADY_USED",
+        "PREVIEW_CHECKS_FAILED",
+        "daily_order_limit",
+    ):
+        assert code in text, code
+    assert "position_deal_id" in text
+    assert "cap_trade_positions_get` with the deal_id" not in text
+    assert "TIMEOUT" in text
+
+
+async def test_trade_proposal_does_not_promise_margin_or_pnl_from_preview(client):
+    text = await _text(client, "trade_proposal", {"epic": "GOLD"})
+    assert "Margin requirement\n" not in text
+    assert "Potential profit/loss" not in text
+    assert "Margin Required" not in text
+    assert "all_checks_passed" in text
+    assert "estimated_entry" in text
+
+
+async def test_live_portfolio_monitor_reads_pnl_from_positions_list(client):
+    text = await _text(client, "live_portfolio_monitor", {})
+    assert "cap_trade_positions_list" in text
+    assert "no prices" in text
+    assert "Recalculates P&L" not in text
+    assert "Extract Position EPICs" not in text
+
+
+async def test_position_review_current_price_comes_from_a_tool_that_has_it(client):
+    text = await _text(client, "position_review", {})
+    assert "cap_trade_positions_get" in text
