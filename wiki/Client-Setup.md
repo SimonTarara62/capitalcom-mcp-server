@@ -122,14 +122,14 @@ version so an unexpected update can't change tool behavior under you:
   "mcpServers": {
     "capitalcom": {
       "command": "uvx",
-      "args": ["capitalcom-mcp==0.4.1"],
+      "args": ["capitalcom-mcp==0.5.0"],
       "env": { "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env" }
     }
   }
 }
 ```
 
-The CLI form is `uvx capitalcom-mcp==0.4.1 run …`. Pin to a version you've
+The CLI form is `uvx capitalcom-mcp==0.5.0 run …`. Pin to a version you've
 reviewed, and bump deliberately after reading the CHANGELOG. See
 [[API Stability]] for what a version pin actually protects you against.
 

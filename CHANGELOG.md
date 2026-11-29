@@ -6,6 +6,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-29
+
 ### Added
 - `CAP_PREVIEW_REUSE` setting (`block`, `allow`, `ask`). The mode is shown in
   `cap://risk-policy`, `config` and `doctor`.
@@ -135,7 +137,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.1...v0.5.0
 [0.4.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.4...v0.4.0
 [0.3.4]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.3.3...v0.3.4
