@@ -1,6 +1,7 @@
 """0.9.1 acceptance follow-ups (issue #58): history cap and clamp, amend inputs, open-position
 check at preview, prompt number errors, plain decimals and capitalised refusals."""
 
+import re
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -46,6 +47,20 @@ async def test_transactions_below_the_cap_are_not_truncated(client, fake_app, co
     assert data["x"] == 1 and len(data["transactions"]) == count
 
 
+@pytest.mark.parametrize("payload", [{}, {"transactions": None}, {"transactions": "x"}])
+async def test_missing_transactions_still_say_not_truncated(client, fake_app, payload):
+    fake_app.accounts.history_transactions.return_value = dict(payload)
+    data = (await client.call_tool("cap_account_history_transactions", {})).data
+    assert data["truncated"] is False and data["oldest_returned"] is None
+
+
+async def test_oldest_uses_utc_dates_only_when_some_row_has_them(client, fake_app):
+    rows = _rows(99) + [{"date": "2000-01-01T00:00:00"}]
+    fake_app.accounts.history_transactions.return_value = {"transactions": rows}
+    data = (await client.call_tool("cap_account_history_transactions", {})).data
+    assert data["oldest_returned"] == rows[98]["dateUtc"]
+
+
 async def test_transactions_fall_back_to_date_when_there_is_no_utc_date(client, fake_app):
     rows = [{"date": f"2026-12-01T10:0{i}:00"} for i in range(9, -1, -1)] * 10
     fake_app.accounts.history_transactions.return_value = {"transactions": rows}
@@ -85,6 +100,25 @@ async def test_other_to_dates_are_left_alone(client, fake_app, tool, value):
     await client.call_tool(tool, {"to_date": value} if value is not None else {})
     method = getattr(fake_app.accounts, tool.replace("cap_account_", ""))
     assert method.call_args.kwargs["to_date"] == value
+
+
+@pytest.mark.parametrize("tool", ["cap_account_history_activity", "cap_account_history_transactions"])
+@pytest.mark.parametrize("future", ["2099-01-01T00:00:00+02:00", "2099-01-01T00:00:00-05:00"])
+async def test_future_aware_to_date_without_from_date_is_clamped(client, fake_app, tool, future):
+    fake_app.accounts.history_activity.return_value = {"activities": []}
+    fake_app.accounts.history_transactions.return_value = {"transactions": []}
+    await client.call_tool(tool, {"to_date": future})
+    method = getattr(fake_app.accounts, tool.replace("cap_account_", ""))
+    sent = datetime.strptime(method.call_args.kwargs["to_date"], "%Y-%m-%dT%H:%M:%S")
+    assert abs((datetime.now(UTC).replace(tzinfo=None) - sent).total_seconds()) < 5
+    assert method.call_args.kwargs["from_date"] is None
+
+
+async def test_past_aware_to_date_is_left_alone(client, fake_app):
+    fake_app.accounts.history_transactions.return_value = {"transactions": []}
+    await client.call_tool("cap_account_history_transactions", {"to_date": "2026-11-02T00:00:00+02:00"})
+    kw = fake_app.accounts.history_transactions.call_args.kwargs
+    assert kw["to_date"] == "2026-11-02T00:00:00+02:00"
 
 
 # ---- 3: amend refuses a level together with a distance ----------------------------------
@@ -178,7 +212,6 @@ async def test_open_position_check_does_not_override_an_sdk_failure(client, fake
     fake_app.trading.list_positions.return_value = {"positions": []}
     data = await _preview_position(client)
     assert data["all_checks_passed"] is False
-    assert data["checks"][-1]["passed"] is True
 
 
 @pytest.mark.parametrize("broken", ["raises", "no_list", "not_a_dict"])
@@ -195,6 +228,30 @@ async def test_unreadable_positions_do_not_fail_the_preview(client, fake_app, br
     assert last["check"] == "max_open_positions" and last["passed"] is True
     assert "not checked" in last["message"] and "3" in last["message"]
     assert data["all_checks_passed"] is True
+
+
+async def test_positions_are_not_read_when_the_sdk_already_failed_the_preview(client, fake_app):
+    fake_app.trading.preview_position = _preview(
+        [{"check": "trading_enabled", "passed": False, "message": "Trading is disabled"}], passed=False
+    )
+    data = await _preview_position(client)
+    fake_app.trading.list_positions.assert_not_awaited()
+    assert data["all_checks_passed"] is False
+    assert all(c["check"] != "max_open_positions" for c in data["checks"])
+
+
+@pytest.mark.parametrize(("bundle", "env"), [(True, "demo"), (True, "live"), (False, "live")])
+async def test_failed_open_position_check_gets_the_hint(client, fake_app, monkeypatch, bundle, env):
+    from capital_mcp.shaping import BUNDLE_MARKER
+
+    if bundle:
+        monkeypatch.setenv(BUNDLE_MARKER, "1")
+    fake_app.config.cap_env = SimpleNamespace(value=env)
+    fake_app.trading.preview_position = _preview()
+    fake_app.trading.list_positions.return_value = {"positions": [{}, {}, {}]}
+    message = (await _preview_position(client))["checks"][-1]["message"]
+    assert ('change "Max open positions" in the extension\'s settings.' in message) is bundle
+    assert ("real-money account" in message) is (env == "live")
 
 
 async def test_working_order_preview_has_no_open_position_check(client, fake_app):
@@ -226,8 +283,27 @@ async def test_non_numeric_prompt_argument_names_the_argument(client, prompt, ar
 
     with pytest.raises(MCPError) as exc:
         await client.get_prompt(prompt, args)
-    assert f"INVALID_REQUEST: {name} must be a number, for example 30." in str(exc.value)
+    assert re.search(
+        rf"INVALID_REQUEST: {name} must be a number, for example \d+\.$", str(exc.value)
+    )
     assert "pydantic" not in str(exc.value) and "JSON" not in str(exc.value)
+
+
+@pytest.mark.parametrize(
+    ("prompt", "args", "example"),
+    [
+        ("live_price_monitor", {"epics": "GOLD", "duration_minutes": "abc"}, "30"),
+        ("trade_proposal", {"epic": "GOLD", "direction": "BUY", "risk_percent": "abc"}, "1"),
+        ("market_scan", {"lookback_periods": "x"}, "100"),
+        ("live_portfolio_monitor", {"alert_pnl_threshold": "lots"}, "100"),
+    ],
+)
+async def test_prompt_number_example_fits_the_argument(client, prompt, args, example):
+    from mcp import MCPError
+
+    with pytest.raises(MCPError) as exc:
+        await client.get_prompt(prompt, args)
+    assert str(exc.value).endswith(f"must be a number, for example {example}.")
 
 
 async def test_numeric_prompt_arguments_still_work(client):
@@ -246,6 +322,12 @@ async def test_numeric_prompt_arguments_still_work(client):
         ("Size 1e+20 stays", "Size 1e+20 stays"),
         ("order id abc5e-05d stays", "order id abc5e-05d stays"),
         ("no numbers", "no numbers"),
+        ("Size 1e-30 ok", "Size 0.000000000000000000000000000001 ok"),
+        ("Size 1e-31 stays", "Size 1e-31 stays"),
+        ("Size 1e-999999999 stays", "Size 1e-999999999 stays"),
+        ("Size 1e-100 stays", "Size 1e-100 stays"),
+        ("below -5e-05 and 1e-7", "below -0.00005 and 0.0000001"),
+        ("100000.0 and 7", "100000.0 and 7"),
     ],
 )  # fmt: skip
 async def test_plain_decimals(text, expected):
@@ -293,3 +375,14 @@ async def test_market_scan_accepts_the_range_ends(client, value):
         "market_scan", {"watchlist_id": "w", "lookback_periods": str(value)}
     )
     assert f"max={value}" in result.messages[0].content.text
+
+
+async def test_plain_decimals_is_fast_on_a_huge_exponent():
+    import time
+
+    from capital_mcp.shaping import plain_decimals
+
+    start = time.perf_counter()
+    text = "x 1e-999999999 " * 50
+    assert plain_decimals(text) == text
+    assert time.perf_counter() - start < 0.5

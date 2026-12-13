@@ -553,7 +553,7 @@ _No parameters._
 
 Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
 daily order limit, market open (fails when the market is closed), size against the broker's
-rules and the size limit, open-position limit. A stop or take-profit level
+rules, the size limit and the open-position limit. A stop or take-profit level
 cannot be combined with a distance or amount for the same side. If all_checks_passed is true, pass preview_id to
 cap_trade_execute_position; by default a preview executes once, expires after about 2
 minutes and is tied to the account it was made on. For a pending order use

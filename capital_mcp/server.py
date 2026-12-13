@@ -170,7 +170,12 @@ _MAY_BE_PROCESSED_SENTENCE = (
     "The broker's rate limit was reached. The request may already have been processed; check "
     "cap_trade_positions_list and cap_trade_orders_list before repeating it."
 )
-_SENT_MARK = "mcp_order_sent"
+# For an execute whose preview does not prove it (CAP_PREVIEW_REUSE=allow records no claim).
+_ORDER_MAYBE_SENT_SENTENCE = (
+    "The order may have been sent before this error. Check cap_trade_positions_list and "
+    "cap_trade_orders_list before trying again."
+)
+_SENT_MARK = "mcp_order_sent"  # True: proven by a consumed preview; "maybe": cannot be known
 _AMBIGUOUS_MARK = "mcp_request_may_be_processed"
 
 
@@ -191,8 +196,9 @@ def _error_message(exc: BaseException) -> str:
 
 def _sdk_error_message(exc: BaseException) -> str:
     text = _sdk_text(exc)
-    if getattr(exc, _SENT_MARK, False):
-        text = f"{text} {_ORDER_SENT_SENTENCE}"
+    sent = getattr(exc, _SENT_MARK, False)
+    if sent:
+        text = f"{text} {_ORDER_SENT_SENTENCE if sent is True else _ORDER_MAYBE_SENT_SENTENCE}"
     return text
 
 
@@ -295,8 +301,10 @@ class _PromptNumberErrors(Middleware):
             match = _NUMBER_ARGUMENT.match(str(exc))
             if match is None:
                 raise
+            name = match["name"]
+            example = 1 if "percent" in name else 30 if ("minutes" in name or "duration" in name) else 100
             raise PromptError(
-                f"INVALID_REQUEST: {match['name']} must be a number, for example 30."
+                f"INVALID_REQUEST: {name} must be a number, for example {example}."
             ) from None
 
 
@@ -849,13 +857,15 @@ def _clamp_to_now(to_date: str | None) -> str | None:
     return now.strftime(_BROKER_DATE_FORMAT) if parsed > now else to_date
 
 
-def _row_date(row: Any) -> str | None:
-    """The UTC date of a transaction row as the broker gives it (dateUtc, else date)."""
-    if not isinstance(row, dict):
-        return None
+def _oldest(rows: list[Any]) -> str | None:
+    """The oldest date of the rows as the broker gives it: dateUtc, or date if no row has one.
+
+    The two fields are never mixed (they can differ by the time zone).
+    """
     for key in ("dateUtc", "date"):
-        if isinstance(row.get(key), str):
-            return row[key]
+        dates = [r[key] for r in rows if isinstance(r, dict) and isinstance(r.get(key), str)]
+        if dates:
+            return min(dates)
     return None
 
 
@@ -865,13 +875,13 @@ def _with_truncation(result: dict[str, Any]) -> dict[str, Any]:
     The broker cuts a request at 100 rows without saying so, so a full page is taken as cut
     (a window with exactly 100 rows is reported the same way).
     """
-    rows = result.get("transactions") if isinstance(result, dict) else None
-    if not isinstance(rows, list):
+    if not isinstance(result, dict):
         return result
+    rows = result.get("transactions")
+    if not isinstance(rows, list):
+        return {**result, "truncated": False, "oldest_returned": None}
     truncated = len(rows) >= _TRANSACTIONS_CAP
-    dates = [d for d in map(_row_date, rows) if d is not None]
-    oldest = min(dates) if truncated and dates else None
-    return {**result, "truncated": truncated, "oldest_returned": oldest}
+    return {**result, "truncated": truncated, "oldest_returned": _oldest(rows) if truncated else None}
 
 
 @mcp.tool(title="Get account activity history", annotations=_READ_ONLY)
@@ -1105,6 +1115,7 @@ async def _open_positions_check(app: Any) -> dict[str, Any]:
         positions = listing.get("positions") if isinstance(listing, dict) else None
         count = len(positions) if isinstance(positions, list) else None
     except Exception:  # noqa: BLE001 - any read failure leaves the check unevaluated
+        logger.debug("max_open_positions: could not read the positions", exc_info=True)
         count = None
     if count is None:
         return {
@@ -1147,7 +1158,7 @@ async def cap_trade_preview_position(
 ) -> dict[str, Any]:
     """Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
     daily order limit, market open (fails when the market is closed), size against the broker's
-    rules and the size limit, open-position limit. A stop or take-profit level
+    rules, the size limit and the open-position limit. A stop or take-profit level
     cannot be combined with a distance or amount for the same side. If all_checks_passed is true, pass preview_id to
     cap_trade_execute_position; by default a preview executes once, expires after about 2
     minutes and is tied to the account it was made on. For a pending order use
@@ -1169,7 +1180,9 @@ async def cap_trade_preview_position(
         profit_amount=profit_amount,
     )
     preview = await app.trading.preview_position(request)
-    return _preview_result(preview, [await _open_positions_check(app)])
+    # An already failed preview stays failed; skip the extra read then.
+    extra = [await _open_positions_check(app)] if preview.all_checks_passed else None
+    return _preview_result(preview, extra)
 
 
 @mcp.tool(title="Preview working order", annotations=_READ_ONLY)
@@ -1341,24 +1354,25 @@ async def _execute_marked(call: Any, preview_id: str) -> Any:
     and is consumed after it means the order is at the broker (the error came from the
     confirmation poll). When the preview was not free or not readable beforehand, the SDK
     refused before sending and nothing is added. With CAP_PREVIEW_REUSE=allow no claim is
-    recorded: an upstream or session error is then treated as sent (the safe reading).
+    recorded: an upstream or session error is then marked "may have been sent".
     """
     before = _preview_consumed(preview_id)
     try:
         return await call()
     except CapitalCLIError as exc:
-        if before is False and _was_sent(exc, preview_id):
-            setattr(exc, _SENT_MARK, True)
+        if before is False and (sent := _was_sent(exc, preview_id)):
+            setattr(exc, _SENT_MARK, sent)
         raise
 
 
-def _was_sent(exc: CapitalCLIError, preview_id: str) -> bool:
+def _was_sent(exc: CapitalCLIError, preview_id: str) -> bool | str:
+    """True when a consumed preview proves the order was sent, "maybe" when it cannot be known."""
     consumed = _preview_consumed(preview_id)
     if consumed is not None and getattr(_risk_engine().config, "preview_single_use", True):
         return consumed
     from capital_cli.core.errors import SessionError, UpstreamError
 
-    return isinstance(exc, UpstreamError | SessionError)
+    return "maybe" if isinstance(exc, UpstreamError | SessionError) else False
 
 
 async def _ambiguous(call: Any) -> Any:

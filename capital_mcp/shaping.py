@@ -153,12 +153,22 @@ def setting_hint(message: str, *, in_bundle: bool, live: bool, scan: str | None 
     return " ".join([text, *extra])
 
 
-_SMALL_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?[eE]-\d+(?!\w|\.\d)", re.ASCII)
+_SMALL_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?[eE]-\d{1,2}(?!\w|\.\d)", re.ASCII)
+_PLAIN_FLOOR = -30  # smallest magnitude (adjusted exponent) written out; keeps the text short
+
+
+def _plain(match: re.Match[str]) -> str:
+    number = Decimal(match.group())
+    return format(number, "f") if number.adjusted() >= _PLAIN_FLOOR else match.group()
 
 
 def plain_decimals(text: str) -> str:
-    """`text` with numbers such as 5e-05 written as plain decimals (0.00005)."""
-    return _SMALL_NUMBER.sub(lambda m: format(Decimal(m.group()), "f"), text)
+    """`text` with numbers such as 5e-05 written as plain decimals (0.00005).
+
+    Only a short expansion is written out (exponent of at most two digits, not below 1e-30);
+    anything smaller, and any longer exponent, is left as it is.
+    """
+    return _SMALL_NUMBER.sub(_plain, text)
 
 
 _EXCLUSIVE_SIDES = (

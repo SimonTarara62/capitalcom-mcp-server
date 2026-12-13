@@ -21,6 +21,10 @@ SENT = (
     "The order was sent before this error. Check cap_trade_positions_list and "
     "cap_trade_orders_list before trying again."
 )
+SENT_MAYBE = (
+    "The order may have been sent before this error. Check cap_trade_positions_list and "
+    "cap_trade_orders_list before trying again."
+)
 MAYBE = (
     "The broker's rate limit was reached. The request may already have been processed; check "
     "cap_trade_positions_list and cap_trade_orders_list before repeating it."
@@ -177,3 +181,25 @@ async def test_rate_limit_on_a_mutation_says_it_may_have_been_processed(
         await client.call_tool(tool, args)
     assert str(exc.value) == f"RATE_LIMITED: Too many requests: 429 {MAYBE}"
     assert NOT_SENT not in str(exc.value)
+
+
+@pytest.mark.parametrize("working_order", [False, True])
+async def test_with_preview_reuse_allow_the_sentence_says_may_have_been_sent(
+    client, fake_app, monkeypatch, working_order
+):
+    set_config(
+        Config(_env_file=None, **CRED, cap_allow_trading=True, cap_allowed_epics="ALL",
+               cap_preview_reuse="allow")
+    )
+    reset_risk_engine()
+    try:
+        engine = RiskEngine()
+        http = _Http(confirm_error=_limited())
+        _wire(monkeypatch, fake_app, engine, http)
+        pid = _store(engine, working_order)
+        text = await _execute(client, working_order, pid)
+        assert text.endswith(SENT_MAYBE) and text.count(SENT_MAYBE) == 1
+        assert SENT not in text
+    finally:
+        reset_config()
+        reset_risk_engine()
