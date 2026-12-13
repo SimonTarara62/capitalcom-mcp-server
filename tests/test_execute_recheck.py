@@ -248,7 +248,7 @@ async def test_unreadable_preview_fails_closed(client, fake_app, request_):
     with pytest.raises(ToolError) as exc:
         await _call(client, False, pid)
     assert str(exc.value) == (
-        "RISK_LIMIT: this preview cannot be re-checked against the current limits. "
+        "RISK_LIMIT: This preview cannot be re-checked against the current limits. "
         "Create a new preview."
     )
     fake_app.trading.execute_position.assert_not_awaited()

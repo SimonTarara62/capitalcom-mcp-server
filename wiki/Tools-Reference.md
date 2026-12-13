@@ -35,7 +35,7 @@ cap_account_history_transactions. Read-only.
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `from_date` | string | no | `None` | Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
-| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
+| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. A date in the future counts as now. |
 | `last_period` | integer | no | `600` | Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods. |
 | `detailed` | boolean | no | `False` | true asks the broker for the full details of each activity. |
 | `deal_id` | string | no | `None` | Only return activity for this deal id. |
@@ -46,14 +46,14 @@ cap_account_history_transactions. Read-only.
 
 Get the account's money movements: deposits, withdrawals, realised trade P&L, overnight
 fees and other cash transactions. Covers the last 600 seconds by default; widen it with
-last_period or from_date/to_date and filter with type. The broker returns at most 100 rows,
-newest first: narrow the dates to see older ones. For a log of positions and orders use
-cap_account_history_activity. Read-only.
+last_period or from_date/to_date and filter with type. At most 100 rows come back, newest
+first; truncated=true (with oldest_returned) means older ones were cut: narrow the dates.
+For a log of positions and orders use cap_account_history_activity. Read-only.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `from_date` | string | no | `None` | Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
-| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
+| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. A date in the future counts as now. |
 | `last_period` | integer | no | `600` | Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods. |
 | `type` | string | no | `None` | Transaction type to filter by, passed to the broker as given (e.g. DEPOSIT, WITHDRAWAL, TRADE, SWAP); omit for all types. |
 
@@ -551,8 +551,8 @@ _No parameters._
 
 Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
 daily order limit, market open (fails when the market is closed), size against the broker's
-rules and the size limit. A stop or take-profit level cannot be combined with a distance or
-amount for the same side. If all_checks_passed is true, pass preview_id to
+rules and the size limit, open-position limit. A stop or take-profit level
+cannot be combined with a distance or amount for the same side. If all_checks_passed is true, pass preview_id to
 cap_trade_execute_position; by default a preview executes once, expires after about 2
 minutes and is tied to the account it was made on. For a pending order use
 cap_trade_preview_working_order. The result names the account.

@@ -23,7 +23,8 @@ from capital_cli.core.models import (
 )
 from capital_cli.services.confirmations import get_confirmation, wait_for_confirmation
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import PromptError, ToolError
+from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.middleware import Middleware
 from mcp.types import ToolAnnotations
 from pydantic import BeforeValidator, Field, ValidationError
@@ -40,8 +41,10 @@ from .shaping import (
     compact_candles,
     invalid_duration,
     named_settings,
+    plain_decimals,
     position_deal_id,
     require_changes,
+    require_exclusive_inputs,
     require_positive_size,
     setting_hint,
     short_repr,
@@ -169,6 +172,10 @@ def _error_message(exc: BaseException) -> str:
     trading off, streaming off, an invalid configuration); a refusal over the allowlist is
     hinted by rule. Broker errors and validation errors quote outside text.
     """
+    return plain_decimals(_sdk_error_message(exc))
+
+
+def _sdk_error_message(exc: BaseException) -> str:
     if not isinstance(exc, CapitalCLIError):
         return str(exc)
     if exc.code == ErrorCode.PREVIEW_CHECKS_FAILED:
@@ -247,7 +254,29 @@ class _SdkErrorCodes(Middleware):
             raise
 
 
+_NUMBER_ARGUMENT = re.compile(
+    r"Could not convert argument '(?P<name>[^']+)' with value .* to expected type (?:int|float)\. ",
+    re.DOTALL,
+)
+
+
+class _PromptNumberErrors(Middleware):
+    """Name a numeric prompt argument that is not a number, instead of FastMCP's raw text."""
+
+    async def on_get_prompt(self, context, call_next):
+        try:
+            return await call_next(context)
+        except FastMCPValidationError as exc:
+            match = _NUMBER_ARGUMENT.match(str(exc))
+            if match is None:
+                raise
+            raise PromptError(
+                f"INVALID_REQUEST: {match['name']} must be a number, for example 30."
+            ) from None
+
+
 mcp.add_middleware(_SdkErrorCodes())
+mcp.add_middleware(_PromptNumberErrors())
 
 
 def _version() -> str:
@@ -333,7 +362,10 @@ FromDate = Annotated[str | None, Field(description=f"Start of the period, {_ISO_
 ToDate = Annotated[str | None, Field(description=f"End of the period, {_ISO_DATE}")]
 _UTC_DATE = "ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
 HistoryFrom = Annotated[str | None, Field(description=f"Start of the period, {_UTC_DATE}")]
-HistoryTo = Annotated[str | None, Field(description=f"End of the period, {_UTC_DATE}")]
+HistoryTo = Annotated[
+    str | None,
+    Field(description=f"End of the period, {_UTC_DATE} A date in the future counts as now."),
+]
 LastPeriod = Annotated[
     int,
     Field(
@@ -463,7 +495,7 @@ def _refuse_pinned_account(app: Any, requested: str) -> None:
     pinned = _pinned_account(app)
     if pinned and pinned != requested:
         message = (
-            f"this server is pinned to account {pinned} by "
+            f"This server is pinned to account {pinned} by "
             f"CAP_DEFAULT_ACCOUNT_ID; switching to {requested} would be undone by the next "
             "call. Change or unset CAP_DEFAULT_ACCOUNT_ID to use another account."
         )
@@ -580,7 +612,7 @@ async def cap_market_search(
     neither it is refused with INVALID_REQUEST. The
     search tool runs the same lookup for clients that require that name. Read-only."""
     if not (search_term and search_term.strip()) and not epics:
-        raise ToolError("INVALID_REQUEST: give search_term or epics.")
+        raise ToolError("INVALID_REQUEST: Give search_term or epics.")
     app = get_app()
     await app.session.ensure_logged_in()
     epics_param = ",".join(epics) if epics else None
@@ -767,6 +799,56 @@ def _require_last_period(last_period: int, from_date: str | None, to_date: str |
         raise ToolError("INVALID_REQUEST: last_period must be between 1 and 86400 seconds.")
 
 
+_BROKER_DATE_FORMAT = "%Y-%m-%dT%H:%M:%S"
+_TRANSACTIONS_CAP = 100  # rows the broker returns for one transactions request
+
+
+def _clamp_to_now(to_date: str | None) -> str | None:
+    """`to_date` unless it is later than now (UTC); then now, in the form the SDK sends.
+
+    The broker answers a future end date with an error or nothing useful. A value the SDK
+    cannot read is passed on unchanged, so its own refusal names it.
+    """
+    if to_date is None:
+        return None
+    text = to_date.strip()
+    if text[-1:] in ("Z", "z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return to_date
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    return now.strftime(_BROKER_DATE_FORMAT) if parsed > now else to_date
+
+
+def _row_date(row: Any) -> str | None:
+    """The UTC date of a transaction row as the broker gives it (dateUtc, else date)."""
+    if not isinstance(row, dict):
+        return None
+    for key in ("dateUtc", "date"):
+        if isinstance(row.get(key), str):
+            return row[key]
+    return None
+
+
+def _with_truncation(result: dict[str, Any]) -> dict[str, Any]:
+    """Add `truncated` and `oldest_returned` to a transactions result.
+
+    The broker cuts a request at 100 rows without saying so, so a full page is taken as cut
+    (a window with exactly 100 rows is reported the same way).
+    """
+    rows = result.get("transactions") if isinstance(result, dict) else None
+    if not isinstance(rows, list):
+        return result
+    truncated = len(rows) >= _TRANSACTIONS_CAP
+    dates = [d for d in map(_row_date, rows) if d is not None]
+    oldest = min(dates) if truncated and dates else None
+    return {**result, "truncated": truncated, "oldest_returned": oldest}
+
+
 @mcp.tool(title="Get account activity history", annotations=_READ_ONLY)
 async def cap_account_history_activity(
     from_date: HistoryFrom = None,
@@ -791,7 +873,7 @@ async def cap_account_history_activity(
     return await app.accounts.history_activity(
         last_period=last_period,
         from_date=from_date,
-        to_date=to_date,
+        to_date=_clamp_to_now(to_date),
         detailed=detailed,
         deal_id=deal_id,
     )
@@ -814,15 +896,16 @@ async def cap_account_history_transactions(
 ) -> dict[str, Any]:
     """Get the account's money movements: deposits, withdrawals, realised trade P&L, overnight
     fees and other cash transactions. Covers the last 600 seconds by default; widen it with
-    last_period or from_date/to_date and filter with type. The broker returns at most 100 rows,
-    newest first: narrow the dates to see older ones. For a log of positions and orders use
-    cap_account_history_activity. Read-only."""
+    last_period or from_date/to_date and filter with type. At most 100 rows come back, newest
+    first; truncated=true (with oldest_returned) means older ones were cut: narrow the dates.
+    For a log of positions and orders use cap_account_history_activity. Read-only."""
     _require_last_period(last_period, from_date, to_date)
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.accounts.history_transactions(
-        last_period=last_period, type_=type, from_date=from_date, to_date=to_date
+    result = await app.accounts.history_transactions(
+        last_period=last_period, type_=type, from_date=from_date, to_date=_clamp_to_now(to_date)
     )
+    return _with_truncation(result)
 
 
 @mcp.tool(title="Top up demo account", annotations=_STATE_CHANGE)
@@ -956,21 +1039,71 @@ def _marked(result: dict[str, Any], *, placed: bool = False) -> dict[str, Any]:
     return with_account(result, environment=environment, account_id=account_id)
 
 
-def _preview_result(preview: Any) -> dict[str, Any]:
-    """The preview as tool output: failed checks carry the setting hint, then the account marker."""
+def _preview_result(preview: Any, extra_checks: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The preview as tool output: failed checks carry the setting hint, then the account marker.
+
+    `extra_checks` are added to the returned checks only (the stored preview is untouched); one
+    that failed makes all_checks_passed false.
+    """
     result = preview_to_dict(preview, get_app().config.cap_preview_cache_ttl_s)
+    checks = [*result["checks"], *(extra_checks or [])]
     result["checks"] = [
-        c
+        {**c, "message": plain_decimals(str(c.get("message", "")))}
         if c.get("passed", True)
         else {
             **c,
-            "message": _hinted(
-                str(c.get("message", "")), scan=_check_scan(c.get("check"), c.get("message", ""))
+            "message": plain_decimals(
+                _hinted(
+                    str(c.get("message", "")),
+                    scan=_check_scan(c.get("check"), c.get("message", "")),
+                )
             ),
         }
-        for c in result["checks"]
+        for c in checks
     ]
+    if any(not c.get("passed", True) for c in extra_checks or []):
+        result["all_checks_passed"] = False
     return _marked(result)
+
+
+async def _open_positions_check(app: Any) -> dict[str, Any]:
+    """The `max_open_positions` check for a position preview, in the SDK's check shape.
+
+    Mirrors the SDK's execute guard: it counts the positions on the active account and refuses
+    when the count has reached CAP_MAX_OPEN_POSITIONS. (Working orders are not counted and are
+    not checked.) One read of the positions list; if it fails the check says it was not
+    evaluated and passes, so the preview is neither failed nor blocked by it.
+    """
+    limit = app.risk_policy.max_open_positions
+    try:
+        listing = await app.trading.list_positions()
+        positions = listing.get("positions") if isinstance(listing, dict) else None
+        count = len(positions) if isinstance(positions, list) else None
+    except Exception:  # noqa: BLE001 - any read failure leaves the check unevaluated
+        count = None
+    if count is None:
+        return {
+            "check": "max_open_positions",
+            "passed": True,
+            "message": (
+                f"Open positions were not checked (the positions could not be read); "
+                f"the limit of {limit} is checked again when the preview is executed."
+            ),
+        }
+    if count >= limit:
+        return {
+            "check": "max_open_positions",
+            "passed": False,
+            "message": (
+                f"Open position limit reached ({count}/{limit}). "
+                "Close a position or raise CAP_MAX_OPEN_POSITIONS."
+            ),
+        }
+    return {
+        "check": "max_open_positions",
+        "passed": True,
+        "message": f"Open positions: {count} of {limit} allowed.",
+    }
 
 
 @mcp.tool(title="Preview position", annotations=_READ_ONLY)
@@ -989,8 +1122,8 @@ async def cap_trade_preview_position(
 ) -> dict[str, Any]:
     """Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
     daily order limit, market open (fails when the market is closed), size against the broker's
-    rules and the size limit. A stop or take-profit level cannot be combined with a distance or
-    amount for the same side. If all_checks_passed is true, pass preview_id to
+    rules and the size limit, open-position limit. A stop or take-profit level
+    cannot be combined with a distance or amount for the same side. If all_checks_passed is true, pass preview_id to
     cap_trade_execute_position; by default a preview executes once, expires after about 2
     minutes and is tied to the account it was made on. For a pending order use
     cap_trade_preview_working_order. The result names the account."""
@@ -1011,7 +1144,7 @@ async def cap_trade_preview_position(
         profit_amount=profit_amount,
     )
     preview = await app.trading.preview_position(request)
-    return _preview_result(preview)
+    return _preview_result(preview, [await _open_positions_check(app)])
 
 
 @mcp.tool(title="Preview working order", annotations=_READ_ONLY)
@@ -1086,7 +1219,7 @@ def _sdk_guards_pass(config: Any, confirm: bool) -> bool:
 
 
 _UNCHECKABLE_PREVIEW = (
-    "this preview cannot be re-checked against the current limits. Create a new preview."
+    "This preview cannot be re-checked against the current limits. Create a new preview."
 )
 
 
@@ -1342,6 +1475,10 @@ async def cap_trade_positions_amend(
         },
         tool="cap_trade_positions_amend",
     )
+    require_exclusive_inputs(
+        {"stop_level": stop_level, "stop_distance": stop_distance,
+         "profit_level": profit_level, "profit_distance": profit_distance}
+    )  # fmt: skip
     if remove_stop and (guaranteed_stop or trailing_stop):
         raise ToolError(
             "INVALID_REQUEST: remove_stop cannot be combined with guaranteed_stop or trailing_stop."
@@ -1416,7 +1553,7 @@ async def _refuse_dropped_order_distances(
             continue
         shown = abs(distance) if isinstance(distance, int | float) and not isinstance(distance, bool) else distance
         raise ToolError(
-            f"INVALID_REQUEST: this order's {name} is set as a distance ({shown}), which an amend "
+            f"INVALID_REQUEST: This order's {name} is set as a distance ({shown}), which an amend "
             f"would remove. Pass {parameter} again, or {remove}=true."
         )
 
@@ -1469,6 +1606,10 @@ async def cap_trade_orders_amend(
         },
         tool="cap_trade_orders_amend",
     )
+    require_exclusive_inputs(
+        {"stop_level": stop_level, "stop_distance": stop_distance,
+         "profit_level": profit_level, "profit_distance": profit_distance}
+    )  # fmt: skip
     app = get_app()
     await app.session.ensure_logged_in()
     body: dict[str, Any] = {}
@@ -1748,9 +1889,9 @@ async def cap_stream_alerts(
         epic = upper_case(raw_epic)
         level, direction = (spec.get("level"), spec.get("direction")) if isinstance(spec, dict) else (None, None)
         if not isinstance(direction, str) or direction.strip().upper() not in ("ABOVE", "BELOW"):
-            return _stream_error("Invalid alert", f"alert for {epic}: direction must be ABOVE or BELOW.")
+            return _stream_error("Invalid alert", f"Alert for {epic}: direction must be ABOVE or BELOW.")
         if (number := _positive_number(level)) is None:
-            return _stream_error("Invalid alert", f"alert for {epic}: level must be a positive number.")
+            return _stream_error("Invalid alert", f"Alert for {epic}: level must be a positive number.")
         checked[epic] = (number, direction.strip().upper())
     epics = list(checked)
     app = get_app()
@@ -2007,6 +2148,14 @@ async def cap_market_cache_resource(epic: str) -> dict[str, Any]:
 # ============================================================
 
 
+_BAD_LOOKBACK = (
+    "# Lookback needed\n\n"
+    f"lookback_periods must be between 1 and {_MAX_CANDLES}. "
+    "Call this prompt again with a value such as `lookback_periods=24`.\n\n---\n"
+    "_Capital.com MCP — demo account recommended; this is not financial advice._"
+)
+
+
 @mcp.prompt()
 async def market_scan(
     watchlist_id: str = "",
@@ -2036,6 +2185,8 @@ async def market_scan(
     - "Scan my watchlist for trading setups"
     - "Analyze markets in watchlist abc123 over the last day"
     """
+    if not 1 <= lookback_periods <= _MAX_CANDLES:
+        return _BAD_LOOKBACK
     if not watchlist_id:
         return (
             "# Market Scan Workflow\n\n"

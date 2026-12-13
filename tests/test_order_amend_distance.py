@@ -35,7 +35,7 @@ async def test_level_only_amend_of_a_distance_stop_is_refused(client, fake_app):
     with pytest.raises(ToolError) as exc:
         await _amend(client, level=91000.0)
     assert str(exc.value) == (
-        "INVALID_REQUEST: this order's stop is set as a distance (2000.0), which an amend would "
+        "INVALID_REQUEST: This order's stop is set as a distance (2000.0), which an amend would "
         "remove. Pass stop_distance again, or remove_stop=true."
     )
     fake_app.trading.amend_order.assert_not_awaited()
@@ -48,7 +48,7 @@ async def test_distance_take_profit_is_refused_when_only_the_stop_changes(client
     with pytest.raises(ToolError) as exc:
         await _amend(client, stop_level=87000.0)
     assert str(exc.value) == (
-        "INVALID_REQUEST: this order's take-profit is set as a distance (4000.0), which an amend "
+        "INVALID_REQUEST: This order's take-profit is set as a distance (4000.0), which an amend "
         "would remove. Pass profit_distance again, or remove_profit=true."
     )
     fake_app.trading.amend_order.assert_not_awaited()

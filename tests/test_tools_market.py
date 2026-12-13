@@ -89,5 +89,5 @@ async def test_market_search_needs_a_term_or_epics(client, fake_app, args):
 
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_market_search", args)
-    assert str(exc.value) == "INVALID_REQUEST: give search_term or epics."
+    assert str(exc.value) == "INVALID_REQUEST: Give search_term or epics."
     fake_app.markets.search.assert_not_awaited()

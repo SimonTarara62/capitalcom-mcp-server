@@ -64,7 +64,7 @@ async def test_login_switch_failure_propagates(client, fake_app):
 
 
 _PIN_MSG = (
-    "INVALID_REQUEST: this server is pinned to account A by CAP_DEFAULT_ACCOUNT_ID; "
+    "INVALID_REQUEST: This server is pinned to account A by CAP_DEFAULT_ACCOUNT_ID; "
     "switching to B would be undone by the next call. Change or unset "
     "CAP_DEFAULT_ACCOUNT_ID to use another account."
 )

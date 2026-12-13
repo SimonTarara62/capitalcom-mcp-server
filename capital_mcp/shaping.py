@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import re
+from decimal import Decimal
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -150,6 +151,35 @@ def setting_hint(message: str, *, in_bundle: bool, live: bool, scan: str | None 
     if not text.endswith((".", "!", "?")):
         text += "."
     return " ".join([text, *extra])
+
+
+_SMALL_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?[eE]-\d+(?!\w|\.\d)", re.ASCII)
+
+
+def plain_decimals(text: str) -> str:
+    """`text` with numbers such as 5e-05 written as plain decimals (0.00005)."""
+    return _SMALL_NUMBER.sub(lambda m: format(Decimal(m.group()), "f"), text)
+
+
+_EXCLUSIVE_SIDES = (
+    ("stop_level", "stop_distance"),
+    ("profit_level", "profit_distance"),
+)
+
+
+def require_exclusive_inputs(values: dict[str, Any]) -> None:
+    """Refuse a stop or take-profit level given together with a distance for the same side.
+
+    The wording is the SDK risk engine's `exclusive_inputs` preview check, so a preview and an
+    amend refuse the same input in the same words.
+    """
+    conflicts = [
+        f"{level} cannot be combined with {distance}; give only one."
+        for level, distance in _EXCLUSIVE_SIDES
+        if values.get(level) is not None and values.get(distance) is not None
+    ]
+    if conflicts:
+        raise ToolError(f"INVALID_REQUEST: {' '.join(conflicts)}")
 
 
 def require_changes(fields: dict[str, Any], *, tool: str) -> None:
