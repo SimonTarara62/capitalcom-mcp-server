@@ -46,6 +46,7 @@ _CODE_MEANINGS = {
     "STREAMING_DISABLED": "Live streaming is off (`CAP_WS_ENABLED` is false), so a `cap_stream_*` tool cannot open its WebSocket; returned as data with this `code`.",
     "SESSION_NOT_INITIALIZED": "There is no logged-in session yet (\"Not logged in\").",
     "AUTH_FAILED": "The broker answered 401 or 403, even after one automatic re-login on read requests.",
+    "RATE_LIMITED": "The broker's rate limit was reached (HTTP 429); nothing was sent again. Wait before trying again.",
     "RATE_LIMITED_LOCAL": "The local rate limiter could not grant a request slot in time; slow down and retry.",
     "BROKER_REJECTED": "Reserved by the SDK for broker rejections; these currently surface as `UPSTREAM_ERROR` with the HTTP status in the message.",
     "UPSTREAM_ERROR": "The Capital.com API returned an HTTP error response (including broker rejections, shown as `HTTP 4xx: ...`), or the request failed after its retries (timeouts included), or the WebSocket connection failed.",

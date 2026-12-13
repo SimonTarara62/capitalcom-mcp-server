@@ -16,6 +16,7 @@ The server surfaces these error types. The **safety-refusal** errors (`TradingDi
 | `EpicNotAllowedError` | Epic is not in the allowlist. |
 | `PreviewError` | Preview-related error. |
 | `RateLimitError` | Rate limit exceeded. |
+| `RateLimitedError` | The broker refused the request because a rate limit was reached. |
 | `RiskLimitError` | Risk limit exceeded. |
 | `SessionError` | Session-related error. |
 | `TradingDisabledError` | Trading is disabled. |
@@ -39,6 +40,7 @@ Errors from broker-backed tools reach the client as `<CODE>: <message>`, for exa
 | `AUTH_FAILED` | The broker answered 401 or 403, even after one automatic re-login on read requests. |
 | `STREAMING_DISABLED` | Live streaming is off (`CAP_WS_ENABLED` is false), so a `cap_stream_*` tool cannot open its WebSocket; returned as data with this `code`. |
 | `RATE_LIMITED_LOCAL` | The local rate limiter could not grant a request slot in time; slow down and retry. |
+| `RATE_LIMITED` | The broker's rate limit was reached (HTTP 429); nothing was sent again. Wait before trying again. |
 | `BROKER_REJECTED` | Reserved by the SDK for broker rejections; these currently surface as `UPSTREAM_ERROR` with the HTTP status in the message. |
 | `UPSTREAM_ERROR` | The Capital.com API returned an HTTP error response (including broker rejections, shown as `HTTP 4xx: ...`), or the request failed after its retries (timeouts included), or the WebSocket connection failed. |
 | `UPSTREAM_TIMEOUT` | Reserved by the SDK for an upstream timeout; request timeouts currently surface as `UPSTREAM_ERROR`. |

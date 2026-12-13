@@ -151,6 +151,12 @@ _HINTED_CODES = frozenset(
 )  # fmt: skip
 
 
+# Appended once to the SDK's text of a broker rate limit (RATE_LIMITED).
+_RATE_LIMITED_SENTENCE = (
+    "The broker's rate limit was reached. Nothing was sent again; wait before trying again."
+)
+
+
 def _check_scan(check: Any, message: Any) -> str:
     """The text a failed preview check contributes to the hint scan."""
     return _CALLER_TEXT_CHECKS.get(check, str(message))
@@ -177,6 +183,8 @@ def _error_message(exc: BaseException) -> str:
         return _hinted(exc.message, scan="CAP_ALLOWED_EPICS")
     if exc.code in _HINTED_CODES:
         return _hinted(exc.message)
+    if exc.code == ErrorCode.RATE_LIMITED:
+        return f"{exc.message} {_RATE_LIMITED_SENTENCE}"
     return exc.message
 
 
@@ -568,7 +576,8 @@ async def cap_market_search(
     """Find markets by name or keyword (e.g. "gold", "Apple"), or look up exact EPICs, and get
     the broker's market records, each with its EPIC and instrument name. Start here to get the
     EPIC that the other market and trading tools need, then use cap_market_get for dealing
-    rules. Give search_term or epics; with neither it is refused with INVALID_REQUEST. The
+    rules. Give search_term or epics (more than 50 EPICs are split into several requests); with
+    neither it is refused with INVALID_REQUEST. The
     search tool runs the same lookup for clients that require that name. Read-only."""
     if not (search_term and search_term.strip()) and not epics:
         raise ToolError("INVALID_REQUEST: give search_term or epics.")
@@ -1180,13 +1189,13 @@ async def cap_trade_execute_position(
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Place a real market order on the configured account from an unexpired, passing
-    cap_trade_preview_position preview. Needs confirm=true, trading on and room under the
-    open-position limit; dry-run blocks it. Allowlist, daily and size limits are checked again
-    with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes once by
-    default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
-    TIMEOUT is ambiguous: check cap_trade_positions_list before retrying. Returns dealReference,
-    the confirmation, the account and position_deal_id when a position opened."""
+    """Place a real market order from an unexpired, passing cap_trade_preview_position preview.
+    Needs confirm=true, trading on and room under the open-position limit; dry-run blocks it.
+    Limits and allowlist are re-checked (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes once
+    by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
+    TIMEOUT is ambiguous: check cap_trade_positions_list before retrying. RATE_LIMITED or
+    AUTH_FAILED: nothing was placed, the preview stays usable. Returns dealReference and the
+    confirmation."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():
@@ -1208,13 +1217,13 @@ async def cap_trade_execute_working_order(
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Place a real working order (pending LIMIT/STOP) on the configured account (demo or live)
-    from an unexpired, passing cap_trade_preview_working_order preview. Needs confirm=true and
-    trading on; dry-run blocks it. Allowlist, daily and working-order size limits are checked
-    again with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). By default a preview
-    executes once. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-    account. TIMEOUT is ambiguous: check cap_trade_orders_list before retrying. Returns
-    dealReference, the confirmation and the account marker."""
+    """Place a real working order (pending LIMIT/STOP) from an unexpired, passing
+    cap_trade_preview_working_order preview. Needs confirm=true and trading on; dry-run blocks
+    it. Limits and allowlist are re-checked (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes
+    once by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
+    account. TIMEOUT is ambiguous: check cap_trade_orders_list before retrying. RATE_LIMITED or
+    AUTH_FAILED: nothing was placed, the preview stays usable. Returns dealReference and the
+    confirmation."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():
@@ -1583,7 +1592,7 @@ async def cap_stream_prices(
     calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
     Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your
     client's tool timeout must exceed duration_s. For one current price use cap_market_get.
-    Read-only; errors are returned as data."""
+    Read-only; errors are returned as data. A dropped connection is re-established (up to 3 times); a session end can cut the stream short."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
@@ -1639,10 +1648,10 @@ async def cap_stream_candles(
 ) -> dict[str, Any]:
     """Stream live OHLC bars for up to 40 EPICs at one or more resolutions over a WebSocket and
     return them when the stream ends. Holds the call open for duration_s seconds (default 30,
-    max 600; make several calls for longer), keeps at most one bar per EPIC and resolution per update_interval_s
-    and returns the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
+    max 600), keeps at most one bar per EPIC and resolution per update_interval_s and returns
+    the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
     Live streaming); your client's tool timeout must exceed duration_s. For historical candles
-    use cap_market_prices. Read-only; errors come back in the result."""
+    use cap_market_prices. Read-only; errors come back in the result. A dropped connection is re-established (up to 3 times); a session end can cut the stream short."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
@@ -1722,12 +1731,12 @@ async def cap_stream_alerts(
     ] = False,
 ) -> dict[str, Any]:
     """Watch up to 40 EPICs over a WebSocket and report ticks whose mid price ((bid+offer)/2) is
-    at or above (ABOVE) or at or below (BELOW) each alert's level; a level already passed hits
-    on the first tick. Waits up to duration_s seconds (default 30, max 600); auto_close=true
-    returns once every alert has triggered. Returns at most 100 triggered_alerts (truncated=true
-    when more fired; alerts_triggered counts all). Monitoring only: it never trades. Needs
-    CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your client's tool
-    timeout must exceed duration_s. Errors are returned as data."""
+    at or above (ABOVE) or at or below (BELOW) each alert's level; a passed level hits on the
+    first tick. Waits up to duration_s seconds (default 30, max 600); auto_close=true ends
+    once all have fired. Returns up to 100 triggered_alerts (truncated=true when more).
+    Monitoring only. Needs CAP_WS_ENABLED=true (Claude Desktop extension: Live streaming); the
+    tool timeout must exceed duration_s. Errors come back as data. A dropped connection is
+    re-established (up to 3 times); a session end can cut the stream short."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not alerts:
@@ -1821,12 +1830,12 @@ async def cap_stream_portfolio(
     ] = 5.0,
 ) -> dict[str, Any]:
     """Watch all open positions over a WebSocket for duration_s seconds (default 30, max 600) and
-    return timestamped snapshots: the first at once, then at most one per update_interval_s as
+    return snapshots: the first at once, then at most one per update_interval_s as
     prices move (the last 20). Each has total_pnl and, per position, deal_id, epic, direction,
-    size, open_level, current_price (closing side), pnl (the broker's) and currency;
-    positions_monitored counts those open at the start; status no_positions when nothing is
-    open. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); the tool
-    timeout must exceed duration_s. Errors are returned as data."""
+    size, open_level, current_price, pnl and currency; positions_monitored counts
+    those open at the start; status no_positions when none. Needs CAP_WS_ENABLED=true; the tool
+    timeout must exceed duration_s. Errors come back as data. A dropped connection is
+    re-established (up to 3 times); a session end can cut the stream short."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     app = get_app()

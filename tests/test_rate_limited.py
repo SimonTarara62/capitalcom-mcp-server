@@ -1,0 +1,156 @@
+"""SDK 0.8.1: the broker's rate limit (RATE_LIMITED) and the invalid-key login failure."""
+
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from capital_cli.core.config import Config, reset_config, set_config
+from capital_cli.core.errors import ErrorCode, RateLimitedError, SessionError, UpstreamError
+from capital_cli.core.models import PreviewResult, RiskCheck
+from capital_cli.core.risk import RiskEngine, reset_risk_engine
+from fastmcp.exceptions import ToolError
+
+pytestmark = pytest.mark.asyncio
+
+SENTENCE = "The broker's rate limit was reached. Nothing was sent again; wait before trying again."
+KEY_MESSAGE = (
+    "Authentication failed: 401 (error.invalid.api.key). The API key does not exist or is "
+    "paused. A rejected key is not checked again for up to a minute, so wait before logging "
+    "in again."
+)
+
+
+def _limited() -> RateLimitedError:
+    return RateLimitedError(
+        "Too many requests: 429", status_code=429, broker_error_code="error.too-many.requests"
+    )
+
+
+async def test_read_tool_reports_rate_limited_with_one_appended_sentence(client, fake_app):
+    fake_app.markets.search.side_effect = _limited()
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_market_search", {"search_term": "gold"})
+    assert str(exc.value) == f"RATE_LIMITED: Too many requests: 429 {SENTENCE}"
+    assert str(exc.value).count(SENTENCE) == 1
+
+
+async def test_execute_position_rate_limited_awaits_the_sdk_once(client, fake_app):
+    fake_app.trading.execute_position.side_effect = _limited()
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
+    assert str(exc.value).startswith("RATE_LIMITED: Too many requests: 429 ")
+    assert str(exc.value).endswith(SENTENCE)
+    assert fake_app.trading.execute_position.await_count == 1
+
+
+async def test_rate_limited_in_the_bundle_keeps_one_sentence_and_no_form_hint(
+    client, fake_app, monkeypatch
+):
+    from capital_mcp.shaping import BUNDLE_MARKER
+
+    monkeypatch.setenv(BUNDLE_MARKER, "1")
+    fake_app.markets.search.side_effect = _limited()
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_market_search", {"search_term": "gold"})
+    assert str(exc.value) == f"RATE_LIMITED: Too many requests: 429 {SENTENCE}"
+
+
+async def test_a_plain_upstream_error_gets_no_rate_limit_sentence(client, fake_app):
+    fake_app.markets.search.side_effect = UpstreamError("Bad gateway", status_code=502)
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_market_search", {"search_term": "gold"})
+    assert "rate limit" not in str(exc.value)
+
+
+async def test_invalid_api_key_login_surfaces_as_auth_failed_with_the_sdk_text(client, fake_app):
+    fake_app.markets.search.side_effect = SessionError(
+        KEY_MESSAGE,
+        code=ErrorCode.AUTH_FAILED,
+        details={"status_code": 401, "broker_error_code": "error.invalid.api.key"},
+    )
+    with pytest.raises(ToolError) as exc:
+        await client.call_tool("cap_market_search", {"search_term": "gold"})
+    assert str(exc.value) == f"AUTH_FAILED: {KEY_MESSAGE}"
+    assert "planted" not in str(exc.value)
+
+
+_STREAMS = [
+    ("cap_stream_prices", {"epics": ["GOLD"]}, "prices"),
+    ("cap_stream_candles", {"epics": ["GOLD"], "resolutions": ["MINUTE"]}, "candles"),
+    ("cap_stream_alerts", {"alerts": {"GOLD": {"level": 1.0, "direction": "ABOVE"}}}, "prices"),
+    ("cap_stream_portfolio", {}, "portfolio_snapshots"),
+]
+
+
+@pytest.mark.parametrize(("tool", "args", "method"), _STREAMS)
+async def test_stream_tools_return_rate_limited_as_data(client, fake_app, tool, args, method):
+    def factory(*a, **kw):
+        async def gen():
+            raise _limited()
+            yield  # pragma: no cover
+
+        return gen()
+
+    setattr(fake_app.stream, method, factory)
+    result = await client.call_tool(tool, args)
+    assert result.data["code"] == "RATE_LIMITED"
+    assert "error" in result.data
+
+
+async def test_rate_limited_is_in_the_frozen_list_and_snapshot():
+    import json
+    import pathlib
+
+    from capital_mcp.error_codes import all_error_codes
+
+    snap = json.loads(
+        (pathlib.Path(__file__).parent / "snapshots" / "error_codes.json").read_text()
+    )
+    assert "RATE_LIMITED" in all_error_codes()
+    assert "RATE_LIMITED" in snap
+
+
+# --- what happens to the preview when execute fails before the order is accepted -------------
+
+
+@pytest.fixture
+def _engine():
+    set_config(
+        Config(
+            _env_file=None, cap_api_key="k", cap_identifier="i", cap_api_password="p",
+            cap_allow_trading=True, cap_allowed_epics="ALL",
+        )  # fmt: skip
+    )
+    reset_risk_engine()
+    yield RiskEngine()
+    reset_config()
+    reset_risk_engine()
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        _limited(),
+        SessionError(KEY_MESSAGE, code=ErrorCode.AUTH_FAILED, details={"status_code": 401}),
+    ],
+    ids=["RATE_LIMITED", "AUTH_FAILED"],
+)
+async def test_preview_stays_reusable_after_a_refused_order_post(_engine, monkeypatch, failure):
+    """Default CAP_PREVIEW_REUSE=block: a POST the broker certainly did not accept releases
+    the claim, so the same preview can be executed again."""
+    from capital_cli.services import trading
+
+    preview = PreviewResult(
+        normalized_request={"epic": "GOLD", "direction": "BUY", "size": 0.5},
+        checks=[RiskCheck(check="size", passed=True, message="ok")],
+        all_checks_passed=True,
+        account_id="TEST123",
+    )
+    _engine.state.save_preview(preview)
+    client = SimpleNamespace(post=AsyncMock(side_effect=failure))
+    monkeypatch.setattr(trading, "get_client", lambda: client)
+
+    with pytest.raises(type(failure)):
+        await trading._submit_claimed_order(_engine, preview.preview_id, "/positions", {})
+    # Claimable again: no PREVIEW_ALREADY_USED.
+    _engine.claim_preview(preview.preview_id)
