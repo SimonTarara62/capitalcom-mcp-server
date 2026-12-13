@@ -29,11 +29,18 @@ for you.
   the execute call would be refused for it. The check is skipped, with a note,
   if the positions cannot be read; the limit is still checked at execute.
 - **Execute errors say whether the order was sent.** When an error came after
-  the broker accepted the order, the message says it was sent and points to
-  `cap_trade_positions_list` and `cap_trade_orders_list`. When the server cannot
-  know (the order request itself failed ambiguously, for example by timeout; the
-  preview state cannot be read; or `CAP_PREVIEW_REUSE=allow`), it says the order
-  "may have been sent".
+  the broker accepted the order, the message ends with "The order was sent
+  before this error. Do not send it again; check cap_trade_positions_list and
+  cap_trade_orders_list." When the server cannot know (the order request itself
+  failed ambiguously, for example by timeout; the preview state cannot be read;
+  or `CAP_PREVIEW_REUSE=allow`, where every error except a refusal made before
+  sending counts), it ends with "The order may have been sent before this
+  error. Do not send it again before checking cap_trade_positions_list and
+  cap_trade_orders_list."
+- **An unexpected error on the order request is coded.** A broken connection or
+  an unreadable answer to the order request (not a timeout) used to reach the
+  client as an uncoded error with no warning. It is now `INTERNAL_ERROR` with
+  the may-have-been-sent sentence, unless the order was certainly not sent.
 - **Amend tools refuse a level together with a distance on the same side**
   (`stop_level` with `stop_distance`, `profit_level` with `profit_distance`)
   with `INVALID_REQUEST`, before anything is sent.
@@ -41,22 +48,31 @@ for you.
   `cap_account_history_transactions`.
 - **Prompts: a word where a number is expected** (for example `duration_minutes`
   or `lookback_periods`) gives `INVALID_REQUEST: <argument> must be a number, for
-  example 30.` instead of a validation-library message.
+  example <n>.` instead of a validation-library message. The example is 30 for
+  minutes or a duration, 1 for a percentage and 100 for a count such as
+  `lookback_periods`.
+- **`market_scan` refuses `lookback_periods` outside 1–1000** and asks for a
+  value such as `lookback_periods=24`, instead of building a scan that
+  `cap_market_prices` would refuse.
 - **Small numbers print as plain decimals** in error and check messages
   (`0.00005`, not `5e-05`).
 
 ### Added
-- **Error code `RATE_LIMITED`** (the broker's HTTP 429). For read tools nothing
-  was sent again. For `cap_trade_positions_close`, `cap_trade_orders_cancel` and
-  the two amend tools the request may already have been processed: check
-  positions and orders before repeating it. For execute, the message says when
-  the order was sent. The stream tools return it as `code` in their error data.
+- **Error code `RATE_LIMITED`** (the broker's HTTP 429). The message says "The
+  broker's rate limit was reached." once, then one sentence for the call. Read
+  tools: "Nothing was sent again; wait before trying again."
+  `cap_trade_positions_close`, `cap_trade_orders_cancel` and the two amend
+  tools: "The request may already have been processed; check
+  cap_trade_positions_list and cap_trade_orders_list before repeating it."
+  Execute: the order-sent or may-have-been-sent sentence above, or the read-tool
+  sentence when the order was certainly not sent. The stream tools return it as
+  `code` in their error data, with the read-tool sentence.
 - **`AUTH_FAILED` carries the broker's code**: `error.invalid.api.key` (the API
   key is missing or paused; the broker does not check it again for up to a
   minute) or `error.invalid.details` (wrong identifier or password).
 - **`cap_account_history_transactions` returns `truncated` and
   `oldest_returned`.** The broker returns at most 100 rows per query;
-  `truncated: true` means older rows were cut, and `oldest_returned` is the
+  `truncated: true` means older rows may have been cut, and `oldest_returned` is the
   oldest row's date. Narrow the dates to see more. The existing keys are
   unchanged.
 

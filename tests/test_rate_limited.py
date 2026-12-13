@@ -199,3 +199,16 @@ async def test_preview_stays_reusable_after_a_refused_order_post(
     assert "sent before" not in str(exc.value)
     # Claimable again: no PREVIEW_ALREADY_USED.
     _engine.claim_preview(pid)
+
+
+async def test_error_reference_quotes_the_final_0_9_1_sentences():
+    import pathlib
+
+    from tests.test_execute_sent import MAYBE_SENT as EXEC_MAYBE
+    from tests.test_execute_sent import NOT_SENT, PROCESSED, SENT
+
+    root = pathlib.Path(__file__).resolve().parents[1]
+    gen = (root / "scripts" / "gen_wiki.py").read_text(encoding="utf-8")
+    for sentence in (NOT_SENT, SENT, EXEC_MAYBE, PROCESSED):
+        assert sentence in gen, sentence
+    assert "Wait before trying again. Read tools" not in gen

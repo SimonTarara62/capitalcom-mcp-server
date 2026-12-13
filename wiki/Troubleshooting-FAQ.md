@@ -123,7 +123,9 @@ client, a script, a second copy of the server). Order creation is limited to
 1000 per hour, and amending a pending order counts. Otherwise the limit is 10
 requests per second per endpoint. Wait, then try again. After a close, cancel
 or amend, check `cap_trade_positions_list` / `cap_trade_orders_list` first: the
-request may already have been processed.
+request may already have been processed. After an execute, read the end of the
+message: if it says the order was or may have been sent, do not send it again
+before checking the same two lists.
 
 ## `INTERNAL_ERROR: State file is locked`
 

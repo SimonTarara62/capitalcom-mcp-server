@@ -47,7 +47,8 @@ cap_account_history_transactions. Read-only.
 Get the account's money movements: deposits, withdrawals, realised trade P&L, overnight
 fees and other cash transactions. Covers the last 600 seconds by default; widen it with
 last_period or from_date/to_date and filter with type. At most 100 rows come back, newest
-first; truncated=true (with oldest_returned) means older ones were cut: narrow the dates.
+first; truncated=true (with oldest_returned) means older rows may have been cut (the broker
+returns at most 100 rows per query): narrow the dates.
 For a log of positions and orders use cap_account_history_activity. Read-only.
 
 | Parameter | Type | Required | Default | Description |
@@ -286,12 +287,12 @@ account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response plus active_accou
 **Stream price alerts** · Read-only
 
 Watch up to 40 EPICs over a WebSocket and report ticks whose mid price ((bid+offer)/2) is
-at or above (ABOVE) or at or below (BELOW) each alert's level; a passed level hits on the
-first tick. Waits up to duration_s seconds (default 30, max 600); auto_close=true ends
+at or above (ABOVE) or at or below (BELOW) each alert's level; a passed level hits at
+once. Waits up to duration_s seconds (default 30, max 600); auto_close=true ends
 once all have fired. Returns up to 100 triggered_alerts (truncated=true when more).
 Monitoring only. Needs CAP_WS_ENABLED=true (Claude Desktop extension: Live streaming); the
-tool timeout must exceed duration_s. Errors come back as data. A dropped connection is
-re-established (up to 3 times); a session end can cut the stream short.
+tool timeout must exceed duration_s. Errors come back as data. Up to 3 reconnects after a
+drop (on a new session if the session ended); updates during the gap are lost.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -308,8 +309,8 @@ return them when the stream ends. Holds the call open for duration_s seconds (de
 max 600), keeps at most one bar per EPIC and resolution per update_interval_s and returns
 the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
 Live streaming); your client's tool timeout must exceed duration_s. For historical candles
-use cap_market_prices. Read-only; errors come back in the result. A dropped connection is re-established (up to 3
-times); a session end can cut the stream short.
+use cap_market_prices. Read-only; errors come back as data. Up to 3 reconnects after a
+drop (on a new session if the session ended); updates during the gap are lost.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -328,8 +329,8 @@ return snapshots: the first at once, then at most one per update_interval_s as
 prices move (the last 20). Each has total_pnl and, per position, deal_id, epic, direction,
 size, open_level, current_price, pnl and currency; positions_monitored counts
 those open at the start; status no_positions when none. Needs CAP_WS_ENABLED=true; the tool
-timeout must exceed duration_s. Errors come back as data. A dropped connection is
-re-established (up to 3 times); a session end can cut the stream short.
+timeout must exceed duration_s. Errors come back as data. Up to 3 reconnects after a drop
+(on a new session if the session ended); updates during the gap are lost.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -345,8 +346,8 @@ stream ends. Holds the call open for duration_s seconds (default 30, max 600; ma
 calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
 Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your
 client's tool timeout must exceed duration_s. For one current price use cap_market_get.
-Read-only; errors are returned as data. A dropped connection is re-established (up to 3
-times); a session end can cut the stream short.
+Read-only; errors are returned as data. Up to 3 reconnects after a drop (on a new session
+if the session ended); updates during the gap are lost.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -394,8 +395,9 @@ Step 2: place a real market order from a passing cap_trade_preview_position prev
 Needs confirm=true, trading on, room under the open-position limit. Daily and size limits
 and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once by
 default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
-TIMEOUT is ambiguous: check cap_trade_positions_list. RATE_LIMITED/AUTH_FAILED: if the
-message says the order was or may have been sent, reconcile as for TIMEOUT, else not placed. Returns dealReference, confirmation, account, position_deal_id.
+TIMEOUT is ambiguous: check cap_trade_positions_list. An error saying the order was or may
+have been sent: do not send it again; check positions and orders. Other errors: not placed.
+Returns dealReference, confirmation, account, position_deal_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -412,9 +414,9 @@ Step 2: place a real working order (LIMIT/STOP) from a passing
 cap_trade_preview_working_order preview. Needs confirm=true and trading on. Daily and size
 limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once
 by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-account. TIMEOUT is ambiguous: check cap_trade_orders_list. RATE_LIMITED/AUTH_FAILED: if
-the message says the order was or may have been sent, reconcile as for TIMEOUT, else
-not placed (preview usable). Returns dealReference, confirmation and the account marker.
+account. TIMEOUT is ambiguous: check cap_trade_orders_list. An error saying the order was
+or may have been sent: do not send it again; check positions and orders. Other errors: not
+placed (preview usable). Returns dealReference, confirmation and the account marker.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
