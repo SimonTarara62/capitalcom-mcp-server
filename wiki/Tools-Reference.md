@@ -308,7 +308,8 @@ return them when the stream ends. Holds the call open for duration_s seconds (de
 max 600), keeps at most one bar per EPIC and resolution per update_interval_s and returns
 the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
 Live streaming); your client's tool timeout must exceed duration_s. For historical candles
-use cap_market_prices. Read-only; errors come back in the result. A dropped connection is re-established (up to 3 times); a session end can cut the stream short.
+use cap_market_prices. Read-only; errors come back in the result. A dropped connection is re-established (up to 3
+times); a session end can cut the stream short.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -344,7 +345,8 @@ stream ends. Holds the call open for duration_s seconds (default 30, max 600; ma
 calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
 Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your
 client's tool timeout must exceed duration_s. For one current price use cap_market_get.
-Read-only; errors are returned as data. A dropped connection is re-established (up to 3 times); a session end can cut the stream short.
+Read-only; errors are returned as data. A dropped connection is re-established (up to 3
+times); a session end can cut the stream short.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -388,13 +390,13 @@ use cap_trade_confirm_get. Read-only.
 
 **Execute previewed position** · Changes state (destructive)
 
-Place a real market order from an unexpired, passing cap_trade_preview_position preview.
-Needs confirm=true, trading on and room under the open-position limit; dry-run blocks it.
-Limits and allowlist are re-checked (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes once
-by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
-TIMEOUT is ambiguous: check cap_trade_positions_list before retrying. RATE_LIMITED or
-AUTH_FAILED: nothing was placed, the preview stays usable. Returns dealReference and the
-confirmation.
+Step 2: place a real market order from a passing cap_trade_preview_position
+preview. Needs confirm=true, trading on, room under the open-position limit. Daily and
+size limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). Executes
+once by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
+account. TIMEOUT is ambiguous: check cap_trade_positions_list. RATE_LIMITED/AUTH_FAILED
+before sending: not placed, preview usable; if the message says the order was sent,
+reconcile as for TIMEOUT. Returns dealReference, confirmation, account, position_deal_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -407,13 +409,13 @@ confirmation.
 
 **Execute previewed working order** · Changes state (destructive)
 
-Place a real working order (pending LIMIT/STOP) from an unexpired, passing
-cap_trade_preview_working_order preview. Needs confirm=true and trading on; dry-run blocks
-it. Limits and allowlist are re-checked (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes
-once by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-account. TIMEOUT is ambiguous: check cap_trade_orders_list before retrying. RATE_LIMITED or
-AUTH_FAILED: nothing was placed, the preview stays usable. Returns dealReference and the
-confirmation.
+Step 2: place a real working order (LIMIT/STOP) from a passing
+cap_trade_preview_working_order preview. Needs confirm=true and trading on. Daily and size
+limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). Executes once
+by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
+account. TIMEOUT is ambiguous: check cap_trade_orders_list. RATE_LIMITED or AUTH_FAILED
+before sending: not placed, preview usable; if the message says the order was sent,
+reconcile as for TIMEOUT. Returns dealReference, confirmation and the account marker.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

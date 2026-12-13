@@ -62,7 +62,14 @@ async def test_a_plain_upstream_error_gets_no_rate_limit_sentence(client, fake_a
     assert "rate limit" not in str(exc.value)
 
 
-async def test_invalid_api_key_login_surfaces_as_auth_failed_with_the_sdk_text(client, fake_app):
+async def test_invalid_api_key_login_surfaces_as_auth_failed_with_the_sdk_text(
+    client, fake_app, monkeypatch
+):
+    creds = {
+        "CAP_API_KEY": "key-secret-1", "CAP_IDENTIFIER": "id-secret-2", "CAP_API_PASSWORD": "pw-secret-3",
+    }  # fmt: skip
+    for name, value in creds.items():
+        monkeypatch.setenv(name, value)
     fake_app.markets.search.side_effect = SessionError(
         KEY_MESSAGE,
         code=ErrorCode.AUTH_FAILED,
@@ -71,7 +78,8 @@ async def test_invalid_api_key_login_surfaces_as_auth_failed_with_the_sdk_text(c
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_market_search", {"search_term": "gold"})
     assert str(exc.value) == f"AUTH_FAILED: {KEY_MESSAGE}"
-    assert "planted" not in str(exc.value)
+    for value in creds.values():
+        assert value not in str(exc.value)
 
 
 _STREAMS = [

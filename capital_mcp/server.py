@@ -159,6 +159,20 @@ _RATE_LIMITED_SENTENCE = (
     "The broker's rate limit was reached. Nothing was sent again; wait before trying again."
 )
 
+# Appended when the execute error arrived after the order had been sent to the broker.
+_ORDER_SENT_SENTENCE = (
+    "The order was sent before this error. Check cap_trade_positions_list and "
+    "cap_trade_orders_list before trying again."
+)
+# For close/cancel/amend, where a rate limit may have refused the request or only its
+# confirmation poll: the server cannot tell which.
+_MAY_BE_PROCESSED_SENTENCE = (
+    "The broker's rate limit was reached. The request may already have been processed; check "
+    "cap_trade_positions_list and cap_trade_orders_list before repeating it."
+)
+_SENT_MARK = "mcp_order_sent"
+_AMBIGUOUS_MARK = "mcp_request_may_be_processed"
+
 
 def _check_scan(check: Any, message: Any) -> str:
     """The text a failed preview check contributes to the hint scan."""
@@ -176,6 +190,13 @@ def _error_message(exc: BaseException) -> str:
 
 
 def _sdk_error_message(exc: BaseException) -> str:
+    text = _sdk_text(exc)
+    if getattr(exc, _SENT_MARK, False):
+        text = f"{text} {_ORDER_SENT_SENTENCE}"
+    return text
+
+
+def _sdk_text(exc: BaseException) -> str:
     if not isinstance(exc, CapitalCLIError):
         return str(exc)
     if exc.code == ErrorCode.PREVIEW_CHECKS_FAILED:
@@ -191,7 +212,11 @@ def _sdk_error_message(exc: BaseException) -> str:
     if exc.code in _HINTED_CODES:
         return _hinted(exc.message)
     if exc.code == ErrorCode.RATE_LIMITED:
-        return f"{exc.message} {_RATE_LIMITED_SENTENCE}"
+        sentence = (
+            _MAY_BE_PROCESSED_SENTENCE if getattr(exc, _AMBIGUOUS_MARK, False)
+            else _RATE_LIMITED_SENTENCE
+        )
+        return f"{exc.message} {sentence}"
     return exc.message
 
 
@@ -1298,6 +1323,53 @@ def _recheck_preview_limits(app: Any, preview_id: str, *, confirm: bool, working
 _EXECUTE_LOCK: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
 
 
+def _preview_consumed(preview_id: str) -> bool | None:
+    """Whether the SDK has the preview recorded as executed; None when it cannot be read."""
+    try:
+        # The stored record, read without side effects (get_preview deletes an expired one).
+        stored = _risk_engine().state.load_preview(preview_id)
+        return None if stored is None else stored.executed_at is not None
+    except Exception:  # noqa: BLE001 - an unreadable store: unknown
+        return None
+
+
+async def _execute_marked(call: Any, preview_id: str) -> Any:
+    """Run an SDK execute; an SDK error that arrives after the order was sent says so.
+
+    The SDK claims the preview right before the order POST and releases the claim only when
+    the broker certainly did not take the order. So a preview that was free before the call
+    and is consumed after it means the order is at the broker (the error came from the
+    confirmation poll). When the preview was not free or not readable beforehand, the SDK
+    refused before sending and nothing is added. With CAP_PREVIEW_REUSE=allow no claim is
+    recorded: an upstream or session error is then treated as sent (the safe reading).
+    """
+    before = _preview_consumed(preview_id)
+    try:
+        return await call()
+    except CapitalCLIError as exc:
+        if before is False and _was_sent(exc, preview_id):
+            setattr(exc, _SENT_MARK, True)
+        raise
+
+
+def _was_sent(exc: CapitalCLIError, preview_id: str) -> bool:
+    consumed = _preview_consumed(preview_id)
+    if consumed is not None and getattr(_risk_engine().config, "preview_single_use", True):
+        return consumed
+    from capital_cli.core.errors import SessionError, UpstreamError
+
+    return isinstance(exc, UpstreamError | SessionError)
+
+
+async def _ambiguous(call: Any) -> Any:
+    """Run a close/cancel/amend; an SDK error is marked as possibly processed by the broker."""
+    try:
+        return await call()
+    except CapitalCLIError as exc:
+        setattr(exc, _AMBIGUOUS_MARK, True)
+        raise
+
+
 def _execute_lock() -> asyncio.Lock:
     """The one lock that serialises executes in this process, made for the running loop.
 
@@ -1322,19 +1394,22 @@ async def cap_trade_execute_position(
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Place a real market order from an unexpired, passing cap_trade_preview_position preview.
-    Needs confirm=true, trading on and room under the open-position limit; dry-run blocks it.
-    Limits and allowlist are re-checked (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes once
-    by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
-    TIMEOUT is ambiguous: check cap_trade_positions_list before retrying. RATE_LIMITED or
-    AUTH_FAILED: nothing was placed, the preview stays usable. Returns dealReference and the
-    confirmation."""
+    """Step 2: place a real market order from a passing cap_trade_preview_position
+    preview. Needs confirm=true, trading on, room under the open-position limit. Daily and
+    size limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). Executes
+    once by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
+    account. TIMEOUT is ambiguous: check cap_trade_positions_list. RATE_LIMITED/AUTH_FAILED
+    before sending: not placed, preview usable; if the message says the order was sent,
+    reconcile as for TIMEOUT. Returns dealReference, confirmation, account, position_deal_id."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():
         _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=False)
-        result = await app.trading.execute_position(
-            preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        result = await _execute_marked(
+            lambda: app.trading.execute_position(
+                preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+            ),
+            preview_id,
         )
     if (deal_id := position_deal_id(result)) is not None and "position_deal_id" not in result:
         result = {**result, "position_deal_id": deal_id}
@@ -1350,19 +1425,22 @@ async def cap_trade_execute_working_order(
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Place a real working order (pending LIMIT/STOP) from an unexpired, passing
-    cap_trade_preview_working_order preview. Needs confirm=true and trading on; dry-run blocks
-    it. Limits and allowlist are re-checked (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes
-    once by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-    account. TIMEOUT is ambiguous: check cap_trade_orders_list before retrying. RATE_LIMITED or
-    AUTH_FAILED: nothing was placed, the preview stays usable. Returns dealReference and the
-    confirmation."""
+    """Step 2: place a real working order (LIMIT/STOP) from a passing
+    cap_trade_preview_working_order preview. Needs confirm=true and trading on. Daily and size
+    limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). Executes once
+    by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
+    account. TIMEOUT is ambiguous: check cap_trade_orders_list. RATE_LIMITED or AUTH_FAILED
+    before sending: not placed, preview usable; if the message says the order was sent,
+    reconcile as for TIMEOUT. Returns dealReference, confirmation and the account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():
         _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=True)
-        result = await app.trading.execute_working_order(
-            preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        result = await _execute_marked(
+            lambda: app.trading.execute_working_order(
+                preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+            ),
+            preview_id,
         )
     return _marked(result, placed=True)
 
@@ -1381,8 +1459,10 @@ async def cap_trade_positions_close(
     cap_trade_positions_list before retrying. The result names the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    result = await app.trading.close_position(
-        deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+    result = await _ambiguous(
+        lambda: app.trading.close_position(
+            deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        )
     )
     return _marked(result, placed=True)
 
@@ -1401,8 +1481,10 @@ async def cap_trade_orders_cancel(
     the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    result = await app.trading.cancel_order(
-        deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+    result = await _ambiguous(
+        lambda: app.trading.cancel_order(
+            deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        )
     )
     return _marked(result, placed=True)
 
@@ -1498,14 +1580,16 @@ async def cap_trade_positions_amend(
         body["guaranteedStop"] = guaranteed_stop
     if trailing_stop is not None:
         body["trailingStop"] = trailing_stop
-    result = await app.trading.amend_position(
-        deal_id,
-        body=body,
-        confirm=confirm,
-        wait=wait_for_confirm,
-        timeout_s=timeout_s,
-        remove_stop=remove_stop,
-        remove_profit=remove_profit,
+    result = await _ambiguous(
+        lambda: app.trading.amend_position(
+            deal_id,
+            body=body,
+            confirm=confirm,
+            wait=wait_for_confirm,
+            timeout_s=timeout_s,
+            remove_stop=remove_stop,
+            remove_profit=remove_profit,
+        )
     )
     return _marked(result, placed=True)
 
@@ -1628,14 +1712,16 @@ async def cap_trade_orders_amend(
     await _refuse_dropped_order_distances(
         app, deal_id, body=body, confirm=confirm, remove_stop=remove_stop, remove_profit=remove_profit
     )
-    result = await app.trading.amend_order(
-        deal_id,
-        body=body,
-        confirm=confirm,
-        wait=wait_for_confirm,
-        timeout_s=timeout_s,
-        remove_stop=remove_stop,
-        remove_profit=remove_profit,
+    result = await _ambiguous(
+        lambda: app.trading.amend_order(
+            deal_id,
+            body=body,
+            confirm=confirm,
+            wait=wait_for_confirm,
+            timeout_s=timeout_s,
+            remove_stop=remove_stop,
+            remove_profit=remove_profit,
+        )
     )
     return _marked(result, placed=True)
 
@@ -1733,7 +1819,8 @@ async def cap_stream_prices(
     calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
     Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your
     client's tool timeout must exceed duration_s. For one current price use cap_market_get.
-    Read-only; errors are returned as data. A dropped connection is re-established (up to 3 times); a session end can cut the stream short."""
+    Read-only; errors are returned as data. A dropped connection is re-established (up to 3
+    times); a session end can cut the stream short."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
@@ -1792,7 +1879,8 @@ async def cap_stream_candles(
     max 600), keeps at most one bar per EPIC and resolution per update_interval_s and returns
     the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
     Live streaming); your client's tool timeout must exceed duration_s. For historical candles
-    use cap_market_prices. Read-only; errors come back in the result. A dropped connection is re-established (up to 3 times); a session end can cut the stream short."""
+    use cap_market_prices. Read-only; errors come back in the result. A dropped connection is re-established (up to 3
+    times); a session end can cut the stream short."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
