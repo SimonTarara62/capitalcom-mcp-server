@@ -31,6 +31,7 @@ from pydantic import BeforeValidator, Field, ValidationError
 
 from . import __version__
 from .context import get_app, lifespan
+from .error_codes import all_error_codes
 from .serialization import preview_to_dict
 from .shaping import (
     BUNDLE_MARKER,
@@ -154,26 +155,30 @@ _HINTED_CODES = frozenset(
 )  # fmt: skip
 
 
-# Appended once to the SDK's text of a broker rate limit (RATE_LIMITED).
-_RATE_LIMITED_SENTENCE = (
-    "The broker's rate limit was reached. Nothing was sent again; wait before trying again."
-)
+# A broker rate limit (RATE_LIMITED) reads: the SDK's text up to and including this sentence
+# (added once when the SDK's text lacks it), then exactly one sentence that fits the call. The
+# SDK's own closing "Wait before sending the request again." is dropped: the order sentences
+# say what to do instead.
+_RATE_LIMIT_REACHED = "The broker's rate limit was reached."
+_SDK_RATE_LIMIT_WAIT = "Wait before sending the request again."
+# Read tools, and any call known not to have been sent.
+_RATE_LIMITED_SENTENCE = "Nothing was sent again; wait before trying again."
 
 # Appended when the execute error arrived after the order had been sent to the broker.
 _ORDER_SENT_SENTENCE = (
-    "The order was sent before this error. Check cap_trade_positions_list and "
-    "cap_trade_orders_list before trying again."
+    "The order was sent before this error. Do not send it again; check "
+    "cap_trade_positions_list and cap_trade_orders_list."
 )
 # For close/cancel/amend, where a rate limit may have refused the request or only its
 # confirmation poll: the server cannot tell which.
 _MAY_BE_PROCESSED_SENTENCE = (
-    "The broker's rate limit was reached. The request may already have been processed; check "
-    "cap_trade_positions_list and cap_trade_orders_list before repeating it."
+    "The request may already have been processed; check cap_trade_positions_list and "
+    "cap_trade_orders_list before repeating it."
 )
-# For an execute whose preview does not prove it (CAP_PREVIEW_REUSE=allow records no claim).
+# For an execute whose order may or may not have reached the broker.
 _ORDER_MAYBE_SENT_SENTENCE = (
-    "The order may have been sent before this error. Check cap_trade_positions_list and "
-    "cap_trade_orders_list before trying again."
+    "The order may have been sent before this error. Do not send it again before checking "
+    "cap_trade_positions_list and cap_trade_orders_list."
 )
 _SENT_MARK = "mcp_order_sent"  # True: proven by a consumed preview; "maybe": cannot be known
 _AMBIGUOUS_MARK = "mcp_request_may_be_processed"
@@ -195,10 +200,24 @@ def _error_message(exc: BaseException) -> str:
 
 
 def _sdk_error_message(exc: BaseException) -> str:
+    # The appended sentences come after _sdk_text, so they are never scanned for a hint.
     text = _sdk_text(exc)
     sent = getattr(exc, _SENT_MARK, False)
     if sent:
-        text = f"{text} {_ORDER_SENT_SENTENCE if sent is True else _ORDER_MAYBE_SENT_SENTENCE}"
+        return f"{text} {_ORDER_SENT_SENTENCE if sent is True else _ORDER_MAYBE_SENT_SENTENCE}"
+    if isinstance(exc, CapitalCLIError) and exc.code == ErrorCode.RATE_LIMITED:
+        processed = getattr(exc, _AMBIGUOUS_MARK, False)
+        return f"{text} {_MAY_BE_PROCESSED_SENTENCE if processed else _RATE_LIMITED_SENTENCE}"
+    return text
+
+
+def _rate_limited_text(message: str) -> str:
+    """The SDK's rate-limit text, ending with the rate-limit sentence (said once)."""
+    text = message.strip()
+    if text.endswith(_SDK_RATE_LIMIT_WAIT):
+        text = text[: -len(_SDK_RATE_LIMIT_WAIT)].rstrip()
+    if _RATE_LIMIT_REACHED not in text:
+        text = f"{text} {_RATE_LIMIT_REACHED}"
     return text
 
 
@@ -218,11 +237,7 @@ def _sdk_text(exc: BaseException) -> str:
     if exc.code in _HINTED_CODES:
         return _hinted(exc.message)
     if exc.code == ErrorCode.RATE_LIMITED:
-        sentence = (
-            _MAY_BE_PROCESSED_SENTENCE if getattr(exc, _AMBIGUOUS_MARK, False)
-            else _RATE_LIMITED_SENTENCE
-        )
-        return f"{exc.message} {sentence}"
+        return _rate_limited_text(exc.message)
     return exc.message
 
 
@@ -1346,7 +1361,7 @@ def _stored_preview(preview_id: str) -> Any:
 
 
 async def _execute_marked(call: Any, preview_id: str) -> Any:
-    """Run an SDK execute; an SDK error that may have come after the order was sent says so.
+    """Run an SDK execute; an error that may have come after the order was sent says so.
 
     The SDK claims the preview right before the order POST and releases the claim only when
     the broker certainly did not take the order; it stores the deal reference only after the
@@ -1354,8 +1369,13 @@ async def _execute_marked(call: Any, preview_id: str) -> Any:
     the broker accepted the order (the error came from the confirmation poll): the message says
     it was sent. Claimed without a deal reference means the POST failed ambiguously (timeout,
     network, 5xx): it "may have been sent". Where the preview cannot tell (not readable before
-    the call, or CAP_PREVIEW_REUSE=allow records no claim) an upstream or session error is also
-    "may have been sent". PREVIEW_ALREADY_USED never gets a sentence.
+    the call) an upstream or session error is also "may have been sent"; with
+    CAP_PREVIEW_REUSE=allow (no claim recorded) every error except a known pre-send refusal
+    is. PREVIEW_ALREADY_USED never gets a sentence.
+
+    An exception that is not an SDK error (a raw network error or a non-JSON body on the POST)
+    becomes INTERNAL_ERROR with the sentence, unless the order was certainly not sent; then it
+    propagates unchanged. Cancellation is never caught.
     """
     before = _stored_preview(preview_id)
     try:
@@ -1364,21 +1384,55 @@ async def _execute_marked(call: Any, preview_id: str) -> Any:
         if sent := _was_sent(exc, preview_id, before):
             setattr(exc, _SENT_MARK, sent)
         raise
+    except Exception as exc:
+        if not (sent := _was_sent(exc, preview_id, before)):
+            raise
+        error = CapitalCLIError(ErrorCode.INTERNAL_ERROR, str(exc) or type(exc).__name__)
+        setattr(error, _SENT_MARK, sent)
+        raise error from exc
 
 
-def _was_sent(exc: CapitalCLIError, preview_id: str, before: Any) -> bool | str:
+# Refusals the SDK raises before the order POST (never after it), from the frozen code list.
+_PRE_SEND_CODES = frozenset(
+    code
+    for code in all_error_codes()
+    if code.startswith("PREVIEW_")
+    or code
+    in {
+        ErrorCode.TRADING_DISABLED, ErrorCode.DRY_RUN_ENABLED, ErrorCode.CONFIRM_REQUIRED,
+        ErrorCode.RISK_LIMIT, ErrorCode.EPIC_NOT_ALLOWED, ErrorCode.INVALID_REQUEST,
+        ErrorCode.CONFIG_INVALID,
+    }
+)  # fmt: skip
+
+
+def _preview_reuse_allowed() -> bool:
+    """True when CAP_PREVIEW_REUSE=allow (no claim is recorded); False when unreadable."""
+    try:
+        return not getattr(_risk_engine().config, "preview_single_use", True)
+    except Exception:  # noqa: BLE001 - unreadable: judge by the stored preview
+        return False
+
+
+def _was_sent(exc: Exception, preview_id: str, before: Any) -> bool | str:
     """True: the broker accepted the order; "maybe": it may have; False: not sent / unknown."""
     from capital_cli.core.errors import SessionError, UpstreamError
 
-    if exc.code == ErrorCode.PREVIEW_ALREADY_USED:
+    code = _error_code(exc)
+    if code == ErrorCode.PREVIEW_ALREADY_USED:
         return False
-    transport = "maybe" if isinstance(exc, UpstreamError | SessionError) else False
+    if _preview_reuse_allowed():
+        # No claim tells: before the stored-preview rules, since a preview claimed under block
+        # is sent again under allow (after a restart with the other setting).
+        return False if code in _PRE_SEND_CODES else "maybe"
+    sdk = isinstance(exc, CapitalCLIError)
+    transport = "maybe" if not sdk or isinstance(exc, UpstreamError | SessionError) else False
     if before is None:
         return transport
     if before.executed_at is not None:
         return False  # consumed before the call: the SDK refused before sending
     after = _stored_preview(preview_id)
-    if after is None or not getattr(_risk_engine().config, "preview_single_use", True):
+    if after is None:
         return transport
     if after.executed_at is None:
         return False
