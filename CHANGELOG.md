@@ -6,6 +6,80 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-13
+
+0.9.1 is a patch release: no tool, resource, prompt or parameter was removed or
+renamed, and no default changed. **LIVE limits are unchanged.** It needs
+`capitalcom-cli` 0.8.1 (`capitalcom-cli>=0.8.1,<0.9`), which pip and uvx install
+for you.
+
+### Fixed
+- **Streams on quiet or closed markets no longer lose the connection after 5
+  minutes.** The SDK now sends a keep-alive every 60 seconds.
+- **A stream whose session ended starts a new session and resumes.** Streams
+  also survive an account switch.
+- **A trade call whose session ended is retried once**, and only after the same
+  account is active again. If it is not, you get `AUTH_FAILED` and nothing is
+  sent again.
+- **Lists longer than 50 items are split** into several requests, so a long
+  `epics` list in `cap_market_search` no longer
+  fails at the broker.
+- **`cap_trade_preview_position` reports the open-position limit.** The new
+  check `max_open_positions` is in `checks`, so a preview no longer passes when
+  the execute call would be refused for it. The check is skipped, with a note,
+  if the positions cannot be read; the limit is still checked at execute.
+- **Execute errors say whether the order was sent.** When an error came after
+  the order was sent, the message says so and points to `cap_trade_positions_list`
+  and `cap_trade_orders_list`. With `CAP_PREVIEW_REUSE=allow` it says the order
+  "may have been sent".
+- **Amend tools refuse a level together with a distance on the same side**
+  (`stop_level` with `stop_distance`, `profit_level` with `profit_distance`)
+  with `INVALID_REQUEST`, before anything is sent.
+- **A future `to_date` counts as now** in `cap_account_history_activity` and
+  `cap_account_history_transactions`.
+- **Prompts: a word where a number is expected** (for example `duration_minutes`
+  or `lookback_periods`) gives `INVALID_REQUEST: <argument> must be a number, for
+  example 30.` instead of a validation-library message.
+- **Small numbers print as plain decimals** in error and check messages
+  (`0.00005`, not `5e-05`).
+
+### Added
+- **Error code `RATE_LIMITED`** (the broker's HTTP 429). For read tools nothing
+  was sent again. For `cap_trade_positions_close`, `cap_trade_orders_cancel` and
+  the two amend tools the request may already have been processed: check
+  positions and orders before repeating it. For execute, the message says when
+  the order was sent. The stream tools return it as `code` in their error data.
+- **`AUTH_FAILED` carries the broker's code**: `error.invalid.api.key` (the API
+  key is missing or paused; the broker does not check it again for up to a
+  minute) or `error.invalid.details` (wrong identifier or password).
+- **`cap_account_history_transactions` returns `truncated` and
+  `oldest_returned`.** The broker returns at most 100 rows per query;
+  `truncated: true` means older rows were cut, and `oldest_returned` is the
+  oldest row's date. Narrow the dates to see more. The existing keys are
+  unchanged.
+
+### Changed
+- **Refusal messages start with a capital letter** (`Give search_term or
+  epics.`, `This server is pinned to account ...`). The wording after the first
+  letter is unchanged. If you match on text, match on the error code instead.
+- **Tool descriptions** mention the list split, the reconnect of streams and
+  what to do after `RATE_LIMITED` or `AUTH_FAILED`. Descriptions are
+  documentation and may change in any release.
+
+### Documentation
+- Error Reference: `EPIC_NOT_ALLOWED` is returned by execute; `RISK_LIMIT` covers
+  the daily, size and open-position limits; `RATE_LIMITED` and the broker codes
+  of `AUTH_FAILED`, with the broker's limits (logins: 1 per second and 20 per 5
+  minutes per API key, shared by everything that uses the key; order creation:
+  1000 per hour, amends of pending orders included; otherwise 10 requests per
+  second per endpoint).
+- Bundle Settings: which limits are checked at preview and at execute, and the
+  full form-error message. Safety Model: form problems are tool errors for the
+  stream tools too; amending a pending order counts against the hourly order
+  limit; the one retry of a trade call. Troubleshooting: a paused API key,
+  `RATE_LIMITED` and the shared login budget, streams on quiet markets.
+- The README no longer says "New in 0.8.0" on the bundle section.
+
 ## [0.9.0] - 2026-11-29
 
 0.9.0 makes the server usable out of the box, above all through the Claude
@@ -487,7 +561,8 @@ change: where the server looks for credentials (see Fixed).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.7.0...v0.8.0

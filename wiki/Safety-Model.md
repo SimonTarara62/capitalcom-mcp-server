@@ -123,6 +123,14 @@ real-money risk. The Claude Desktop bundle sets them from its form: see
 - **Conflicting stop or take-profit inputs** (a level together with a distance
   or amount) fail the `exclusive_inputs` check before anything is sent to the
   broker.
+- **Open positions are checked at preview.** A position preview reports the
+  open-position limit as the check `max_open_positions`; a working-order
+  preview does not (working orders do not count). Execute checks it again.
+- **A stop or take-profit level with a distance on the same side** is refused
+  by the amend tools with `INVALID_REQUEST`; give only one.
+- **Amending a pending order counts against the broker's hourly order limit**
+  (order creation: 1000 per hour). Over the limit you get `RATE_LIMITED`; the
+  amend may already have been processed, so check `cap_trade_orders_list`.
 - **Amend keeps what you do not mention.** `cap_trade_positions_amend` and
   `cap_trade_orders_amend` now re-send the current stop, take-profit and
   expiry for fields you leave out, because the broker removes anything an
@@ -155,6 +163,15 @@ and a retry could double it up. Instead, reconcile: check
 `cap_trade_positions_list` / `cap_trade_orders_list` (or
 `cap_trade_confirm_get` / `cap_trade_confirm_wait` with the original
 reference) to see what actually happened before deciding on a next action.
+
+## Sessions that end, and a bundle form problem
+
+A trade call whose broker session ended is retried **once**, and only after
+the same account is active again. If it is not (for example the account was
+switched meanwhile), the call ends with `AUTH_FAILED` and nothing is sent
+again. If the Claude Desktop form holds a value that cannot be used, the
+stream tools report it as a tool error (`CONFIG_INVALID: ...`) like every
+other tool, not as stream data. See [[Bundle Settings]].
 
 ## Audit log
 

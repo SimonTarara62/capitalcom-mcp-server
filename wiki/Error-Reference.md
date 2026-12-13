@@ -33,14 +33,14 @@ Errors from broker-backed tools reach the client as `<CODE>: <message>`, for exa
 | `TRADING_DISABLED` | Trading is switched off; set `CAP_ALLOW_TRADING=true` to enable it. |
 | `DRY_RUN_ENABLED` | Dry-run mode is on, so executions are refused; set `CAP_DRY_RUN=false` to allow them. |
 | `CONFIRM_REQUIRED` | The call needs explicit confirmation; call the tool again with `confirm=true`. |
-| `EPIC_NOT_ALLOWED` | Reserved by the SDK for an instrument outside `CAP_ALLOWED_EPICS`; today such a preview fails its `epic_allowed` check and executing it returns `PREVIEW_CHECKS_FAILED`. |
-| `RISK_LIMIT` | The account already holds the maximum number of open positions (`CAP_MAX_OPEN_POSITIONS`). |
+| `EPIC_NOT_ALLOWED` | Returned by execute when the instrument is not in `CAP_ALLOWED_EPICS` at execute time (the allowlist is checked again then). A preview of such an instrument fails its `epic_allowed` check, and executing that preview returns `PREVIEW_CHECKS_FAILED`. |
+| `RISK_LIMIT` | A configured limit stopped the order: the daily order limit (`CAP_MAX_ORDERS_PER_DAY`), the size limit (`CAP_MAX_POSITION_SIZE`, `CAP_MAX_WORKING_ORDER_SIZE`) or the open-position limit (`CAP_MAX_OPEN_POSITIONS`). Returned by execute; a preview shows the same limits as failed checks. |
 | `SESSION_EXPIRED` | The broker session could not be established or kept, or the WebSocket stream is not connected. |
 | `SESSION_NOT_INITIALIZED` | There is no logged-in session yet ("Not logged in"). |
-| `AUTH_FAILED` | The broker answered 401 or 403, even after one automatic re-login on read requests. |
+| `AUTH_FAILED` | The broker answered 401 or 403, even after one automatic re-login on read requests. The message carries the broker's code: `error.invalid.api.key` (the API key is missing or paused; the broker does not check it again for up to a minute) or `error.invalid.details` (wrong identifier or password). A trade call whose session ended is retried once, only after the same account is active again; otherwise it ends here and nothing is sent again. |
 | `STREAMING_DISABLED` | Live streaming is off (`CAP_WS_ENABLED` is false), so a `cap_stream_*` tool cannot open its WebSocket; returned as data with this `code`. |
 | `RATE_LIMITED_LOCAL` | The local rate limiter could not grant a request slot in time; slow down and retry. |
-| `RATE_LIMITED` | The broker's rate limit was reached (HTTP 429); nothing was sent again. Wait before trying again. |
+| `RATE_LIMITED` | The broker's rate limit was reached (HTTP 429). Wait before trying again. Read tools: nothing was sent again. Close, cancel and amend: the request may already have been processed, so check positions and orders first. Execute: when the error came after the order was sent, the message says so. Broker limits: logins 1 per second and 20 per 5 minutes per API key, shared by everything that uses the key; order creation 1000 per hour on live and demo (amends of pending orders count); otherwise 10 requests per second per endpoint. |
 | `BROKER_REJECTED` | Reserved by the SDK for broker rejections; these currently surface as `UPSTREAM_ERROR` with the HTTP status in the message. |
 | `UPSTREAM_ERROR` | The Capital.com API returned an HTTP error response (including broker rejections, shown as `HTTP 4xx: ...`), or the request failed after its retries (timeouts included), or the WebSocket connection failed. |
 | `UPSTREAM_TIMEOUT` | Reserved by the SDK for an upstream timeout; request timeouts currently surface as `UPSTREAM_ERROR`. |

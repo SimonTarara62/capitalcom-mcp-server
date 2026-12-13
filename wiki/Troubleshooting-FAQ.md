@@ -65,7 +65,7 @@ of `uvx` in the entry's `command`: run `which uvx` in a terminal (for example
 
 The first launch of the bundle or of a `uvx` entry downloads Python packages,
 which can take longer than the client waits. Start it once in a terminal so the
-download is cached: `uvx capitalcom-mcp==0.9.0 doctor` (use the version your
+download is cached: `uvx capitalcom-mcp==0.9.1 doctor` (use the version your
 entry pins).
 
 ## "Trading is disabled" / `TradingDisabledError` or `EpicNotAllowedError`
@@ -100,6 +100,30 @@ the server (via your client), and confirm with `uvx capitalcom-mcp config` that
 default** (the **Live streaming** form field); if it was turned off, turn it on
 and restart the extension. See [[Configuration Reference]], [[Bundle Settings]]
 and the streaming recipe in [[Recipes]].
+
+Streams on quiet or closed markets send a keep-alive every 60 seconds, so they
+no longer drop after 5 minutes without data. A stream whose session ended
+starts a new session and resumes, and streams survive an account switch. A
+quiet market can still return few or no ticks in the window: that is the
+market, not a fault.
+
+## `AUTH_FAILED` with `error.invalid.api.key` or `error.invalid.details`
+
+`error.invalid.api.key`: the API key is missing or paused (check it in your
+Capital.com account settings). The broker does not check it again for up to a
+minute, so wait before retrying. `error.invalid.details`: the identifier or the
+API password is wrong. Run `uvx capitalcom-mcp doctor` to see which value is
+missing.
+
+## `RATE_LIMITED`
+
+The broker's limit was reached. Logins are limited to 1 per second and 20 per
+5 minutes **per API key, shared by everything that uses the key** (another
+client, a script, a second copy of the server). Order creation is limited to
+1000 per hour, and amending a pending order counts. Otherwise the limit is 10
+requests per second per endpoint. Wait, then try again. After a close, cancel
+or amend, check `cap_trade_positions_list` / `cap_trade_orders_list` first: the
+request may already have been processed.
 
 ## `INTERNAL_ERROR: State file is locked`
 
@@ -136,7 +160,7 @@ actually happened. See "Ambiguous confirmations" in [[Safety Model]].
 it neither tracks the latest release nor stays fixed: what you get depends on
 what was cached. Use `uvx capitalcom-mcp@latest …` to refresh. For production
 or real-money use, pin the exact version in your client config, e.g.
-`"args": ["capitalcom-mcp==0.9.0"]` (CLI: `uvx capitalcom-mcp==0.9.0 run …`).
+`"args": ["capitalcom-mcp==0.9.1"]` (CLI: `uvx capitalcom-mcp==0.9.1 run …`).
 Pin to a version you've reviewed and bump deliberately after reading the
 CHANGELOG.
 

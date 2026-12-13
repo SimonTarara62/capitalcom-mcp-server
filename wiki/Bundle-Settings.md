@@ -89,6 +89,16 @@ Good to know:
   executed. A preview that passed earlier is refused at execute if the daily
   limit has been reached since, or if you have narrowed the allowed markets or
   the size limit.
+- **What each step checks.** A position preview checks the allowed markets,
+  the size limit, the daily limit and the open-position limit (the check
+  `max_open_positions`), so it no longer passes when execute would be refused
+  for the open-position limit. A working-order preview checks the allowed
+  markets, the size limit and the daily limit; working orders never count
+  toward the open-position limit. Execute checks the allowed markets, the size
+  limit and the daily limit again, and a position execute also checks the
+  open-position limit again (positions opened since the preview count). If the
+  positions cannot be read at preview time, the check is passed with a note
+  and the limit is applied at execute.
 
 ## A problem in the form
 
@@ -97,6 +107,9 @@ setup: trading off, no markets, streaming off, no limits read from the form.
 **Every tool then answers with the problem**, for example:
 
 `CONFIG_INVALID: Bundle setting "Max orders per day" must be a positive whole number. Change it in the extension's settings, then restart the extension.`
+
+The streaming tools (`cap_stream_*`) report the same problem as a tool error, not as
+stream data.
 
 The resources (`cap://status`, `cap://risk-policy`, `cap://allowed-epics`,
 `cap://market-cache/…`) return `{"error": "CONFIG_INVALID", "message": …}`
@@ -177,7 +190,7 @@ are listed. Fix the cause and make a new preview.
 The preview was made on another account. Switch back to that account, or make
 a new preview on this one.
 
-**`INVALID_REQUEST: this server is pinned to account … by CAP_DEFAULT_ACCOUNT_ID; …`**
+**`INVALID_REQUEST: This server is pinned to account … by CAP_DEFAULT_ACCOUNT_ID; switching to … would be undone by the next call. Change or unset CAP_DEFAULT_ACCOUNT_ID to use another account.`**
 **Default account ID** is set, so switching to another account is refused (the
 pin would undo it on the next call). Change or empty **Default account ID**;
 the bundle adds
