@@ -186,7 +186,7 @@ async def test_401_on_the_confirmation_poll_says_the_order_was_sent(
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, working_order)
     text = await _execute(client, working_order, pid)
-    assert text == f"AUTH_FAILED: Authentication failed: 401 {SENT}"
+    assert text == f"AUTH_FAILED: Authentication failed: 401. {SENT}"
     assert broker.count(f"POST {TOOLS[working_order][1]}") == 1
 
 
@@ -266,7 +266,7 @@ async def test_order_post_timeout_says_the_order_may_have_been_sent(
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, working_order)
     text = await _execute(client, working_order, pid)
-    assert text == f"UPSTREAM_ERROR: Request failed after 1 attempts: timed out {MAYBE_SENT}"
+    assert text == f"UPSTREAM_ERROR: Request failed after 1 attempts: timed out. {MAYBE_SENT}"
     stored = engine.state.load_preview(pid)
     assert stored.executed_at is not None and stored.deal_reference is None  # claim kept
 
@@ -279,7 +279,7 @@ async def test_a_raw_read_error_on_the_order_post_says_may_have_been_sent(
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, working_order)
     text = await _execute(client, working_order, pid)
-    assert text == f"INTERNAL_ERROR: connection reset {MAYBE_SENT}"
+    assert text == f"INTERNAL_ERROR: connection reset. {MAYBE_SENT}"
     assert broker.count(f"POST {TOOLS[working_order][1]}") == 1
     assert engine.state.load_preview(pid).executed_at is not None  # claim kept
 
@@ -292,7 +292,7 @@ async def test_a_non_json_200_on_the_order_post_says_may_have_been_sent(
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, working_order)
     text = await _execute(client, working_order, pid)
-    assert text == f"INTERNAL_ERROR: {_json_error('<html>')} {MAYBE_SENT}"
+    assert text == f"INTERNAL_ERROR: {_json_error('<html>')}. {MAYBE_SENT}"
 
 
 async def test_a_non_json_confirmation_says_the_order_was_sent(
@@ -303,7 +303,7 @@ async def test_a_non_json_confirmation_says_the_order_was_sent(
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, False)
     text = await _execute(client, False, pid)
-    assert text == f"INTERNAL_ERROR: {_json_error('<html>')} {SENT}"
+    assert text == f"INTERNAL_ERROR: {_json_error('<html>')}. {SENT}"
 
 
 async def test_a_raw_error_before_the_claim_is_re_raised_unchanged(

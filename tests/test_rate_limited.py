@@ -35,7 +35,7 @@ async def test_read_tool_reports_rate_limited_with_one_appended_sentence(client,
     fake_app.markets.search.side_effect = _limited()
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_market_search", {"search_term": "gold"})
-    assert str(exc.value) == f"RATE_LIMITED: Too many requests: 429 {SENTENCE}"
+    assert str(exc.value) == f"RATE_LIMITED: Too many requests: 429. {SENTENCE}"
     assert str(exc.value).count(SENTENCE) == 1
 
 
@@ -55,7 +55,7 @@ async def test_execute_position_rate_limited_awaits_the_sdk_once(client, fake_ap
     # No stored preview to read (fake SDK): an upstream error may have followed the order, so
     # the may-have-been-sent sentence replaces the nothing-was-sent one.
     assert str(exc.value) == (
-        f"RATE_LIMITED: Too many requests: 429 The broker's rate limit was reached. {MAYBE_SENT}"
+        f"RATE_LIMITED: Too many requests: 429. The broker's rate limit was reached. {MAYBE_SENT}"
     )
     assert fake_app.trading.execute_position.await_count == 1
 
@@ -69,7 +69,7 @@ async def test_rate_limited_in_the_bundle_keeps_one_sentence_and_no_form_hint(
     fake_app.markets.search.side_effect = _limited()
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_market_search", {"search_term": "gold"})
-    assert str(exc.value) == f"RATE_LIMITED: Too many requests: 429 {SENTENCE}"
+    assert str(exc.value) == f"RATE_LIMITED: Too many requests: 429. {SENTENCE}"
 
 
 async def test_a_plain_upstream_error_gets_no_rate_limit_sentence(client, fake_app):
@@ -120,7 +120,7 @@ async def test_stream_tools_return_rate_limited_as_data(client, fake_app, tool, 
     result = await client.call_tool(tool, args)
     assert result.data["code"] == "RATE_LIMITED"
     assert "error" in result.data
-    assert result.data["message"] == f"Too many requests: 429 {SENTENCE}"
+    assert result.data["message"] == f"Too many requests: 429. {SENTENCE}"
 
 
 @pytest.mark.parametrize(("tool", "args", "method"), _STREAMS)

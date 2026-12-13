@@ -204,11 +204,19 @@ def _sdk_error_message(exc: BaseException) -> str:
     text = _sdk_text(exc)
     sent = getattr(exc, _SENT_MARK, False)
     if sent:
-        return f"{text} {_ORDER_SENT_SENTENCE if sent is True else _ORDER_MAYBE_SENT_SENTENCE}"
+        return _append(text, _ORDER_SENT_SENTENCE if sent is True else _ORDER_MAYBE_SENT_SENTENCE)
     if isinstance(exc, CapitalCLIError) and exc.code == ErrorCode.RATE_LIMITED:
         processed = getattr(exc, _AMBIGUOUS_MARK, False)
-        return f"{text} {_MAY_BE_PROCESSED_SENTENCE if processed else _RATE_LIMITED_SENTENCE}"
+        return _append(text, _MAY_BE_PROCESSED_SENTENCE if processed else _RATE_LIMITED_SENTENCE)
     return text
+
+
+def _append(text: str, sentence: str) -> str:
+    """`text` then `sentence`, with a full stop first when `text` does not end a sentence."""
+    text = text.rstrip()
+    if text and not text.endswith((".", "!", "?")):
+        text += "."
+    return f"{text} {sentence}" if text else sentence
 
 
 def _rate_limited_text(message: str) -> str:
@@ -217,7 +225,7 @@ def _rate_limited_text(message: str) -> str:
     if text.endswith(_SDK_RATE_LIMIT_WAIT):
         text = text[: -len(_SDK_RATE_LIMIT_WAIT)].rstrip()
     if _RATE_LIMIT_REACHED not in text:
-        text = f"{text} {_RATE_LIMIT_REACHED}"
+        text = _append(text, _RATE_LIMIT_REACHED)
     return text
 
 
