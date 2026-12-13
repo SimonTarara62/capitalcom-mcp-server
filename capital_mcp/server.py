@@ -1336,43 +1336,53 @@ def _recheck_preview_limits(app: Any, preview_id: str, *, confirm: bool, working
 _EXECUTE_LOCK: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
 
 
-def _preview_consumed(preview_id: str) -> bool | None:
-    """Whether the SDK has the preview recorded as executed; None when it cannot be read."""
+def _stored_preview(preview_id: str) -> Any:
+    """The stored preview record, read without side effects (get_preview deletes an expired
+    one); None when it is missing or the store cannot be read."""
     try:
-        # The stored record, read without side effects (get_preview deletes an expired one).
-        stored = _risk_engine().state.load_preview(preview_id)
-        return None if stored is None else stored.executed_at is not None
+        return _risk_engine().state.load_preview(preview_id)
     except Exception:  # noqa: BLE001 - an unreadable store: unknown
         return None
 
 
 async def _execute_marked(call: Any, preview_id: str) -> Any:
-    """Run an SDK execute; an SDK error that arrives after the order was sent says so.
+    """Run an SDK execute; an SDK error that may have come after the order was sent says so.
 
     The SDK claims the preview right before the order POST and releases the claim only when
-    the broker certainly did not take the order. So a preview that was free before the call
-    and is consumed after it means the order is at the broker (the error came from the
-    confirmation poll). When the preview was not free or not readable beforehand, the SDK
-    refused before sending and nothing is added. With CAP_PREVIEW_REUSE=allow no claim is
-    recorded: an upstream or session error is then marked "may have been sent".
+    the broker certainly did not take the order; it stores the deal reference only after the
+    POST succeeded. So a free preview that is claimed with a deal reference afterwards means
+    the broker accepted the order (the error came from the confirmation poll): the message says
+    it was sent. Claimed without a deal reference means the POST failed ambiguously (timeout,
+    network, 5xx): it "may have been sent". Where the preview cannot tell (not readable before
+    the call, or CAP_PREVIEW_REUSE=allow records no claim) an upstream or session error is also
+    "may have been sent". PREVIEW_ALREADY_USED never gets a sentence.
     """
-    before = _preview_consumed(preview_id)
+    before = _stored_preview(preview_id)
     try:
         return await call()
     except CapitalCLIError as exc:
-        if before is False and (sent := _was_sent(exc, preview_id)):
+        if sent := _was_sent(exc, preview_id, before):
             setattr(exc, _SENT_MARK, sent)
         raise
 
 
-def _was_sent(exc: CapitalCLIError, preview_id: str) -> bool | str:
-    """True when a consumed preview proves the order was sent, "maybe" when it cannot be known."""
-    consumed = _preview_consumed(preview_id)
-    if consumed is not None and getattr(_risk_engine().config, "preview_single_use", True):
-        return consumed
+def _was_sent(exc: CapitalCLIError, preview_id: str, before: Any) -> bool | str:
+    """True: the broker accepted the order; "maybe": it may have; False: not sent / unknown."""
     from capital_cli.core.errors import SessionError, UpstreamError
 
-    return "maybe" if isinstance(exc, UpstreamError | SessionError) else False
+    if exc.code == ErrorCode.PREVIEW_ALREADY_USED:
+        return False
+    transport = "maybe" if isinstance(exc, UpstreamError | SessionError) else False
+    if before is None:
+        return transport
+    if before.executed_at is not None:
+        return False  # consumed before the call: the SDK refused before sending
+    after = _stored_preview(preview_id)
+    if after is None or not getattr(_risk_engine().config, "preview_single_use", True):
+        return transport
+    if after.executed_at is None:
+        return False
+    return True if after.deal_reference else "maybe"
 
 
 async def _ambiguous(call: Any) -> Any:
@@ -1408,13 +1418,12 @@ async def cap_trade_execute_position(
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Step 2: place a real market order from a passing cap_trade_preview_position
-    preview. Needs confirm=true, trading on, room under the open-position limit. Daily and
-    size limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). Executes
-    once by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-    account. TIMEOUT is ambiguous: check cap_trade_positions_list. RATE_LIMITED/AUTH_FAILED
-    before sending: not placed, preview usable; if the message says the order was sent,
-    reconcile as for TIMEOUT. Returns dealReference, confirmation, account, position_deal_id."""
+    """Step 2: place a real market order from a passing cap_trade_preview_position preview.
+    Needs confirm=true, trading on, room under the open-position limit. Daily and size limits
+    and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once by
+    default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
+    TIMEOUT is ambiguous: check cap_trade_positions_list. RATE_LIMITED/AUTH_FAILED: if the
+    message says the order was or may have been sent, reconcile as for TIMEOUT, else not placed. Returns dealReference, confirmation, account, position_deal_id."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():
@@ -1441,11 +1450,11 @@ async def cap_trade_execute_working_order(
 ) -> dict[str, Any]:
     """Step 2: place a real working order (LIMIT/STOP) from a passing
     cap_trade_preview_working_order preview. Needs confirm=true and trading on. Daily and size
-    limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). Executes once
+    limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once
     by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-    account. TIMEOUT is ambiguous: check cap_trade_orders_list. RATE_LIMITED or AUTH_FAILED
-    before sending: not placed, preview usable; if the message says the order was sent,
-    reconcile as for TIMEOUT. Returns dealReference, confirmation and the account marker."""
+    account. TIMEOUT is ambiguous: check cap_trade_orders_list. RATE_LIMITED/AUTH_FAILED: if
+    the message says the order was or may have been sent, reconcile as for TIMEOUT, else
+    not placed (preview usable). Returns dealReference, confirmation and the account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():

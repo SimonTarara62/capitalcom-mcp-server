@@ -29,8 +29,10 @@ for you.
   the execute call would be refused for it. The check is skipped, with a note,
   if the positions cannot be read; the limit is still checked at execute.
 - **Execute errors say whether the order was sent.** When an error came after
-  the order was sent, the message says so and points to `cap_trade_positions_list`
-  and `cap_trade_orders_list`. With `CAP_PREVIEW_REUSE=allow` it says the order
+  the broker accepted the order, the message says it was sent and points to
+  `cap_trade_positions_list` and `cap_trade_orders_list`. When the server cannot
+  know (the order request itself failed ambiguously, for example by timeout; the
+  preview state cannot be read; or `CAP_PREVIEW_REUSE=allow`), it says the order
   "may have been sent".
 - **Amend tools refuse a level together with a distance on the same side**
   (`stop_level` with `stop_distance`, `profit_level` with `profit_distance`)

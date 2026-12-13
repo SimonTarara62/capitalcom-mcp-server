@@ -29,6 +29,10 @@ MAYBE = (
     "The broker's rate limit was reached. The request may already have been processed; check "
     "cap_trade_positions_list and cap_trade_orders_list before repeating it."
 )
+MAYBE_SENT = (
+    "The order may have been sent before this error. Check cap_trade_positions_list and "
+    "cap_trade_orders_list before trying again."
+)
 CRED = {"cap_api_key": "key-secret-1", "cap_identifier": "id-secret-2", "cap_api_password": "pw-secret-3"}
 
 TOOLS = {
@@ -150,6 +154,49 @@ async def test_order_post_refused_with_429_says_nothing_was_sent_and_keeps_the_p
     assert text == f"RATE_LIMITED: Too many requests: 429 {NOT_SENT}"
     assert engine.get_preview(pid).executed_at is None  # reusable
     assert http.posts == 1
+
+
+@pytest.mark.parametrize("working_order", [False, True])
+async def test_order_post_timeout_says_the_order_may_have_been_sent(
+    client, fake_app, engine, monkeypatch, working_order
+):
+    from capital_cli.core.errors import UpstreamError
+
+    http = _Http(post_error=UpstreamError("Request timed out"))
+    _wire(monkeypatch, fake_app, engine, http)
+    pid = _store(engine, working_order)
+    text = await _execute(client, working_order, pid)
+    assert text.endswith(MAYBE_SENT) and SENT not in text
+    stored = engine.state.load_preview(pid)
+    assert stored.executed_at is not None and stored.deal_reference is None  # claim kept
+
+
+async def test_unreadable_preview_with_an_upstream_error_says_may_have_been_sent(
+    client, fake_app
+):
+    fake_app.trading.execute_position.side_effect = RateLimitedError("Too many requests: 429")
+    text = await _execute(client, False, "no-such-preview")
+    assert text.endswith(MAYBE_SENT)
+
+
+async def test_unreadable_preview_with_another_error_adds_nothing(client, fake_app):
+    from capital_cli.core.errors import PreviewError
+
+    fake_app.trading.execute_position.side_effect = PreviewError(
+        "Preview x not found", code="PREVIEW_NOT_FOUND"
+    )
+    text = await _execute(client, False, "no-such-preview")
+    assert "sent" not in text
+
+
+async def test_already_used_never_gets_a_sent_sentence_even_when_unreadable(client, fake_app):
+    from capital_cli.core.errors import PreviewError
+
+    fake_app.trading.execute_position.side_effect = PreviewError(
+        "Preview x was already executed", code=ErrorCode.PREVIEW_ALREADY_USED
+    )
+    text = await _execute(client, False, "no-such-preview")
+    assert "sent before" not in text
 
 
 async def test_already_used_preview_does_not_claim_the_order_was_sent(

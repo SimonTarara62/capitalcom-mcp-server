@@ -39,7 +39,10 @@ async def test_execute_position_rate_limited_awaits_the_sdk_once(client, fake_ap
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
     assert str(exc.value).startswith("RATE_LIMITED: Too many requests: 429 ")
-    assert str(exc.value).endswith(SENTENCE)
+    # No stored preview to read (fake SDK): an upstream error may have followed the order, so
+    # the may-have-been-sent sentence follows the rate-limit one.
+    assert SENTENCE in str(exc.value)
+    assert str(exc.value).endswith("before trying again.")
     assert fake_app.trading.execute_position.await_count == 1
 
 

@@ -390,13 +390,12 @@ use cap_trade_confirm_get. Read-only.
 
 **Execute previewed position** · Changes state (destructive)
 
-Step 2: place a real market order from a passing cap_trade_preview_position
-preview. Needs confirm=true, trading on, room under the open-position limit. Daily and
-size limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). Executes
-once by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-account. TIMEOUT is ambiguous: check cap_trade_positions_list. RATE_LIMITED/AUTH_FAILED
-before sending: not placed, preview usable; if the message says the order was sent,
-reconcile as for TIMEOUT. Returns dealReference, confirmation, account, position_deal_id.
+Step 2: place a real market order from a passing cap_trade_preview_position preview.
+Needs confirm=true, trading on, room under the open-position limit. Daily and size limits
+and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once by
+default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
+TIMEOUT is ambiguous: check cap_trade_positions_list. RATE_LIMITED/AUTH_FAILED: if the
+message says the order was or may have been sent, reconcile as for TIMEOUT, else not placed. Returns dealReference, confirmation, account, position_deal_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -411,11 +410,11 @@ reconcile as for TIMEOUT. Returns dealReference, confirmation, account, position
 
 Step 2: place a real working order (LIMIT/STOP) from a passing
 cap_trade_preview_working_order preview. Needs confirm=true and trading on. Daily and size
-limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). Executes once
+limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once
 by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-account. TIMEOUT is ambiguous: check cap_trade_orders_list. RATE_LIMITED or AUTH_FAILED
-before sending: not placed, preview usable; if the message says the order was sent,
-reconcile as for TIMEOUT. Returns dealReference, confirmation and the account marker.
+account. TIMEOUT is ambiguous: check cap_trade_orders_list. RATE_LIMITED/AUTH_FAILED: if
+the message says the order was or may have been sent, reconcile as for TIMEOUT, else
+not placed (preview usable). Returns dealReference, confirmation and the account marker.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
