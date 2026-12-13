@@ -29,7 +29,7 @@ async def test_alert_direction_must_be_above_or_below(client, fake_app, spec):
     assert data == {
         "error": "Invalid alert",
         "code": "INVALID_REQUEST",
-        "message": "alert for BTCUSD: direction must be ABOVE or BELOW.",
+        "message": "Alert for BTCUSD: direction must be ABOVE or BELOW.",
     }
     fake_app.session.ensure_logged_in.assert_not_awaited()
 
@@ -42,7 +42,7 @@ async def test_alert_level_must_be_a_positive_number(client, fake_app, level):
         alerts = {"GOLD": {"direction": "ABOVE"}}
     data = (await client.call_tool("cap_stream_alerts", {"alerts": alerts})).data
     assert data["code"] == "INVALID_REQUEST"
-    assert data["message"] == "alert for GOLD: level must be a positive number."
+    assert data["message"] == "Alert for GOLD: level must be a positive number."
 
 
 def _tick(epic, bid, offer):

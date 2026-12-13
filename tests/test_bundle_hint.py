@@ -373,7 +373,7 @@ async def test_pinned_account_refusal_names_default_account_id(client, fake_app,
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_session_switch_account", {"account_id": "OTHER"})
     message = (
-        "this server is pinned to account PIN1 by CAP_DEFAULT_ACCOUNT_ID; switching to OTHER "
+        "This server is pinned to account PIN1 by CAP_DEFAULT_ACCOUNT_ID; switching to OTHER "
         "would be undone by the next call. Change or unset CAP_DEFAULT_ACCOUNT_ID to use "
         "another account."
     )

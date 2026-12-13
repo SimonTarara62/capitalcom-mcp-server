@@ -35,7 +35,7 @@ cap_account_history_transactions. Read-only.
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `from_date` | string | no | `None` | Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
-| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
+| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. A date in the future counts as now. |
 | `last_period` | integer | no | `600` | Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods. |
 | `detailed` | boolean | no | `False` | true asks the broker for the full details of each activity. |
 | `deal_id` | string | no | `None` | Only return activity for this deal id. |
@@ -46,14 +46,15 @@ cap_account_history_transactions. Read-only.
 
 Get the account's money movements: deposits, withdrawals, realised trade P&L, overnight
 fees and other cash transactions. Covers the last 600 seconds by default; widen it with
-last_period or from_date/to_date and filter with type. The broker returns at most 100 rows,
-newest first: narrow the dates to see older ones. For a log of positions and orders use
-cap_account_history_activity. Read-only.
+last_period or from_date/to_date and filter with type. At most 100 rows come back, newest
+first; truncated=true (with oldest_returned) means older rows may have been cut (the broker
+returns at most 100 rows per query): narrow the dates.
+For a log of positions and orders use cap_account_history_activity. Read-only.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `from_date` | string | no | `None` | Start of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
-| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. |
+| `to_date` | string | no | `None` | End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. A date in the future counts as now. |
 | `last_period` | integer | no | `600` | Look-back window in seconds ending now (default 600, at most 86400); ignored when from_date or to_date is given. Use from_date/to_date for older periods. |
 | `type` | string | no | `None` | Transaction type to filter by, passed to the broker as given (e.g. DEPOSIT, WITHDRAWAL, TRADE, SWAP); omit for all types. |
 
@@ -190,7 +191,8 @@ cap_market_get for the current price. Read-only.
 Find markets by name or keyword (e.g. "gold", "Apple"), or look up exact EPICs, and get
 the broker's market records, each with its EPIC and instrument name. Start here to get the
 EPIC that the other market and trading tools need, then use cap_market_get for dealing
-rules. Give search_term or epics; with neither it is refused with INVALID_REQUEST. The
+rules. Give search_term or epics (more than 50 EPICs are split into several requests); with
+neither it is refused with INVALID_REQUEST. The
 search tool runs the same lookup for clients that require that name. Read-only.
 
 | Parameter | Type | Required | Default | Description |
@@ -285,12 +287,12 @@ account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response plus active_accou
 **Stream price alerts** · Read-only
 
 Watch up to 40 EPICs over a WebSocket and report ticks whose mid price ((bid+offer)/2) is
-at or above (ABOVE) or at or below (BELOW) each alert's level; a level already passed hits
-on the first tick. Waits up to duration_s seconds (default 30, max 600); auto_close=true
-returns once every alert has triggered. Returns at most 100 triggered_alerts (truncated=true
-when more fired; alerts_triggered counts all). Monitoring only: it never trades. Needs
-CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your client's tool
-timeout must exceed duration_s. Errors are returned as data.
+at or above (ABOVE) or at or below (BELOW) each alert's level; a passed level hits at
+once. Waits up to duration_s seconds (default 30, max 600); auto_close=true ends
+once all have fired. Returns up to 100 triggered_alerts (truncated=true when more).
+Monitoring only. Needs CAP_WS_ENABLED=true (Claude Desktop extension: Live streaming); the
+tool timeout must exceed duration_s. Errors come back as data. Up to 3 reconnects after a
+drop (on a new session if the session ended); updates during the gap are lost.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -304,10 +306,11 @@ timeout must exceed duration_s. Errors are returned as data.
 
 Stream live OHLC bars for up to 40 EPICs at one or more resolutions over a WebSocket and
 return them when the stream ends. Holds the call open for duration_s seconds (default 30,
-max 600; make several calls for longer), keeps at most one bar per EPIC and resolution per update_interval_s
-and returns the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
+max 600), keeps at most one bar per EPIC and resolution per update_interval_s and returns
+the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
 Live streaming); your client's tool timeout must exceed duration_s. For historical candles
-use cap_market_prices. Read-only; errors come back in the result.
+use cap_market_prices. Read-only; errors come back as data. Up to 3 reconnects after a
+drop (on a new session if the session ended); updates during the gap are lost.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -322,12 +325,12 @@ use cap_market_prices. Read-only; errors come back in the result.
 **Stream portfolio updates** · Read-only
 
 Watch all open positions over a WebSocket for duration_s seconds (default 30, max 600) and
-return timestamped snapshots: the first at once, then at most one per update_interval_s as
+return snapshots: the first at once, then at most one per update_interval_s as
 prices move (the last 20). Each has total_pnl and, per position, deal_id, epic, direction,
-size, open_level, current_price (closing side), pnl (the broker's) and currency;
-positions_monitored counts those open at the start; status no_positions when nothing is
-open. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); the tool
-timeout must exceed duration_s. Errors are returned as data.
+size, open_level, current_price, pnl and currency; positions_monitored counts
+those open at the start; status no_positions when none. Needs CAP_WS_ENABLED=true; the tool
+timeout must exceed duration_s. Errors come back as data. Up to 3 reconnects after a drop
+(on a new session if the session ended); updates during the gap are lost.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -343,7 +346,8 @@ stream ends. Holds the call open for duration_s seconds (default 30, max 600; ma
 calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
 Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your
 client's tool timeout must exceed duration_s. For one current price use cap_market_get.
-Read-only; errors are returned as data.
+Read-only; errors are returned as data. Up to 3 reconnects after a drop (on a new session
+if the session ended); updates during the gap are lost.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -387,13 +391,13 @@ use cap_trade_confirm_get. Read-only.
 
 **Execute previewed position** · Changes state (destructive)
 
-Place a real market order on the configured account from an unexpired, passing
-cap_trade_preview_position preview. Needs confirm=true, trading on and room under the
-open-position limit; dry-run blocks it. Allowlist, daily and size limits are checked again
-with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes once by
+Step 2: place a real market order from a passing cap_trade_preview_position preview.
+Needs confirm=true, trading on, room under the open-position limit. Daily and size limits
+and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once by
 default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
-TIMEOUT is ambiguous: check cap_trade_positions_list before retrying. Returns dealReference,
-the confirmation, the account and position_deal_id when a position opened.
+TIMEOUT is ambiguous: check cap_trade_positions_list. An error saying the order was or may
+have been sent: do not send it again; check positions and orders. Other errors: not placed.
+Returns dealReference, confirmation, account, position_deal_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -406,13 +410,13 @@ the confirmation, the account and position_deal_id when a position opened.
 
 **Execute previewed working order** · Changes state (destructive)
 
-Place a real working order (pending LIMIT/STOP) on the configured account (demo or live)
-from an unexpired, passing cap_trade_preview_working_order preview. Needs confirm=true and
-trading on; dry-run blocks it. Allowlist, daily and working-order size limits are checked
-again with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). By default a preview
-executes once. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-account. TIMEOUT is ambiguous: check cap_trade_orders_list before retrying. Returns
-dealReference, the confirmation and the account marker.
+Step 2: place a real working order (LIMIT/STOP) from a passing
+cap_trade_preview_working_order preview. Needs confirm=true and trading on. Daily and size
+limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once
+by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
+account. TIMEOUT is ambiguous: check cap_trade_orders_list. An error saying the order was
+or may have been sent: do not send it again; check positions and orders. Other errors: not
+placed (preview usable). Returns dealReference, confirmation and the account marker.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -550,8 +554,8 @@ _No parameters._
 
 Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
 daily order limit, market open (fails when the market is closed), size against the broker's
-rules and the size limit. A stop or take-profit level cannot be combined with a distance or
-amount for the same side. If all_checks_passed is true, pass preview_id to
+rules, the size limit and the open-position limit. A stop or take-profit level
+cannot be combined with a distance or amount for the same side. If all_checks_passed is true, pass preview_id to
 cap_trade_execute_position; by default a preview executes once, expires after about 2
 minutes and is tied to the account it was made on. For a pending order use
 cap_trade_preview_working_order. The result names the account.

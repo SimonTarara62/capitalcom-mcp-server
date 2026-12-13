@@ -168,7 +168,7 @@
               }
             ],
             "default": null,
-            "description": "End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
+            "description": "End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. A date in the future counts as now."
           }
         },
         "type": "object"
@@ -212,7 +212,7 @@
               }
             ],
             "default": null,
-            "description": "End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
+            "description": "End of the period, ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00. A date in the future counts as now."
           },
           "type": {
             "anyOf": [

@@ -40,12 +40,13 @@ _CODE_MEANINGS = {
     "TRADING_DISABLED": "Trading is switched off; set `CAP_ALLOW_TRADING=true` to enable it.",
     "DRY_RUN_ENABLED": "Dry-run mode is on, so executions are refused; set `CAP_DRY_RUN=false` to allow them.",
     "CONFIRM_REQUIRED": "The call needs explicit confirmation; call the tool again with `confirm=true`.",
-    "EPIC_NOT_ALLOWED": "Reserved by the SDK for an instrument outside `CAP_ALLOWED_EPICS`; today such a preview fails its `epic_allowed` check and executing it returns `PREVIEW_CHECKS_FAILED`.",
-    "RISK_LIMIT": "The account already holds the maximum number of open positions (`CAP_MAX_OPEN_POSITIONS`).",
+    "EPIC_NOT_ALLOWED": "Returned by execute when the instrument is not in `CAP_ALLOWED_EPICS` at execute time (the allowlist is checked again then). A preview of such an instrument fails its `epic_allowed` check, and executing that preview returns `PREVIEW_CHECKS_FAILED`.",
+    "RISK_LIMIT": "A configured limit stopped the order: the daily order limit (`CAP_MAX_ORDERS_PER_DAY`), the size limit (`CAP_MAX_POSITION_SIZE`, `CAP_MAX_WORKING_ORDER_SIZE`) or the open-position limit (`CAP_MAX_OPEN_POSITIONS`). Returned by execute; a preview shows the same limits as failed checks.",
     "SESSION_EXPIRED": "The broker session could not be established or kept, or the WebSocket stream is not connected.",
     "STREAMING_DISABLED": "Live streaming is off (`CAP_WS_ENABLED` is false), so a `cap_stream_*` tool cannot open its WebSocket; returned as data with this `code`.",
     "SESSION_NOT_INITIALIZED": "There is no logged-in session yet (\"Not logged in\").",
-    "AUTH_FAILED": "The broker answered 401 or 403, even after one automatic re-login on read requests.",
+    "AUTH_FAILED": "The broker answered 401 or 403, even after one automatic re-login on read requests. The message carries the broker's code: `error.invalid.api.key` (the API key is missing or paused; the broker does not check it again for up to a minute) or `error.invalid.details` (wrong identifier or password). A trade call whose session ended is retried once, only after the same account is active again; otherwise it ends here and nothing is sent again.",
+    "RATE_LIMITED": "The broker's rate limit was reached (HTTP 429). The message is the SDK's text up to \"The broker's rate limit was reached.\" followed by one sentence for the call. Read tools, and calls known not to have been sent: \"Nothing was sent again; wait before trying again.\" Execute, after the broker accepted the order: \"The order was sent before this error. Do not send it again; check cap_trade_positions_list and cap_trade_orders_list.\" Execute, when the server cannot know: \"The order may have been sent before this error. Do not send it again before checking cap_trade_positions_list and cap_trade_orders_list.\" Close, cancel and amend: \"The request may already have been processed; check cap_trade_positions_list and cap_trade_orders_list before repeating it.\" Broker limits: logins 1 per second and 20 per 5 minutes per API key, shared by everything that uses the key; order creation 1000 per hour on live and demo (amends of pending orders count); otherwise 10 requests per second per endpoint.",
     "RATE_LIMITED_LOCAL": "The local rate limiter could not grant a request slot in time; slow down and retry.",
     "BROKER_REJECTED": "Reserved by the SDK for broker rejections; these currently surface as `UPSTREAM_ERROR` with the HTTP status in the message.",
     "UPSTREAM_ERROR": "The Capital.com API returned an HTTP error response (including broker rejections, shown as `HTTP 4xx: ...`), or the request failed after its retries (timeouts included), or the WebSocket connection failed.",
@@ -58,7 +59,7 @@ _CODE_MEANINGS = {
     "INVALID_REQUEST": "Arguments failed validation and the call was refused locally, before anything was sent to the broker (for example an amendment with nothing to change).",
     "NOT_FOUND": "The position or working order to amend could not be read from the broker, so nothing was sent.",
     "INVALID_DURATION": "A `cap_stream_*` tool was asked for a `duration_s` outside the allowed range; returned as data with this `code`, before any stream is opened.",
-    "INTERNAL_ERROR": "An unexpected local error, for example the shared SDK state file is locked by another process.",
+    "INTERNAL_ERROR": "An unexpected local error, for example the shared SDK state file is locked by another process. On execute, an unexpected error (for example a broken connection or an unreadable answer to the order request) that may have come after the order was sent ends with the same order-sent sentence as `RATE_LIMITED`: do not send the order again before checking positions and orders.",
 }
 
 

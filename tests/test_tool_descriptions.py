@@ -207,3 +207,41 @@ async def test_schemas_unchanged_apart_from_descriptions(client):
         assert _strip_descriptions(_without_allowed_enums(name, t.input_schema)) == (
             _strip_descriptions(frozen[name]["input_schema"])
         ), name
+
+
+# 0.9.1 final fixes: what an execute error, a stream gap and `truncated` mean.
+FINAL_091_PHRASES = {
+    "cap_trade_execute_position": [
+        "Step 2", "confirm=true", "TIMEOUT is ambiguous", "checked again", "account",
+        "position_deal_id", "do not send it again",
+    ],
+    "cap_trade_execute_working_order": [
+        "Step 2", "confirm=true", "TIMEOUT is ambiguous", "checked again", "account marker",
+        "do not send it again",
+    ],
+    "cap_account_history_transactions": ["may have been cut", "at most 100 rows per query"],
+    **{
+        name: ["new session", "Up to 3 reconnects", "updates during the gap are lost"]
+        for name in (
+            "cap_stream_prices", "cap_stream_candles", "cap_stream_alerts", "cap_stream_portfolio"
+        )
+    },
+}  # fmt: skip
+FINAL_091_GONE = {
+    "cap_account_history_transactions": ["were cut"],
+    **{
+        name: ["cut the stream short"]
+        for name in (
+            "cap_stream_prices", "cap_stream_candles", "cap_stream_alerts", "cap_stream_portfolio"
+        )
+    },
+}
+
+
+@pytest.mark.parametrize("name", sorted(FINAL_091_PHRASES))
+async def test_descriptions_state_the_0_9_1_final_wording(client, name):
+    text = (await _tools(client))[name].description
+    for phrase in FINAL_091_PHRASES[name]:
+        assert phrase in text, (name, phrase)
+    for phrase in FINAL_091_GONE.get(name, []):
+        assert phrase not in text, (name, phrase)

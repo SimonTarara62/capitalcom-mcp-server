@@ -57,8 +57,9 @@ human-readable descriptions.
   such as `dealReference`) follow Capital.com.
 
 Some frozen error codes and settings come from the SDK, so the `capitalcom-cli`
-dependency stays pinned to a range that honours them (`capitalcom-cli>=0.8,<0.9`
-in 0.9.0).
+dependency stays pinned to a range that honours them (`capitalcom-cli>=0.8.1,<0.9`
+in 0.9.1). The error code `RATE_LIMITED` (the broker's HTTP 429) was added in
+0.9.1; codes are only added, never removed.
 - **Credentials lookup order.** `CAP_ENV_FILE`, then `./.env` in the working
   directory, then the file `capitalcom-mcp init` writes
   (`~/.config/capital-mcp/.env`), then the SDK default
@@ -105,7 +106,7 @@ Tool titles and annotations (read-only, destructive, idempotent and open-world h
 Version stability is a promise about *major* versions — a `1.x` release can
 still add tools between `1.0` and `1.4`. To pin against **any** change at
 all, including additive ones, pin the exact package version in your client
-config (`capitalcom-mcp==0.9.0`) — see [[Client Setup]].
+config (`capitalcom-mcp==0.9.1`) — see [[Client Setup]].
 
 ## See also
 

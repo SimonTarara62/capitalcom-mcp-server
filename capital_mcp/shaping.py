@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import os
 import re
+from decimal import Decimal
 from typing import Any
 
 from fastmcp.exceptions import ToolError
@@ -150,6 +151,45 @@ def setting_hint(message: str, *, in_bundle: bool, live: bool, scan: str | None 
     if not text.endswith((".", "!", "?")):
         text += "."
     return " ".join([text, *extra])
+
+
+_SMALL_NUMBER = re.compile(r"(?<![\w.])\d+(?:\.\d+)?[eE]-\d{1,2}(?!\w|\.\d)", re.ASCII)
+_PLAIN_FLOOR = -30  # smallest magnitude (adjusted exponent) written out; keeps the text short
+
+
+def _plain(match: re.Match[str]) -> str:
+    number = Decimal(match.group())
+    return format(number, "f") if number.adjusted() >= _PLAIN_FLOOR else match.group()
+
+
+def plain_decimals(text: str) -> str:
+    """`text` with numbers such as 5e-05 written as plain decimals (0.00005).
+
+    Only a short expansion is written out (exponent of at most two digits, not below 1e-30);
+    anything smaller, and any longer exponent, is left as it is.
+    """
+    return _SMALL_NUMBER.sub(_plain, text)
+
+
+_EXCLUSIVE_SIDES = (
+    ("stop_level", "stop_distance"),
+    ("profit_level", "profit_distance"),
+)
+
+
+def require_exclusive_inputs(values: dict[str, Any]) -> None:
+    """Refuse a stop or take-profit level given together with a distance for the same side.
+
+    The wording is the SDK risk engine's `exclusive_inputs` preview check, so a preview and an
+    amend refuse the same input in the same words.
+    """
+    conflicts = [
+        f"{level} cannot be combined with {distance}; give only one."
+        for level, distance in _EXCLUSIVE_SIDES
+        if values.get(level) is not None and values.get(distance) is not None
+    ]
+    if conflicts:
+        raise ToolError(f"INVALID_REQUEST: {' '.join(conflicts)}")
 
 
 def require_changes(fields: dict[str, Any], *, tool: str) -> None:

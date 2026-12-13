@@ -23,13 +23,15 @@ from capital_cli.core.models import (
 )
 from capital_cli.services.confirmations import get_confirmation, wait_for_confirmation
 from fastmcp import FastMCP
-from fastmcp.exceptions import ToolError
+from fastmcp.exceptions import PromptError, ToolError
+from fastmcp.exceptions import ValidationError as FastMCPValidationError
 from fastmcp.server.middleware import Middleware
 from mcp.types import ToolAnnotations
 from pydantic import BeforeValidator, Field, ValidationError
 
 from . import __version__
 from .context import get_app, lifespan
+from .error_codes import all_error_codes
 from .serialization import preview_to_dict
 from .shaping import (
     BUNDLE_MARKER,
@@ -40,8 +42,10 @@ from .shaping import (
     compact_candles,
     invalid_duration,
     named_settings,
+    plain_decimals,
     position_deal_id,
     require_changes,
+    require_exclusive_inputs,
     require_positive_size,
     setting_hint,
     short_repr,
@@ -151,6 +155,35 @@ _HINTED_CODES = frozenset(
 )  # fmt: skip
 
 
+# A broker rate limit (RATE_LIMITED) reads: the SDK's text up to and including this sentence
+# (added once when the SDK's text lacks it), then exactly one sentence that fits the call. The
+# SDK's own closing "Wait before sending the request again." is dropped: the order sentences
+# say what to do instead.
+_RATE_LIMIT_REACHED = "The broker's rate limit was reached."
+_SDK_RATE_LIMIT_WAIT = "Wait before sending the request again."
+# Read tools, and any call known not to have been sent.
+_RATE_LIMITED_SENTENCE = "Nothing was sent again; wait before trying again."
+
+# Appended when the execute error arrived after the order had been sent to the broker.
+_ORDER_SENT_SENTENCE = (
+    "The order was sent before this error. Do not send it again; check "
+    "cap_trade_positions_list and cap_trade_orders_list."
+)
+# For close/cancel/amend, where a rate limit may have refused the request or only its
+# confirmation poll: the server cannot tell which.
+_MAY_BE_PROCESSED_SENTENCE = (
+    "The request may already have been processed; check cap_trade_positions_list and "
+    "cap_trade_orders_list before repeating it."
+)
+# For an execute whose order may or may not have reached the broker.
+_ORDER_MAYBE_SENT_SENTENCE = (
+    "The order may have been sent before this error. Do not send it again before checking "
+    "cap_trade_positions_list and cap_trade_orders_list."
+)
+_SENT_MARK = "mcp_order_sent"  # True: proven by a consumed preview; "maybe": cannot be known
+_AMBIGUOUS_MARK = "mcp_request_may_be_processed"
+
+
 def _check_scan(check: Any, message: Any) -> str:
     """The text a failed preview check contributes to the hint scan."""
     return _CALLER_TEXT_CHECKS.get(check, str(message))
@@ -163,6 +196,40 @@ def _error_message(exc: BaseException) -> str:
     trading off, streaming off, an invalid configuration); a refusal over the allowlist is
     hinted by rule. Broker errors and validation errors quote outside text.
     """
+    return plain_decimals(_sdk_error_message(exc))
+
+
+def _sdk_error_message(exc: BaseException) -> str:
+    # The appended sentences come after _sdk_text, so they are never scanned for a hint.
+    text = _sdk_text(exc)
+    sent = getattr(exc, _SENT_MARK, False)
+    if sent:
+        return _append(text, _ORDER_SENT_SENTENCE if sent is True else _ORDER_MAYBE_SENT_SENTENCE)
+    if isinstance(exc, CapitalCLIError) and exc.code == ErrorCode.RATE_LIMITED:
+        processed = getattr(exc, _AMBIGUOUS_MARK, False)
+        return _append(text, _MAY_BE_PROCESSED_SENTENCE if processed else _RATE_LIMITED_SENTENCE)
+    return text
+
+
+def _append(text: str, sentence: str) -> str:
+    """`text` then `sentence`, with a full stop first when `text` does not end a sentence."""
+    text = text.rstrip()
+    if text and not text.endswith((".", "!", "?")):
+        text += "."
+    return f"{text} {sentence}" if text else sentence
+
+
+def _rate_limited_text(message: str) -> str:
+    """The SDK's rate-limit text, ending with the rate-limit sentence (said once)."""
+    text = message.strip()
+    if text.endswith(_SDK_RATE_LIMIT_WAIT):
+        text = text[: -len(_SDK_RATE_LIMIT_WAIT)].rstrip()
+    if _RATE_LIMIT_REACHED not in text:
+        text = _append(text, _RATE_LIMIT_REACHED)
+    return text
+
+
+def _sdk_text(exc: BaseException) -> str:
     if not isinstance(exc, CapitalCLIError):
         return str(exc)
     if exc.code == ErrorCode.PREVIEW_CHECKS_FAILED:
@@ -177,6 +244,8 @@ def _error_message(exc: BaseException) -> str:
         return _hinted(exc.message, scan="CAP_ALLOWED_EPICS")
     if exc.code in _HINTED_CODES:
         return _hinted(exc.message)
+    if exc.code == ErrorCode.RATE_LIMITED:
+        return _rate_limited_text(exc.message)
     return exc.message
 
 
@@ -239,7 +308,31 @@ class _SdkErrorCodes(Middleware):
             raise
 
 
+_NUMBER_ARGUMENT = re.compile(
+    r"Could not convert argument '(?P<name>[^']+)' with value .* to expected type (?:int|float)\. ",
+    re.DOTALL,
+)
+
+
+class _PromptNumberErrors(Middleware):
+    """Name a numeric prompt argument that is not a number, instead of FastMCP's raw text."""
+
+    async def on_get_prompt(self, context, call_next):
+        try:
+            return await call_next(context)
+        except FastMCPValidationError as exc:
+            match = _NUMBER_ARGUMENT.match(str(exc))
+            if match is None:
+                raise
+            name = match["name"]
+            example = 1 if "percent" in name else 30 if ("minutes" in name or "duration" in name) else 100
+            raise PromptError(
+                f"INVALID_REQUEST: {name} must be a number, for example {example}."
+            ) from None
+
+
 mcp.add_middleware(_SdkErrorCodes())
+mcp.add_middleware(_PromptNumberErrors())
 
 
 def _version() -> str:
@@ -325,7 +418,10 @@ FromDate = Annotated[str | None, Field(description=f"Start of the period, {_ISO_
 ToDate = Annotated[str | None, Field(description=f"End of the period, {_ISO_DATE}")]
 _UTC_DATE = "ISO 8601 date-time read as UTC (a bare date is midnight), e.g. 2026-11-01T00:00:00."
 HistoryFrom = Annotated[str | None, Field(description=f"Start of the period, {_UTC_DATE}")]
-HistoryTo = Annotated[str | None, Field(description=f"End of the period, {_UTC_DATE}")]
+HistoryTo = Annotated[
+    str | None,
+    Field(description=f"End of the period, {_UTC_DATE} A date in the future counts as now."),
+]
 LastPeriod = Annotated[
     int,
     Field(
@@ -455,7 +551,7 @@ def _refuse_pinned_account(app: Any, requested: str) -> None:
     pinned = _pinned_account(app)
     if pinned and pinned != requested:
         message = (
-            f"this server is pinned to account {pinned} by "
+            f"This server is pinned to account {pinned} by "
             f"CAP_DEFAULT_ACCOUNT_ID; switching to {requested} would be undone by the next "
             "call. Change or unset CAP_DEFAULT_ACCOUNT_ID to use another account."
         )
@@ -568,10 +664,11 @@ async def cap_market_search(
     """Find markets by name or keyword (e.g. "gold", "Apple"), or look up exact EPICs, and get
     the broker's market records, each with its EPIC and instrument name. Start here to get the
     EPIC that the other market and trading tools need, then use cap_market_get for dealing
-    rules. Give search_term or epics; with neither it is refused with INVALID_REQUEST. The
+    rules. Give search_term or epics (more than 50 EPICs are split into several requests); with
+    neither it is refused with INVALID_REQUEST. The
     search tool runs the same lookup for clients that require that name. Read-only."""
     if not (search_term and search_term.strip()) and not epics:
-        raise ToolError("INVALID_REQUEST: give search_term or epics.")
+        raise ToolError("INVALID_REQUEST: Give search_term or epics.")
     app = get_app()
     await app.session.ensure_logged_in()
     epics_param = ",".join(epics) if epics else None
@@ -758,6 +855,58 @@ def _require_last_period(last_period: int, from_date: str | None, to_date: str |
         raise ToolError("INVALID_REQUEST: last_period must be between 1 and 86400 seconds.")
 
 
+_BROKER_DATE_FORMAT = "%Y-%m-%dT%H:%M:%S"
+_TRANSACTIONS_CAP = 100  # rows the broker returns for one transactions request
+
+
+def _clamp_to_now(to_date: str | None) -> str | None:
+    """`to_date` unless it is later than now (UTC); then now, in the form the SDK sends.
+
+    The broker answers a future end date with an error or nothing useful. A value the SDK
+    cannot read is passed on unchanged, so its own refusal names it.
+    """
+    if to_date is None:
+        return None
+    text = to_date.strip()
+    if text[-1:] in ("Z", "z"):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return to_date
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    now = datetime.now(UTC).replace(tzinfo=None, microsecond=0)
+    return now.strftime(_BROKER_DATE_FORMAT) if parsed > now else to_date
+
+
+def _oldest(rows: list[Any]) -> str | None:
+    """The oldest date of the rows as the broker gives it: dateUtc, or date if no row has one.
+
+    The two fields are never mixed (they can differ by the time zone).
+    """
+    for key in ("dateUtc", "date"):
+        dates = [r[key] for r in rows if isinstance(r, dict) and isinstance(r.get(key), str)]
+        if dates:
+            return min(dates)
+    return None
+
+
+def _with_truncation(result: dict[str, Any]) -> dict[str, Any]:
+    """Add `truncated` and `oldest_returned` to a transactions result.
+
+    The broker cuts a request at 100 rows without saying so, so a full page is taken as cut
+    (a window with exactly 100 rows is reported the same way).
+    """
+    if not isinstance(result, dict):
+        return result
+    rows = result.get("transactions")
+    if not isinstance(rows, list):
+        return {**result, "truncated": False, "oldest_returned": None}
+    truncated = len(rows) >= _TRANSACTIONS_CAP
+    return {**result, "truncated": truncated, "oldest_returned": _oldest(rows) if truncated else None}
+
+
 @mcp.tool(title="Get account activity history", annotations=_READ_ONLY)
 async def cap_account_history_activity(
     from_date: HistoryFrom = None,
@@ -782,7 +931,7 @@ async def cap_account_history_activity(
     return await app.accounts.history_activity(
         last_period=last_period,
         from_date=from_date,
-        to_date=to_date,
+        to_date=_clamp_to_now(to_date),
         detailed=detailed,
         deal_id=deal_id,
     )
@@ -805,15 +954,17 @@ async def cap_account_history_transactions(
 ) -> dict[str, Any]:
     """Get the account's money movements: deposits, withdrawals, realised trade P&L, overnight
     fees and other cash transactions. Covers the last 600 seconds by default; widen it with
-    last_period or from_date/to_date and filter with type. The broker returns at most 100 rows,
-    newest first: narrow the dates to see older ones. For a log of positions and orders use
-    cap_account_history_activity. Read-only."""
+    last_period or from_date/to_date and filter with type. At most 100 rows come back, newest
+    first; truncated=true (with oldest_returned) means older rows may have been cut (the broker
+    returns at most 100 rows per query): narrow the dates.
+    For a log of positions and orders use cap_account_history_activity. Read-only."""
     _require_last_period(last_period, from_date, to_date)
     app = get_app()
     await app.session.ensure_logged_in()
-    return await app.accounts.history_transactions(
-        last_period=last_period, type_=type, from_date=from_date, to_date=to_date
+    result = await app.accounts.history_transactions(
+        last_period=last_period, type_=type, from_date=from_date, to_date=_clamp_to_now(to_date)
     )
+    return _with_truncation(result)
 
 
 @mcp.tool(title="Top up demo account", annotations=_STATE_CHANGE)
@@ -947,21 +1098,72 @@ def _marked(result: dict[str, Any], *, placed: bool = False) -> dict[str, Any]:
     return with_account(result, environment=environment, account_id=account_id)
 
 
-def _preview_result(preview: Any) -> dict[str, Any]:
-    """The preview as tool output: failed checks carry the setting hint, then the account marker."""
+def _preview_result(preview: Any, extra_checks: list[dict[str, Any]] | None = None) -> dict[str, Any]:
+    """The preview as tool output: failed checks carry the setting hint, then the account marker.
+
+    `extra_checks` are added to the returned checks only (the stored preview is untouched); one
+    that failed makes all_checks_passed false.
+    """
     result = preview_to_dict(preview, get_app().config.cap_preview_cache_ttl_s)
+    checks = [*result["checks"], *(extra_checks or [])]
     result["checks"] = [
-        c
+        {**c, "message": plain_decimals(str(c.get("message", "")))}
         if c.get("passed", True)
         else {
             **c,
-            "message": _hinted(
-                str(c.get("message", "")), scan=_check_scan(c.get("check"), c.get("message", ""))
+            "message": plain_decimals(
+                _hinted(
+                    str(c.get("message", "")),
+                    scan=_check_scan(c.get("check"), c.get("message", "")),
+                )
             ),
         }
-        for c in result["checks"]
+        for c in checks
     ]
+    if any(not c.get("passed", True) for c in extra_checks or []):
+        result["all_checks_passed"] = False
     return _marked(result)
+
+
+async def _open_positions_check(app: Any) -> dict[str, Any]:
+    """The `max_open_positions` check for a position preview, in the SDK's check shape.
+
+    Mirrors the SDK's execute guard: it counts the positions on the active account and refuses
+    when the count has reached CAP_MAX_OPEN_POSITIONS. (Working orders are not counted and are
+    not checked.) One read of the positions list; if it fails the check says it was not
+    evaluated and passes, so the preview is neither failed nor blocked by it.
+    """
+    limit = app.risk_policy.max_open_positions
+    try:
+        listing = await app.trading.list_positions()
+        positions = listing.get("positions") if isinstance(listing, dict) else None
+        count = len(positions) if isinstance(positions, list) else None
+    except Exception:  # noqa: BLE001 - any read failure leaves the check unevaluated
+        logger.debug("max_open_positions: could not read the positions", exc_info=True)
+        count = None
+    if count is None:
+        return {
+            "check": "max_open_positions",
+            "passed": True,
+            "message": (
+                f"Open positions were not checked (the positions could not be read); "
+                f"the limit of {limit} is checked again when the preview is executed."
+            ),
+        }
+    if count >= limit:
+        return {
+            "check": "max_open_positions",
+            "passed": False,
+            "message": (
+                f"Open position limit reached ({count}/{limit}). "
+                "Close a position or raise CAP_MAX_OPEN_POSITIONS."
+            ),
+        }
+    return {
+        "check": "max_open_positions",
+        "passed": True,
+        "message": f"Open positions: {count} of {limit} allowed.",
+    }
 
 
 @mcp.tool(title="Preview position", annotations=_READ_ONLY)
@@ -980,8 +1182,8 @@ async def cap_trade_preview_position(
 ) -> dict[str, Any]:
     """Check a market order (buy or sell now) without sending it: trading enabled, EPIC allowed,
     daily order limit, market open (fails when the market is closed), size against the broker's
-    rules and the size limit. A stop or take-profit level cannot be combined with a distance or
-    amount for the same side. If all_checks_passed is true, pass preview_id to
+    rules, the size limit and the open-position limit. A stop or take-profit level
+    cannot be combined with a distance or amount for the same side. If all_checks_passed is true, pass preview_id to
     cap_trade_execute_position; by default a preview executes once, expires after about 2
     minutes and is tied to the account it was made on. For a pending order use
     cap_trade_preview_working_order. The result names the account."""
@@ -1002,7 +1204,9 @@ async def cap_trade_preview_position(
         profit_amount=profit_amount,
     )
     preview = await app.trading.preview_position(request)
-    return _preview_result(preview)
+    # An already failed preview stays failed; skip the extra read then.
+    extra = [await _open_positions_check(app)] if preview.all_checks_passed else None
+    return _preview_result(preview, extra)
 
 
 @mcp.tool(title="Preview working order", annotations=_READ_ONLY)
@@ -1077,7 +1281,7 @@ def _sdk_guards_pass(config: Any, confirm: bool) -> bool:
 
 
 _UNCHECKABLE_PREVIEW = (
-    "this preview cannot be re-checked against the current limits. Create a new preview."
+    "This preview cannot be re-checked against the current limits. Create a new preview."
 )
 
 
@@ -1156,6 +1360,103 @@ def _recheck_preview_limits(app: Any, preview_id: str, *, confirm: bool, working
 _EXECUTE_LOCK: tuple[asyncio.AbstractEventLoop, asyncio.Lock] | None = None
 
 
+def _stored_preview(preview_id: str) -> Any:
+    """The stored preview record, read without side effects (get_preview deletes an expired
+    one); None when it is missing or the store cannot be read."""
+    try:
+        return _risk_engine().state.load_preview(preview_id)
+    except Exception:  # noqa: BLE001 - an unreadable store: unknown
+        return None
+
+
+async def _execute_marked(call: Any, preview_id: str) -> Any:
+    """Run an SDK execute; an error that may have come after the order was sent says so.
+
+    The SDK claims the preview right before the order POST and releases the claim only when
+    the broker certainly did not take the order; it stores the deal reference only after the
+    POST succeeded. So a free preview that is claimed with a deal reference afterwards means
+    the broker accepted the order (the error came from the confirmation poll): the message says
+    it was sent. Claimed without a deal reference means the POST failed ambiguously (timeout,
+    network, 5xx): it "may have been sent". Where the preview cannot tell (not readable before
+    the call) an upstream or session error is also "may have been sent"; with
+    CAP_PREVIEW_REUSE=allow (no claim recorded) every error except a known pre-send refusal
+    is. PREVIEW_ALREADY_USED never gets a sentence.
+
+    An exception that is not an SDK error (a raw network error or a non-JSON body on the POST)
+    becomes INTERNAL_ERROR with the sentence, unless the order was certainly not sent; then it
+    propagates unchanged. Cancellation is never caught.
+    """
+    before = _stored_preview(preview_id)
+    try:
+        return await call()
+    except CapitalCLIError as exc:
+        if sent := _was_sent(exc, preview_id, before):
+            setattr(exc, _SENT_MARK, sent)
+        raise
+    except Exception as exc:
+        if not (sent := _was_sent(exc, preview_id, before)):
+            raise
+        error = CapitalCLIError(ErrorCode.INTERNAL_ERROR, str(exc) or type(exc).__name__)
+        setattr(error, _SENT_MARK, sent)
+        raise error from exc
+
+
+# Refusals the SDK raises before the order POST (never after it), from the frozen code list.
+_PRE_SEND_CODES = frozenset(
+    code
+    for code in all_error_codes()
+    if code.startswith("PREVIEW_")
+    or code
+    in {
+        ErrorCode.TRADING_DISABLED, ErrorCode.DRY_RUN_ENABLED, ErrorCode.CONFIRM_REQUIRED,
+        ErrorCode.RISK_LIMIT, ErrorCode.EPIC_NOT_ALLOWED, ErrorCode.INVALID_REQUEST,
+        ErrorCode.CONFIG_INVALID,
+    }
+)  # fmt: skip
+
+
+def _preview_reuse_allowed() -> bool:
+    """True when CAP_PREVIEW_REUSE=allow (no claim is recorded); False when unreadable."""
+    try:
+        return not getattr(_risk_engine().config, "preview_single_use", True)
+    except Exception:  # noqa: BLE001 - unreadable: judge by the stored preview
+        return False
+
+
+def _was_sent(exc: Exception, preview_id: str, before: Any) -> bool | str:
+    """True: the broker accepted the order; "maybe": it may have; False: not sent / unknown."""
+    from capital_cli.core.errors import SessionError, UpstreamError
+
+    code = _error_code(exc)
+    if code == ErrorCode.PREVIEW_ALREADY_USED:
+        return False
+    if _preview_reuse_allowed():
+        # No claim tells: before the stored-preview rules, since a preview claimed under block
+        # is sent again under allow (after a restart with the other setting).
+        return False if code in _PRE_SEND_CODES else "maybe"
+    sdk = isinstance(exc, CapitalCLIError)
+    transport = "maybe" if not sdk or isinstance(exc, UpstreamError | SessionError) else False
+    if before is None:
+        return transport
+    if before.executed_at is not None:
+        return False  # consumed before the call: the SDK refused before sending
+    after = _stored_preview(preview_id)
+    if after is None:
+        return transport
+    if after.executed_at is None:
+        return False
+    return True if after.deal_reference else "maybe"
+
+
+async def _ambiguous(call: Any) -> Any:
+    """Run a close/cancel/amend; an SDK error is marked as possibly processed by the broker."""
+    try:
+        return await call()
+    except CapitalCLIError as exc:
+        setattr(exc, _AMBIGUOUS_MARK, True)
+        raise
+
+
 def _execute_lock() -> asyncio.Lock:
     """The one lock that serialises executes in this process, made for the running loop.
 
@@ -1180,19 +1481,22 @@ async def cap_trade_execute_position(
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Place a real market order on the configured account from an unexpired, passing
-    cap_trade_preview_position preview. Needs confirm=true, trading on and room under the
-    open-position limit; dry-run blocks it. Allowlist, daily and size limits are checked again
-    with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview executes once by
+    """Step 2: place a real market order from a passing cap_trade_preview_position preview.
+    Needs confirm=true, trading on, room under the open-position limit. Daily and size limits
+    and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once by
     default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
-    TIMEOUT is ambiguous: check cap_trade_positions_list before retrying. Returns dealReference,
-    the confirmation, the account and position_deal_id when a position opened."""
+    TIMEOUT is ambiguous: check cap_trade_positions_list. An error saying the order was or may
+    have been sent: do not send it again; check positions and orders. Other errors: not placed.
+    Returns dealReference, confirmation, account, position_deal_id."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():
         _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=False)
-        result = await app.trading.execute_position(
-            preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        result = await _execute_marked(
+            lambda: app.trading.execute_position(
+                preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+            ),
+            preview_id,
         )
     if (deal_id := position_deal_id(result)) is not None and "position_deal_id" not in result:
         result = {**result, "position_deal_id": deal_id}
@@ -1208,19 +1512,22 @@ async def cap_trade_execute_working_order(
     wait_for_confirm: WaitForConfirm = True,
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
-    """Place a real working order (pending LIMIT/STOP) on the configured account (demo or live)
-    from an unexpired, passing cap_trade_preview_working_order preview. Needs confirm=true and
-    trading on; dry-run blocks it. Allowlist, daily and working-order size limits are checked
-    again with the current settings (EPIC_NOT_ALLOWED / RISK_LIMIT). By default a preview
-    executes once. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-    account. TIMEOUT is ambiguous: check cap_trade_orders_list before retrying. Returns
-    dealReference, the confirmation and the account marker."""
+    """Step 2: place a real working order (LIMIT/STOP) from a passing
+    cap_trade_preview_working_order preview. Needs confirm=true and trading on. Daily and size
+    limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once
+    by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
+    account. TIMEOUT is ambiguous: check cap_trade_orders_list. An error saying the order was
+    or may have been sent: do not send it again; check positions and orders. Other errors: not
+    placed (preview usable). Returns dealReference, confirmation and the account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():
         _recheck_preview_limits(app, preview_id, confirm=confirm, working_order=True)
-        result = await app.trading.execute_working_order(
-            preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        result = await _execute_marked(
+            lambda: app.trading.execute_working_order(
+                preview_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+            ),
+            preview_id,
         )
     return _marked(result, placed=True)
 
@@ -1239,8 +1546,10 @@ async def cap_trade_positions_close(
     cap_trade_positions_list before retrying. The result names the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    result = await app.trading.close_position(
-        deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+    result = await _ambiguous(
+        lambda: app.trading.close_position(
+            deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        )
     )
     return _marked(result, placed=True)
 
@@ -1259,8 +1568,10 @@ async def cap_trade_orders_cancel(
     the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    result = await app.trading.cancel_order(
-        deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+    result = await _ambiguous(
+        lambda: app.trading.cancel_order(
+            deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
+        )
     )
     return _marked(result, placed=True)
 
@@ -1333,6 +1644,10 @@ async def cap_trade_positions_amend(
         },
         tool="cap_trade_positions_amend",
     )
+    require_exclusive_inputs(
+        {"stop_level": stop_level, "stop_distance": stop_distance,
+         "profit_level": profit_level, "profit_distance": profit_distance}
+    )  # fmt: skip
     if remove_stop and (guaranteed_stop or trailing_stop):
         raise ToolError(
             "INVALID_REQUEST: remove_stop cannot be combined with guaranteed_stop or trailing_stop."
@@ -1352,14 +1667,16 @@ async def cap_trade_positions_amend(
         body["guaranteedStop"] = guaranteed_stop
     if trailing_stop is not None:
         body["trailingStop"] = trailing_stop
-    result = await app.trading.amend_position(
-        deal_id,
-        body=body,
-        confirm=confirm,
-        wait=wait_for_confirm,
-        timeout_s=timeout_s,
-        remove_stop=remove_stop,
-        remove_profit=remove_profit,
+    result = await _ambiguous(
+        lambda: app.trading.amend_position(
+            deal_id,
+            body=body,
+            confirm=confirm,
+            wait=wait_for_confirm,
+            timeout_s=timeout_s,
+            remove_stop=remove_stop,
+            remove_profit=remove_profit,
+        )
     )
     return _marked(result, placed=True)
 
@@ -1407,7 +1724,7 @@ async def _refuse_dropped_order_distances(
             continue
         shown = abs(distance) if isinstance(distance, int | float) and not isinstance(distance, bool) else distance
         raise ToolError(
-            f"INVALID_REQUEST: this order's {name} is set as a distance ({shown}), which an amend "
+            f"INVALID_REQUEST: This order's {name} is set as a distance ({shown}), which an amend "
             f"would remove. Pass {parameter} again, or {remove}=true."
         )
 
@@ -1460,6 +1777,10 @@ async def cap_trade_orders_amend(
         },
         tool="cap_trade_orders_amend",
     )
+    require_exclusive_inputs(
+        {"stop_level": stop_level, "stop_distance": stop_distance,
+         "profit_level": profit_level, "profit_distance": profit_distance}
+    )  # fmt: skip
     app = get_app()
     await app.session.ensure_logged_in()
     body: dict[str, Any] = {}
@@ -1478,14 +1799,16 @@ async def cap_trade_orders_amend(
     await _refuse_dropped_order_distances(
         app, deal_id, body=body, confirm=confirm, remove_stop=remove_stop, remove_profit=remove_profit
     )
-    result = await app.trading.amend_order(
-        deal_id,
-        body=body,
-        confirm=confirm,
-        wait=wait_for_confirm,
-        timeout_s=timeout_s,
-        remove_stop=remove_stop,
-        remove_profit=remove_profit,
+    result = await _ambiguous(
+        lambda: app.trading.amend_order(
+            deal_id,
+            body=body,
+            confirm=confirm,
+            wait=wait_for_confirm,
+            timeout_s=timeout_s,
+            remove_stop=remove_stop,
+            remove_profit=remove_profit,
+        )
     )
     return _marked(result, placed=True)
 
@@ -1583,7 +1906,8 @@ async def cap_stream_prices(
     calls for longer), keeps at most one tick per EPIC per update_interval_s and returns the last 100.
     Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your
     client's tool timeout must exceed duration_s. For one current price use cap_market_get.
-    Read-only; errors are returned as data."""
+    Read-only; errors are returned as data. Up to 3 reconnects after a drop (on a new session
+    if the session ended); updates during the gap are lost."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
@@ -1639,10 +1963,11 @@ async def cap_stream_candles(
 ) -> dict[str, Any]:
     """Stream live OHLC bars for up to 40 EPICs at one or more resolutions over a WebSocket and
     return them when the stream ends. Holds the call open for duration_s seconds (default 30,
-    max 600; make several calls for longer), keeps at most one bar per EPIC and resolution per update_interval_s
-    and returns the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
+    max 600), keeps at most one bar per EPIC and resolution per update_interval_s and returns
+    the last 100. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension:
     Live streaming); your client's tool timeout must exceed duration_s. For historical candles
-    use cap_market_prices. Read-only; errors come back in the result."""
+    use cap_market_prices. Read-only; errors come back as data. Up to 3 reconnects after a
+    drop (on a new session if the session ended); updates during the gap are lost."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not epics:
@@ -1722,12 +2047,12 @@ async def cap_stream_alerts(
     ] = False,
 ) -> dict[str, Any]:
     """Watch up to 40 EPICs over a WebSocket and report ticks whose mid price ((bid+offer)/2) is
-    at or above (ABOVE) or at or below (BELOW) each alert's level; a level already passed hits
-    on the first tick. Waits up to duration_s seconds (default 30, max 600); auto_close=true
-    returns once every alert has triggered. Returns at most 100 triggered_alerts (truncated=true
-    when more fired; alerts_triggered counts all). Monitoring only: it never trades. Needs
-    CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); your client's tool
-    timeout must exceed duration_s. Errors are returned as data."""
+    at or above (ABOVE) or at or below (BELOW) each alert's level; a passed level hits at
+    once. Waits up to duration_s seconds (default 30, max 600); auto_close=true ends
+    once all have fired. Returns up to 100 triggered_alerts (truncated=true when more).
+    Monitoring only. Needs CAP_WS_ENABLED=true (Claude Desktop extension: Live streaming); the
+    tool timeout must exceed duration_s. Errors come back as data. Up to 3 reconnects after a
+    drop (on a new session if the session ended); updates during the gap are lost."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     if not alerts:
@@ -1739,9 +2064,9 @@ async def cap_stream_alerts(
         epic = upper_case(raw_epic)
         level, direction = (spec.get("level"), spec.get("direction")) if isinstance(spec, dict) else (None, None)
         if not isinstance(direction, str) or direction.strip().upper() not in ("ABOVE", "BELOW"):
-            return _stream_error("Invalid alert", f"alert for {epic}: direction must be ABOVE or BELOW.")
+            return _stream_error("Invalid alert", f"Alert for {epic}: direction must be ABOVE or BELOW.")
         if (number := _positive_number(level)) is None:
-            return _stream_error("Invalid alert", f"alert for {epic}: level must be a positive number.")
+            return _stream_error("Invalid alert", f"Alert for {epic}: level must be a positive number.")
         checked[epic] = (number, direction.strip().upper())
     epics = list(checked)
     app = get_app()
@@ -1821,12 +2146,12 @@ async def cap_stream_portfolio(
     ] = 5.0,
 ) -> dict[str, Any]:
     """Watch all open positions over a WebSocket for duration_s seconds (default 30, max 600) and
-    return timestamped snapshots: the first at once, then at most one per update_interval_s as
+    return snapshots: the first at once, then at most one per update_interval_s as
     prices move (the last 20). Each has total_pnl and, per position, deal_id, epic, direction,
-    size, open_level, current_price (closing side), pnl (the broker's) and currency;
-    positions_monitored counts those open at the start; status no_positions when nothing is
-    open. Needs CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming); the tool
-    timeout must exceed duration_s. Errors are returned as data."""
+    size, open_level, current_price, pnl and currency; positions_monitored counts
+    those open at the start; status no_positions when none. Needs CAP_WS_ENABLED=true; the tool
+    timeout must exceed duration_s. Errors come back as data. Up to 3 reconnects after a drop
+    (on a new session if the session ended); updates during the gap are lost."""
     if (bad := invalid_duration(duration_s)) is not None:
         return bad
     app = get_app()
@@ -1998,6 +2323,14 @@ async def cap_market_cache_resource(epic: str) -> dict[str, Any]:
 # ============================================================
 
 
+_BAD_LOOKBACK = (
+    "# Lookback needed\n\n"
+    f"lookback_periods must be between 1 and {_MAX_CANDLES}. "
+    "Call this prompt again with a value such as `lookback_periods=24`.\n\n---\n"
+    "_Capital.com MCP — demo account recommended; this is not financial advice._"
+)
+
+
 @mcp.prompt()
 async def market_scan(
     watchlist_id: str = "",
@@ -2027,6 +2360,8 @@ async def market_scan(
     - "Scan my watchlist for trading setups"
     - "Analyze markets in watchlist abc123 over the last day"
     """
+    if not 1 <= lookback_periods <= _MAX_CANDLES:
+        return _BAD_LOOKBACK
     if not watchlist_id:
         return (
             "# Market Scan Workflow\n\n"
