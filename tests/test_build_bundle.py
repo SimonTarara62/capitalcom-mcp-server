@@ -64,6 +64,7 @@ def test_stage_files_layout(tmp_path):
     bb.stage_files(ROOT, out, ["aiofile==3.14.0"])
     found = {p.relative_to(out).as_posix() for p in out.rglob("*") if p.is_file()}
     expected = {".mcpbignore", "README.md", "manifest.json", "pyproject.toml", "server.py"}
+    expected.add(bb.STAGING_MARKER)
     expected |= {f"capital_mcp/{p.name}" for p in (ROOT / "capital_mcp").glob("*.py")}
     assert found == expected
     assert not any("__pycache__" in f or f.endswith(".pyc") for f in found)
@@ -76,6 +77,54 @@ def test_stage_files_twice_is_clean(tmp_path):
     (out / "stale.txt").write_text("x", encoding="utf-8")
     bb.stage_files(ROOT, out, ["aiofile==3.14.0"])
     assert not (out / "stale.txt").exists()
+
+
+def test_stage_files_refuses_a_directory_it_did_not_stage(tmp_path):
+    out = tmp_path / "bundle"
+    out.mkdir()
+    (out / "notes.txt").write_text("keep me", encoding="utf-8")
+    try:
+        bb.stage_files(ROOT, out, [])
+    except bb.StagingRefused as refused:
+        assert str(out) in str(refused) and "not a staging directory" in str(refused)
+    else:
+        raise AssertionError("a foreign directory was replaced")
+    assert (out / "notes.txt").read_text(encoding="utf-8") == "keep me"
+    assert sorted(p.name for p in out.iterdir()) == ["notes.txt"]
+
+
+def test_stage_files_refuses_a_file_in_place_of_the_directory(tmp_path):
+    out = tmp_path / "bundle"
+    out.write_text("keep me", encoding="utf-8")
+    try:
+        bb.stage_files(ROOT, out, [])
+    except bb.StagingRefused:
+        pass
+    else:
+        raise AssertionError("a file was replaced")
+    assert out.read_text(encoding="utf-8") == "keep me"
+
+
+def test_stage_files_uses_an_empty_directory(tmp_path):
+    out = tmp_path / "bundle"
+    out.mkdir()
+    bb.stage_files(ROOT, out, [])
+    assert (out / "manifest.json").is_file() and (out / bb.STAGING_MARKER).is_file()
+
+
+def test_the_staging_marker_is_not_packed():
+    ignored = (ROOT / "mcpb" / ".mcpbignore").read_text(encoding="utf-8").split()
+    assert bb.STAGING_MARKER in ignored
+
+
+def test_main_reports_a_refused_directory(tmp_path, monkeypatch, capsys):
+    out = tmp_path / "bundle"
+    out.mkdir()
+    (out / "notes.txt").write_text("keep me", encoding="utf-8")
+    monkeypatch.setattr(bb, "_export", lambda: "aiofile==3.14.0 \\\n    --hash=sha256:aaaa\n")
+    assert bb.main(["--out", str(out)]) == 2
+    assert "not a staging directory" in capsys.readouterr().err
+    assert (out / "notes.txt").exists()
 
 
 def test_staged_package_is_byte_identical_to_the_source(tmp_path):

@@ -357,7 +357,7 @@ def test_manifest_wording_warns_about_live_and_trading_gate():
 
 def test_bundle_ignores_bytecode_and_ships_the_lock():
     lines = (BUNDLE / ".mcpbignore").read_text(encoding="utf-8").split()
-    assert set(lines) == {"__pycache__/", "*.pyc", ".venv/"}
+    assert set(lines) == {"__pycache__/", "*.pyc", ".venv/", ".staged-by-build-bundle"}
 
 
 def test_entry_script_import_has_no_side_effects(monkeypatch):

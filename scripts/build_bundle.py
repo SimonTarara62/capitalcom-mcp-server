@@ -33,6 +33,13 @@ EXPORT_COMMAND = [
 ]
 BUNDLE_FILES = ("manifest.json", "server.py", "README.md", ".mcpbignore")
 PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*==[^\s;\\]+)")
+# Written into every staging directory; only a directory that holds it is ever replaced.
+# mcpb/.mcpbignore keeps it out of the packed bundle.
+STAGING_MARKER = ".staged-by-build-bundle"
+
+
+class StagingRefused(Exception):
+    """``--out`` names something this script did not stage, so it is left alone."""
 
 
 def runtime_pins(export_text: str) -> list[str]:
@@ -72,11 +79,33 @@ def bundle_pyproject(root_pyproject_text: str, pins: list[str]) -> str:
     )
 
 
+def _clear(out: Path) -> None:
+    """Remove ``out`` if this script staged it; leave anything else alone and refuse."""
+    if not out.exists() and not out.is_symlink():
+        return
+    if out.is_dir() and not out.is_symlink():
+        if not any(out.iterdir()):
+            return
+        if (out / STAGING_MARKER).is_file():
+            shutil.rmtree(out)
+            return
+    raise StagingRefused(
+        f"{out} is not a staging directory made by this script (no {STAGING_MARKER} in it); "
+        "it was left as it is. Choose another --out, or remove it yourself."
+    )
+
+
 def stage_files(root: Path, out: Path, pins: list[str]) -> None:
-    """Lay the bundle out in ``out`` (replacing it). No network, no subprocess."""
-    if out.exists():
-        shutil.rmtree(out)
-    out.mkdir(parents=True)
+    """Lay the bundle out in ``out``. No network, no subprocess.
+
+    ``out`` may be missing, empty, or a directory this script staged earlier (it is replaced);
+    anything else raises ``StagingRefused`` and is not touched.
+    """
+    _clear(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / STAGING_MARKER).write_text(
+        "Staged by scripts/build_bundle.py; replaced on the next run.\n", encoding="utf-8"
+    )
     for name in BUNDLE_FILES:
         shutil.copy2(root / "mcpb" / name, out / name)
     shutil.copytree(
@@ -119,16 +148,23 @@ def check_subset(stage_lock_text: str, root_lock_text: str) -> list[str]:
     return problems
 
 
+def _export() -> str:
+    return subprocess.run(
+        EXPORT_COMMAND, cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Stage the install bundle from the root lock.")
     parser.add_argument("--out", type=Path, required=True, help="directory to stage into")
     out = parser.parse_args(argv).out.resolve()
 
-    exported = subprocess.run(
-        EXPORT_COMMAND, cwd=ROOT, check=True, capture_output=True, text=True
-    ).stdout
-    pins = runtime_pins(exported)
-    stage_files(ROOT, out, pins)
+    pins = runtime_pins(_export())
+    try:
+        stage_files(ROOT, out, pins)
+    except StagingRefused as refused:
+        print(f"build_bundle: {refused}", file=sys.stderr)
+        return 2
     subprocess.run(["uv", "lock"], cwd=out, check=True)
 
     problems = check_subset(
