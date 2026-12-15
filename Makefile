@@ -1,4 +1,4 @@
-.PHONY: install test cov lint fmt typecheck run e2e check snapshot wiki wiki-check wiki-publish
+.PHONY: install test cov lint fmt typecheck run e2e check snapshot wiki wiki-check wiki-publish lock lock-check
 
 install:
 	pip install -e ".[dev]"
@@ -45,3 +45,9 @@ wiki-check: ## fail if the committed wiki reference pages are stale
 
 wiki-publish: ## sync wiki/*.md to the LIVE GitHub wiki (publishes immediately)
 	bash scripts/publish_wiki.sh
+
+lock: ## re-resolve and rewrite uv.lock
+	uv lock
+
+lock-check: ## fail if uv.lock is out of date with pyproject.toml
+	uv lock --check

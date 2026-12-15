@@ -35,7 +35,11 @@ dev = [
     "ruff>=0.3.0",
     "mypy>=1.9.0",
     "build>=1.2.0",
+    "pyyaml>=6.0",
 ]
+
+[dependency-groups]
+release = ["pip-audit>=2.7", "twine>=6.0", "pypi-attestations>=0.0.20"]
 
 [project.scripts]
 capitalcom-mcp = "capital_mcp.cli:main"

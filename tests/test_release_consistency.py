@@ -130,3 +130,11 @@ def test_mcpb_bundle_versions_match():
         (ROOT / "mcpb" / "pyproject.toml").read_text(encoding="utf-8"),
     )
     assert pins == [version], f"mcpb/pyproject.toml pins {pins}, expected [{version}]"
+
+
+def test_lock_root_version_matches():
+    import tomllib
+
+    data = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    root = next(p for p in data["package"] if p["name"] == "capitalcom-mcp")
+    assert root["version"] == _pyproject_version()
