@@ -208,22 +208,13 @@ def test_version_matches_package():
     assert MANIFEST["version"] == capital_mcp.__version__
 
 
-def test_bundle_pyproject_pins_exactly_the_package_version():
-    text = (BUNDLE / "pyproject.toml").read_text(encoding="utf-8")
-    assert 'name = "capitalcom-mcp-bundle"' in text
-    assert 'requires-python = ">=3.11"' in text
-    assert re.findall(r"capitalcom-mcp[=<>~!]+[0-9][^\"]*", text) == [
-        f"capitalcom-mcp=={capital_mcp.__version__}"
-    ]
-
-
 def test_server_block_launches_with_uv():
     server = MANIFEST["server"]
     assert server["type"] == "uv"
     assert server["entry_point"] == "server.py"
     cfg = server["mcp_config"]
     assert cfg["command"] == "uv"
-    assert cfg["args"] == ["run", "--directory", "${__dirname}", "server.py"]
+    assert cfg["args"] == ["run", "--frozen", "--no-build", "--directory", "${__dirname}", "server.py"]
     assert (BUNDLE / server["entry_point"]).is_file()
 
 
@@ -364,9 +355,9 @@ def test_manifest_wording_warns_about_live_and_trading_gate():
     assert "Allowed EPICs" in cfg["cap_allow_trading"]["description"]
 
 
-def test_bundle_ignores_bytecode_and_lock_files():
+def test_bundle_ignores_bytecode_and_ships_the_lock():
     lines = (BUNDLE / ".mcpbignore").read_text(encoding="utf-8").split()
-    assert {"__pycache__/", "*.pyc", ".venv/", "uv.lock"} <= set(lines)
+    assert set(lines) == {"__pycache__/", "*.pyc", ".venv/"}
 
 
 def test_entry_script_import_has_no_side_effects(monkeypatch):

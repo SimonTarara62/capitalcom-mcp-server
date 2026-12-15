@@ -1,0 +1,9 @@
+{
+  "name": "capitalcom-mcp-bundle-tooling",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Pinned tooling that validates and packs the install bundle (not published)",
+  "devDependencies": {
+    "@anthropic-ai/mcpb": "2.1.2"
+  }
+}

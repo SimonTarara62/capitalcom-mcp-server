@@ -80,3 +80,6 @@ doc/
 docs/superpowers/
 .superpowers/
 IMPLEMENTATION_SUMMARY.md
+
+# Node tooling for the bundle (ci/mcpb)
+node_modules/

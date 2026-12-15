@@ -1,4 +1,6 @@
-.PHONY: install test cov lint fmt typecheck run e2e check snapshot wiki wiki-check wiki-publish lock lock-check
+BUNDLE_NAME ?= capitalcom-mcp-dev.mcpb
+
+.PHONY: install test cov lint fmt typecheck run e2e check snapshot wiki wiki-check wiki-publish lock lock-check bundle
 
 install:
 	pip install -e ".[dev]"
@@ -51,3 +53,9 @@ lock: ## re-resolve and rewrite uv.lock
 
 lock-check: ## fail if uv.lock is out of date with pyproject.toml
 	uv lock --check
+
+bundle: ## stage the install bundle from uv.lock, validate its manifest and pack it into build/
+	python3 scripts/build_bundle.py --out build/bundle
+	npm ci --ignore-scripts --prefix ci/mcpb
+	ci/mcpb/node_modules/.bin/mcpb validate build/bundle/manifest.json
+	ci/mcpb/node_modules/.bin/mcpb pack build/bundle build/$(BUNDLE_NAME)
