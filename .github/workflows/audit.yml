@@ -1,8 +1,8 @@
 name: Dependency audit
 
-# Non-blocking supply-chain scan of the resolved dependency tree.
-# It surfaces known advisories (including transitive deps) but never gates a
-# release or a PR: the job is marked continue-on-error.
+# Audits exactly what uv.lock pins. The runtime tree blocks: a known advisory fails the run
+# unless ci/audit-ignore.txt lists it with a reason and a review date. Everything else in the
+# lock (extras and groups) is then reported as warnings.
 on:
   push:
     branches: [main]
@@ -14,18 +14,27 @@ permissions:
   contents: read
 
 jobs:
-  pip-audit:
-    name: pip-audit (non-blocking)
+  audit:
+    name: audit the lock
     runs-on: ubuntu-latest
-    continue-on-error: true
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      UV_PYTHON_DOWNLOADS: never
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-      - name: Install the package + pip-audit
-        run: |
-          python -m pip install --upgrade pip
-          pip install . pip-audit
-      - name: Audit the resolved dependency tree
-        run: pip-audit --progress-spinner off
+      - name: Install uv (hash-pinned)
+        run: python -m pip install --require-hashes -r ci/requirements-uv.txt
+      - name: Install the audit tools from the lock
+        run: uv sync --locked --group release --python 3.12
+      - name: Audit the runtime tree (blocking)
+        run: .venv/bin/python scripts/audit_lock.py
+      - name: Report advisories in the rest of the lock (warnings)
+        if: ${{ !cancelled() }}
+        run: .venv/bin/python scripts/audit_lock.py --report-all

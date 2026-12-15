@@ -1,11 +1,17 @@
-"""Offline guard on the shape of the CI end-to-end job (text-level, no YAML dependency)."""
+"""Offline guards on the GitHub workflows: the e2e job's rules, pins, the lock, the build."""
 
 import re
 from pathlib import Path
 
-CI = (Path(__file__).resolve().parents[1] / ".github" / "workflows" / "ci.yml").read_text(
-    encoding="utf-8"
-)
+import yaml
+
+from tests._workflows import all_names, load, run_text, text, uses_lines, write_scopes
+
+# publish.yml is rewritten in the next task; until then the rules for every workflow skip it.
+NOT_YET = {"publish.yml"}
+
+ROOT = Path(__file__).resolve().parents[1]
+CI = text("ci.yml")
 
 
 def _e2e_section(text: str) -> str:
@@ -42,9 +48,6 @@ def test_e2e_not_triggered_by_pull_requests():
     assert "pull_request" not in E2E
 
 
-ROOT = Path(__file__).resolve().parents[1]
-
-
 def test_matrix_matches_classifiers():
     pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
     classifiers = re.findall(r'"Programming Language :: Python :: (3\.\d+)"', pyproject)
@@ -54,80 +57,6 @@ def test_matrix_matches_classifiers():
     assert matrix == classifiers == ["3.11", "3.12", "3.13", "3.14"]
 
 
-def test_setup_python_v7():
-    for wf in (ROOT / ".github" / "workflows").glob("*.yml"):
-        assert "setup-python@v6" not in wf.read_text(encoding="utf-8"), wf.name
-
-
-PUBLISH = (ROOT / ".github" / "workflows" / "publish.yml").read_text(encoding="utf-8")
-
-
-def _job(text: str, name: str) -> str:
-    marker = f"\n  {name}:\n"
-    assert marker in text, f"job '{name}' not found"
-    rest = text.split(marker, 1)[1]
-    nxt = re.search(r"\n  [A-Za-z0-9_-]+:\n", rest)
-    return rest[: nxt.start()] if nxt else rest
-
-
-def test_both_workflows_pin_the_mcpb_cli():
-    for text in (CI, PUBLISH):
-        uses = re.findall(r"@anthropic-ai/mcpb@\S+", text)
-        assert uses and set(uses) == {"@anthropic-ai/mcpb@2.1.2"}
-
-
-def test_ci_packs_and_uploads_the_bundle_without_secrets():
-    job = _job(CI, "mcpb")
-    assert "mcpb@2.1.2 validate mcpb/manifest.json" in job
-    assert "mcpb@2.1.2 pack mcpb" in job
-    assert "actions/upload-artifact@" in job
-    assert "secrets." not in job
-
-
-def test_publish_uploads_bundle_after_pypi_with_minimal_permissions():
-    job = _job(PUBLISH, "release-bundle")
-    assert re.search(r"needs:\s*\[publish, pack-bundle\]\s*\n", job)
-    assert "contents: write" in job
-    assert "id-token" not in job
-    # the write-token job runs no npm and no checkout of repository code
-    assert "npx" not in job and "checkout" not in job and "npm " not in job
-    assert "actions/download-artifact@v8" in job
-    assert 'gh release upload "$GITHUB_REF_NAME"' in job
-    assert "--clobber" in job and '--repo "$GITHUB_REPOSITORY"' in job
-    assert "GH_TOKEN: ${{ github.token }}" in job
-    assert "contents: write" not in PUBLISH.replace(job, "")
-
-
-def test_bundle_is_packed_in_a_read_only_job():
-    job = _job(PUBLISH, "pack-bundle")
-    assert "contents: read" in job and "write" not in job
-    assert "persist-credentials: false" in job
-    assert "mcpb@2.1.2 validate mcpb/manifest.json" in job
-    assert "mcpb@2.1.2 pack mcpb" in job
-    assert "removeprefix" in job and "manifest.json" in job  # tag must equal the manifest version
-    assert "actions/upload-artifact@v7" in job
-    assert "gh " not in job and "GH_TOKEN" not in job
-
-
-def test_ci_bundle_job_is_read_only():
-    job = _job(CI, "mcpb")
-    assert "contents: read" in job and "persist-credentials: false" in job
-
-
-def test_publish_job_keeps_trusted_publishing_scope():
-    job = _job(PUBLISH, "publish")
-    assert "environment:\n      name: pypi" in job
-    scopes = re.findall(r"^\s+([a-z-]+): (?:write|read)\b", job, re.MULTILINE)
-    assert scopes == ["id-token"], scopes
-
-
-def test_no_third_party_actions_added():
-    allowed = ("actions/", "pypa/")
-    for text in (CI, PUBLISH):
-        for ref in re.findall(r"^\s*(?:-\s*)?uses:\s*(\S+)", text, re.MULTILINE):
-            assert ref.startswith(allowed), f"unexpected action {ref}"
-
-
 def test_every_workflow_declares_read_only_workflow_permissions():
     for wf in sorted((ROOT / ".github" / "workflows").glob("*.yml")):
         text = wf.read_text(encoding="utf-8")
@@ -135,3 +64,361 @@ def test_every_workflow_declares_read_only_workflow_permissions():
         assert block, f"{wf.name}: no workflow-level permissions block"
         assert not re.search(r":\s*write\b", block.group(1)), f"{wf.name}: write at workflow level"
         assert re.search(r"^\s+contents:\s*read\b", block.group(1), re.MULTILINE), wf.name
+
+
+# --- every workflow -------------------------------------------------------------------------
+
+CHECKED = [name for name in all_names() if name not in NOT_YET]
+PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}\s+#\s*v\d+(\.\d+){0,2}\S*$")
+LOCAL_WORKFLOW = re.compile(r"^\$/\.github/workflows/[\w.-]+\.yml$")
+
+
+def _steps(name: str) -> list[tuple[str, dict]]:
+    return [
+        (job_id, step)
+        for job_id, job in load(name)["jobs"].items()
+        for step in job.get("steps", [])
+    ]
+
+
+def _commands(run: str) -> list[str]:
+    """Shell lines of a run body, with backslash continuations joined."""
+    return run.replace("\\\n", " ").splitlines()
+
+
+def test_the_rules_cover_every_workflow_but_the_one_still_to_rewrite():
+    assert set(all_names()) - set(CHECKED) == NOT_YET
+    assert {"ci.yml", "build.yml", "audit.yml"} <= set(CHECKED)
+
+
+def test_every_action_is_pinned_to_a_commit_with_a_version_comment():
+    for name in CHECKED:
+        lines = uses_lines(name)
+        assert lines, name
+        for line in lines:
+            assert LOCAL_WORKFLOW.match(line) or PINNED.match(line), f"{name}: {line}"
+
+
+def test_only_allowed_action_owners():
+    allowed = {"actions", "github", "pypa", "zizmorcore"}
+    for name in CHECKED:
+        for line in uses_lines(name):
+            if not LOCAL_WORKFLOW.match(line):
+                assert line.split("/", 1)[0] in allowed, f"{name}: {line}"
+
+
+def test_checkout_never_persists_credentials():
+    seen = 0
+    for name in CHECKED:
+        for job_id, step in _steps(name):
+            if step.get("uses", "").startswith("actions/checkout@"):
+                seen += 1
+                assert step.get("with", {}).get("persist-credentials") is False, (name, job_id)
+    assert seen
+
+
+def test_no_floating_downloads():
+    for name in CHECKED:
+        body = text(name)
+        assert "npx -y" not in body, name
+        assert "pip install --upgrade" not in body, name
+        assert "/releases/latest/" not in body, name
+        assert not re.search(r"curl[^\n|]*\|\s*(tar|sh|bash)\b", body), name
+
+
+def test_pip_installs_require_hashes():
+    seen = 0
+    for name in CHECKED:
+        for job_id, job in load(name)["jobs"].items():
+            if job_id == "canary":
+                continue
+            for line in _commands(run_text(job)):
+                if "pip install" in line:
+                    seen += 1
+                    assert "--require-hashes" in line, f"{name} {job_id}: {line}"
+    assert seen
+
+
+def test_no_expression_inside_a_run_body():
+    for name in CHECKED:
+        for job_id, step in _steps(name):
+            assert "${{" not in step.get("run", ""), f"{name} {job_id}: pass it through env"
+
+
+def test_no_dependency_cache():
+    for name in CHECKED:
+        for job_id, step in _steps(name):
+            uses = step.get("uses", "")
+            assert "actions/cache" not in uses, (name, job_id)
+            if uses.startswith(("actions/setup-python@", "actions/setup-node@")):
+                assert "cache" not in step.get("with", {}), (name, job_id)
+            if uses.startswith("actions/setup-node@"):
+                assert step["with"].get("package-manager-cache") is False, (name, job_id)
+
+
+def test_every_job_has_a_timeout():
+    for name in ("ci.yml", "build.yml", "audit.yml"):  # the glama workflows keep their behaviour
+        for job_id, job in load(name)["jobs"].items():
+            if "uses" not in job:  # a job that calls a reusable workflow cannot set one
+                assert isinstance(job.get("timeout-minutes"), int), (name, job_id)
+
+
+def test_no_job_holds_a_write_scope():
+    for name in CHECKED:
+        for job_id, job in load(name)["jobs"].items():
+            assert write_scopes(job) == {}, (name, job_id)
+
+
+# --- ci.yml ---------------------------------------------------------------------------------
+
+CI_JOBS = load("ci.yml")["jobs"]
+REQUIRED = {"test", "supply-chain", "zizmor", "build", "docker"}
+
+
+def test_ci_jobs():
+    assert set(CI_JOBS) == {
+        "test", "supply-chain", "zizmor", "dependency-review", "build", "docker", "canary",
+        "e2e", "required",
+    }  # fmt: skip
+
+
+def test_test_job_name_is_unchanged():
+    job = CI_JOBS["test"]
+    assert job["name"] == "lint + types + offline tests"
+    assert job["strategy"]["matrix"] == {"python-version": ["3.11", "3.12", "3.13", "3.14"]}
+
+
+def test_test_job_installs_from_the_lock():
+    run = run_text(CI_JOBS["test"])
+    assert "uv sync --locked --extra dev --python" in run
+    for command in ("make lint typecheck", "pytest -q", "make wiki-check"):
+        assert command in run
+    assert "pip install -e" not in run
+
+
+def test_required_job_gates_on_every_check():
+    job = CI_JOBS["required"]
+    assert job["name"] == "required checks"
+    assert set(job["needs"]) == REQUIRED
+    assert job["if"] == "always()"
+    assert "toJSON(needs)" in str(job["steps"])
+
+
+def test_supply_chain_job_checks_the_lock_and_audits_it():
+    job = CI_JOBS["supply-chain"]
+    assert job["name"] == "lock + audit"
+    run = run_text(job)
+    assert "uv lock --check" in run
+    assert ".venv/bin/python scripts/audit_lock.py\n" in run + "\n"
+    assert ".venv/bin/python scripts/audit_lock.py --report-all" in run
+
+
+def test_zizmor_runs_without_a_write_scope():
+    steps = CI_JOBS["zizmor"]["steps"]
+    action = [s for s in steps if s.get("uses", "").startswith("zizmorcore/zizmor-action@")]
+    assert len(action) == 1
+    assert action[0]["with"]["advanced-security"] is False
+
+
+def test_canary_never_runs_on_pull_requests_or_pushes():
+    job = CI_JOBS["canary"]
+    assert (
+        job["if"] == "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'"
+    )
+    assert 'pip install -e ".[dev]"' in run_text(job)
+    assert job["strategy"]["matrix"]["python-version"] == ["3.11", "3.12", "3.13", "3.14"]
+
+
+def test_dependency_review_runs_on_pull_requests_and_fails_on_moderate():
+    job = CI_JOBS["dependency-review"]
+    assert job["name"] == "dependency review"
+    assert job["if"] == "github.event_name == 'pull_request'"
+    assert job["permissions"] == {"contents": "read"}
+    review = [
+        s for s in job["steps"] if s.get("uses", "").startswith("actions/dependency-review-action@")
+    ]
+    assert len(review) == 1
+    assert review[0]["with"]["fail-on-severity"] == "moderate"
+
+
+def test_build_is_the_shared_reusable_workflow():
+    job = CI_JOBS["build"]
+    # GitHub's self-repository form of ./.github/workflows/build.yml (zizmor: self-repository)
+    assert job["uses"] == "$/.github/workflows/build.yml"
+    assert job["permissions"] == {"contents": "read"}
+    dispatch = load("ci.yml")["on"]["workflow_dispatch"]["inputs"]["network_check"]
+    assert dispatch["type"] == "boolean" and dispatch["default"] is False
+
+
+def test_docker_job_builds_introspects_and_checks_the_user():
+    job = CI_JOBS["docker"]
+    assert job["name"] == "docker image"
+    run = run_text(job)
+    assert "docker build -t capitalcom-mcp:ci ." in run
+    assert "timeout 60 docker run --rm -i capitalcom-mcp:ci" in run
+    assert "n>=40" in run
+    assert 'test "$(id -u)" = 10001' in run
+
+
+def test_e2e_installs_from_the_lock():
+    run = run_text(CI_JOBS["e2e"])
+    assert "uv sync --locked --extra dev" in run
+    assert "pip install -e" not in run
+
+
+# --- build.yml ------------------------------------------------------------------------------
+
+
+def _build() -> dict:
+    return load("build.yml")
+
+
+def test_build_is_a_reusable_workflow_with_its_inputs_and_output():
+    call = _build()["on"]["workflow_call"]
+    assert set(_build()["on"]) == {"workflow_call"}
+    tag, network = call["inputs"]["release_tag"], call["inputs"]["network_check"]
+    assert (tag["type"], tag["default"], tag["required"]) == ("string", "", False)
+    assert (network["type"], network["default"], network["required"]) == ("boolean", False, False)
+    assert "kind" in call["outputs"]
+    assert set(_build()["jobs"]) == {"dist", "bundle-smoke"}
+
+
+def test_dist_job_builds_everything_from_the_lock():
+    job = _build()["jobs"]["dist"]
+    assert job["name"] == "distribution + bundle"
+    assert job["permissions"] == {"contents": "read"}
+    run = run_text(job)
+    for command in (
+        "python -m pip install --require-hashes -r ci/requirements-uv.txt",
+        "uv sync --locked --extra dev --group release",
+        "scripts/release_tools.py check-tag",
+        "uv build --build-constraints ci/requirements-build.txt --require-hashes",
+        "twine check",
+        "scripts/audit_lock.py",
+        "scripts/release_tools.py requirements --dist dist",
+        "--format cyclonedx1.5 --preview-features sbom-export",
+        "make bundle BUNDLE_NAME=",
+        "tests/snapshots/api_surface.json",
+        "scripts/release_tools.py sums",
+        "scripts/release_tools.py notes",
+    ):
+        assert command in run, command
+    artifacts = {
+        s["with"]["name"]: s["with"]["path"]
+        for s in job["steps"]
+        if s.get("uses", "").startswith("actions/upload-artifact@")
+    }
+    assert set(artifacts) == {"dist", "release-files", "release-meta"}
+    for file in ("requirements.txt", "sbom.cdx.json", "api_surface.json", "SHA256SUMS", ".mcpb"):
+        assert file in artifacts["release-files"], file
+    for file in ("release-notes.md", "server.json"):
+        assert file in artifacts["release-meta"], file
+
+
+def test_build_proves_a_wrong_hash_is_refused():
+    run = run_text(_build()["jobs"]["dist"])
+    assert run.count("pip download --require-hashes") == 2
+    assert "DO NOT MATCH THE HASHES" in run
+
+
+def test_bundle_smoke_covers_three_systems_two_pythons_and_the_uv_floor():
+    job = _build()["jobs"]["bundle-smoke"]
+    assert job["name"] == "bundle smoke"
+    assert job["needs"] == "dist"
+    matrix = job["strategy"]["matrix"]
+    assert matrix["os"] == ["ubuntu-latest", "macos-latest", "windows-latest"]
+    assert matrix["python"] == ["3.11", "3.14"]
+    assert matrix["uv-requirements"] == ["ci/requirements-uv.txt"]
+    assert matrix["include"] == [
+        {"os": "ubuntu-latest", "python": "3.11", "uv-requirements": "ci/floor/requirements.txt"}
+    ]
+    run = run_text(job)
+    assert "python -m zipfile -e" in run and '"bundle dir"' in run
+    assert 'scripts/smoke_bundle.py "bundle dir" --tools 42' in run
+    assert "make " not in run
+    smoke = [s for s in job["steps"] if "smoke_bundle.py" in s.get("run", "")]
+    assert len(smoke) == 1
+    assert smoke[0]["env"]["UV_PYTHON"] == "${{ matrix.python }}"
+    assert smoke[0]["env"]["UV_PYTHON_DOWNLOADS"] == "never"
+
+
+def test_network_check_wraps_the_smoke_and_always_removes_the_chain():
+    steps = _build()["jobs"]["bundle-smoke"]["steps"]
+    by_name = {s.get("name"): s for s in steps}
+    restrict = by_name["Restrict the network (ubuntu, network check)"]
+    remove = by_name["Remove the network restriction"]
+    assert "inputs.network_check" in restrict["if"] and "runner.os == 'Linux'" in restrict["if"]
+    assert remove["if"].startswith("always()") and "inputs.network_check" in remove["if"]
+    assert steps.index(restrict) < steps.index(remove)
+    for host in ("files.pythonhosted.org", "pypi.org"):
+        assert host in restrict["run"]
+    for step, verb in ((restrict, "-N"), (remove, "-X")):
+        assert "for ipt in iptables ip6tables; do" in step["run"]
+        assert f'sudo "$ipt" {verb} SMOKE_EGRESS' in step["run"]
+
+
+# --- the lock, audit, dependabot ------------------------------------------------------------
+
+
+def _uv_calls() -> list[tuple[str, str, str]]:
+    """(source, make target or "", command) for every uv export/sync/lock call."""
+    calls: list[tuple[str, str, str]] = []
+    for name in CHECKED:
+        for job in load(name)["jobs"].values():
+            calls += [(name, "", line) for line in _commands(run_text(job))]
+    target = ""
+    for line in (ROOT / "Makefile").read_text(encoding="utf-8").splitlines():
+        head = re.match(r"^([\w-]+):", line)
+        if head:
+            target = head.group(1)
+        elif line.startswith("\t"):
+            calls.append(("Makefile", target, line))
+    for script in sorted((ROOT / "scripts").glob("*.py")):
+        for literal in re.findall(r'\[\s*"uv",[^\]]*\]', script.read_text(encoding="utf-8")):
+            calls.append((script.name, "", " ".join(re.findall(r'"([^"]*)"', literal))))
+    found = []
+    for source, where, line in calls:
+        for match in re.finditer(r"\buv\s+(export|sync|lock)\b[^;&|]*", line):
+            found.append((source, where, match.group(0)))
+    return found
+
+
+def test_everything_built_uses_the_lock_as_it_is():
+    calls = _uv_calls()
+    kinds = {command.split()[1] for _, _, command in calls}
+    assert kinds == {"export", "sync", "lock"}, kinds
+    for source, where, command in calls:
+        verb = command.split()[1]
+        if verb == "export":
+            assert "--frozen" in command.split(), (source, command)
+        elif verb == "sync":
+            assert "--locked" in command.split(), (source, command)
+        elif "--check" not in command.split():
+            assert (source, where) in {("build_bundle.py", ""), ("Makefile", "lock")}, (
+                source, where, command,
+            )  # fmt: skip
+
+
+def test_audit_workflow_can_fail():
+    body = text("audit.yml")
+    assert "continue-on-error" not in body
+    run = "\n".join(run_text(job) for job in load("audit.yml")["jobs"].values())
+    assert "scripts/audit_lock.py\n" in run + "\n"
+    assert "scripts/audit_lock.py --report-all" in run
+    triggers = load("audit.yml")["on"]
+    assert triggers["push"]["branches"] == ["main"] and "schedule" in triggers
+
+
+def test_dependabot_sources():
+    config = yaml.safe_load((ROOT / ".github" / "dependabot.yml").read_text(encoding="utf-8"))
+    updates = {(u["package-ecosystem"], u["directory"]): u for u in config["updates"]}
+    assert set(updates) == {
+        ("uv", "/"), ("pip", "/ci"), ("npm", "/ci/mcpb"), ("docker", "/"),
+        ("github-actions", "/"),
+    }  # fmt: skip
+    for update in updates.values():
+        assert update["schedule"]["interval"] == "weekly"
+        assert update["cooldown"] == {"default-days": 7}
+    uv = updates[("uv", "/")]
+    assert uv["versioning-strategy"] == "lockfile-only"
+    assert [group["patterns"] for group in uv["groups"].values()] == [["*"]]
