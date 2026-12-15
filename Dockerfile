@@ -26,11 +26,12 @@ RUN pip install --require-hashes -r ci/requirements-uv.txt
 
 # Install from source so the image always matches this repo (readme is required
 # by pyproject's `readme = "README.md"`). `uv sync --locked` fails if uv.lock is
-# out of date instead of resolving anything fresh.
+# out of date instead of resolving anything fresh. Bytecode is compiled here,
+# because the user the server runs as cannot write it into /app/.venv later.
 COPY pyproject.toml uv.lock README.md LICENSE NOTICE ./
 COPY capital_mcp ./capital_mcp
 RUN UV_BUILD_CONSTRAINT=/app/ci/requirements-build.txt UV_PYTHON_DOWNLOADS=never \
-    uv sync --locked --no-dev --no-editable
+    UV_COMPILE_BYTECODE=1 uv sync --locked --no-dev --no-editable
 
 # Run as a fixed non-root user. The environment in /app/.venv stays root-owned
 # (read and execute only); the server's state goes under $HOME/.config/capital-cli.

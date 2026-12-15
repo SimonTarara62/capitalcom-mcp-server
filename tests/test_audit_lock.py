@@ -55,9 +55,25 @@ def test_an_ignore_past_its_review_date_is_refused():
     assert "2026-12-14" in str(err.value)
 
 
+def _check_ignore_file(text: str) -> None:
+    """Every entry is read, and each has a reason and a real review date (expiry is the audit's)."""
+    entries = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    ids = al.parse_ignores(text, date.min)  # refuses a line without a reason or a review date
+    assert len(ids) == len(entries)
+
+
 def test_committed_ignore_file_parses():
+    _check_ignore_file((ROOT / "ci" / "audit-ignore.txt").read_text(encoding="utf-8"))
+
+
+def test_the_ignore_file_check_accepts_an_accepted_advisory():
     text = (ROOT / "ci" / "audit-ignore.txt").read_text(encoding="utf-8")
-    assert al.parse_ignores(text, TODAY) == []
+    _check_ignore_file(text + "GHSA-aaaa-bbbb-cccc | not reachable | review by 2027-03-01\n")
+
+
+def test_the_ignore_file_check_refuses_an_entry_without_a_reason():
+    with pytest.raises(ValueError):
+        _check_ignore_file("GHSA-aaaa-bbbb-cccc |  | review by 2027-03-01\n")
 
 
 def test_strip_markers_removes_environment_markers_only():

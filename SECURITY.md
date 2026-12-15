@@ -215,10 +215,13 @@ with `uvx` or `pipx run`:
 for file in ./*.whl ./*.tar.gz; do
   uvx pypi-attestations verify pypi \
     --repository https://github.com/SimonTarara62/capitalcom-mcp-server \
-    "pypi:${file#./}"
+    "$file"
 done
 ```
 
+Given a local file, the command fetches PyPI's attestation for that file name
+and checks it against the digest of the file you downloaded. A pass shows that
+the wheel and the source distribution in the release are the files PyPI serves.
 PyPI may need a moment to show the attestation of a new release.
 
 **To install the locked dependencies**, check the files as above, then follow

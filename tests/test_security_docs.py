@@ -61,7 +61,7 @@ def _commands(text: str, *, workflow: bool, gh_repo: str = "") -> list[str]:
 
     Backslash continuations are joined, white space is collapsed and quotes are dropped (shell
     syntax). The document is compared as written. For the workflow, its variables become the
-    values the document writes (``$REPO``, ``$TAG``, the loop variable ``$name``). Two things the
+    values the document writes (``$REPO``, ``$TAG``). Two things the
     job does implicitly are made explicit the way the document writes them: ``GH_REPO`` in the
     job's environment becomes ``--repo <repository>`` on the two ``gh release`` commands, and the
     job's ``pypi-attestations`` (from the project's environment) is the document's ``uvx
@@ -76,7 +76,6 @@ def _commands(text: str, *, workflow: bool, gh_repo: str = "") -> list[str]:
         command = match.group(1).removesuffix("; then").replace('"', "")
         if workflow:
             command = command.replace("$REPO", REPO).replace("$TAG", "vX.Y.Z")
-            command = command.replace("pypi:$name", "pypi:${file#./}")
             if command.startswith("gh release") and gh_repo:
                 command += f" --repo {gh_repo}"
             if command.startswith("pypi-attestations"):
@@ -112,6 +111,17 @@ def test_documented_commands_are_the_ones_the_release_runs():
     assert "sha256sum --check SHA256SUMS" in section
 
 
+def test_pypi_check_compares_the_release_file_itself():
+    # A local path makes pypi-attestations check PyPI's attestation against this file's own
+    # digest; "pypi:<name>" would only show that PyPI's copy is attested.
+    run, _ = _job()
+    for text in (run, _verifying()):
+        pypi = [c for c in _commands(text, workflow=False) if "pypi-attestations" in c]
+        assert len(pypi) == 1, pypi
+        assert pypi[0].endswith(" $file"), pypi[0]
+        assert "pypi:" not in pypi[0]
+
+
 def test_the_comparison_notices_a_changed_command():
     run, _ = _job()
     section = _verifying()
@@ -129,7 +139,7 @@ def test_the_comparison_notices_a_changed_command():
         # Every other normalisation: the thing it hides must still show when it changes.
         section.replace("publish.yml", "other.yml", 1),  # $REPO in the signer workflow
         section.replace("gh release verify vX.Y.Z", "gh release verify vX.Y.W"),  # $TAG
-        section.replace("pypi:${file#./}", "pypi:${file}"),  # $name
+        section.replace('    "$file"\ndone', '    "pypi:${file#./}"\ndone'),  # the file checked
         section.replace("uvx pypi-attestations", "pypi-attestations"),  # the uvx prefix
         section.replace('"$file" --repo', '"$other" --repo', 1),  # a quoted argument
         section.replace("    --signer-workflow", "    --signer-x", 1),  # a continuation line

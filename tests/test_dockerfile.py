@@ -32,3 +32,11 @@ def test_runs_as_a_fixed_non_root_user_with_a_home():
 def test_entrypoint_and_default_command_are_unchanged():
     assert 'ENTRYPOINT ["capitalcom-mcp"]' in LINES
     assert 'CMD ["run", "--transport", "stdio"]' in LINES
+
+
+def test_the_sync_step_compiles_bytecode():
+    # The image runs as a user that cannot write to /app/.venv, so bytecode is compiled at build.
+    joined = DOCKERFILE.replace("\\\n", " ")
+    sync = [ln for ln in joined.splitlines() if "uv sync" in ln and ln.startswith("RUN ")]
+    assert len(sync) == 1
+    assert re.search(r"\bUV_COMPILE_BYTECODE=1\b", sync[0]), sync[0]

@@ -1,8 +1,13 @@
 """Offline guards on the GitHub workflows: the e2e job's rules, pins, the lock, the build."""
 
+import json
+import os
 import re
+import subprocess
+import sys
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tests._workflows import all_names, load, run_text, text, uses_lines, write_scopes
@@ -202,6 +207,51 @@ def test_required_job_gates_on_every_check():
     assert set(job["needs"]) == REQUIRED
     assert job["if"] == "always()"
     assert "toJSON(needs)" in str(job["steps"])
+
+
+def _gate_body() -> str:
+    steps = [s for s in CI_JOBS["required"]["steps"] if "run" in s]
+    assert len(steps) == 1
+    return steps[0]["run"]
+
+
+def _run_gate(tmp_path, results: dict[str, str], body: str | None = None):
+    script = tmp_path / "gate.sh"
+    script.write_text(body if body is not None else _gate_body(), encoding="utf-8")
+    needs = {job: {"result": result, "outputs": {}} for job, result in results.items()}
+    # GitHub runs a bash step as: bash --noprofile --norc -eo pipefail <file>
+    return subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)],
+        env={**os.environ, "NEEDS": json.dumps(needs)},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
+ALL_GREEN = dict.fromkeys(sorted(REQUIRED), "success")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the bash step")
+def test_required_gate_passes_when_every_check_succeeded(tmp_path):
+    result = _run_gate(tmp_path, ALL_GREEN)
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the bash step")
+@pytest.mark.parametrize("outcome", ["failure", "cancelled", "skipped"])
+@pytest.mark.parametrize("job", sorted(REQUIRED))
+def test_required_gate_fails_when_one_check_did_not_succeed(tmp_path, job, outcome):
+    result = _run_gate(tmp_path, {**ALL_GREEN, job: outcome})
+    assert result.returncode != 0
+    assert "not every required check succeeded" in result.stdout + result.stderr
+    assert job in result.stdout + result.stderr
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="runs the bash step")
+def test_required_gate_fails_when_a_check_is_missing(tmp_path):
+    result = _run_gate(tmp_path, {k: v for k, v in ALL_GREEN.items() if k != "docker"})
+    assert result.returncode != 0
 
 
 def test_supply_chain_job_checks_the_lock_and_audits_it():

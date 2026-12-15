@@ -307,9 +307,10 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
           for file in ./*.whl ./*.tar.gz; do
             name="${file#./}"
+            # The release's own file: PyPI's attestation must name this file's digest.
             # PyPI may need a moment before the attestation is visible.
             for i in $(seq 1 10); do
-              if pypi-attestations verify pypi --repository "https://github.com/$REPO" "pypi:$name"; then
+              if pypi-attestations verify pypi --repository "https://github.com/$REPO" "$file"; then
                 continue 2
               fi
               echo "PyPI attestation of $name not verified yet ($i/10)"
