@@ -6,6 +6,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-15
+
 No tool, resource, prompt, parameter, default or error changed. The changes
 below are to how releases are built, signed, published and checked, and to the
 Claude Desktop bundle. They apply from 0.9.2.
@@ -608,7 +610,8 @@ change: where the server looks for credentials (see Fixed).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.1...v0.9.0
 [0.8.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.0...v0.8.1

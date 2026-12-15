@@ -305,9 +305,21 @@ def test_docker_job_builds_introspects_and_checks_the_user():
     assert job["name"] == "docker image"
     run = run_text(job)
     assert "docker build -t capitalcom-mcp:ci ." in run
-    assert "timeout 60 docker run --rm -i capitalcom-mcp:ci" in run
-    assert "n>=40" in run
+    assert "scripts/introspect_stdio.py --min-tools 40 -- docker run --rm -i capitalcom-mcp:ci" in run
     assert 'test "$(id -u)" = 10001' in run
+
+
+def test_image_checks_wait_for_the_answer_instead_of_piping_printf():
+    # ``printf ... | docker run -i`` closes the server's input at once and the server can drop
+    # the tools/list answer that is still pending; the script keeps the input open until it
+    # has its answers. glama-repro.yml is a manual diagnostic with its own output; it is left.
+    for name in ("ci.yml", "glama-introspect.yml"):
+        for job in load(name)["jobs"].values():
+            assert not ("printf" in run_text(job) and "docker run" in run_text(job)), name
+    step = next(
+        s for s in CI_JOBS["docker"]["steps"] if s.get("name") == "Introspect over stdio with no credentials"
+    )
+    assert "python3 scripts/introspect_stdio.py --min-tools 40 --" in step["run"]
 
 
 def test_e2e_installs_from_the_lock():

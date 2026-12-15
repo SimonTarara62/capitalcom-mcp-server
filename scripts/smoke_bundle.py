@@ -18,7 +18,6 @@ import sys
 import tempfile
 import threading
 import time
-import tomllib
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +44,8 @@ def _normalise(name: str) -> str:
 
 def not_in_lock(installed: list[dict[str, str]], lock_text: str) -> list[str]:
     """Installed ``name==version`` entries that the lock file does not list."""
+    import tomllib  # here, not at the top: introspect_stdio.py imports this module on Python 3.10
+
     locked = {
         (_normalise(p["name"]), p["version"])
         for p in tomllib.loads(lock_text).get("package", [])
@@ -139,7 +140,7 @@ class _Server:
             self._stderr.close()
 
 
-def _handshake(
+def handshake(
     cmd: list[str], env: dict[str, str], first_wait: float, stderr_path: Path
 ) -> tuple[str, int]:
     server = _Server(cmd, env, stderr_path)
@@ -184,7 +185,7 @@ def _check_start(
     min_tools: int | None,
     tools: int | None,
 ) -> None:
-    got_version, got_tools = _handshake(cmd, env, first_wait, stderr_path)
+    got_version, got_tools = handshake(cmd, env, first_wait, stderr_path)
     if got_version != version:
         raise SmokeError(f"{label}: server version {got_version}, manifest says {version}")
     if tools is not None and got_tools != tools:
