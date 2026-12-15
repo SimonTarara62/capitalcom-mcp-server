@@ -6,6 +6,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security
+- **The tool that packs the Claude Desktop bundle no longer installs `tmp`
+  0.0.33**, which has two published advisories (GHSA-52f5-9888-hmc6,
+  GHSA-ph9p-34f9-6g65). An override in `ci/mcpb/package.json` lifts it to a
+  fixed version. This is build tooling only: `tmp` is not part of the bundle,
+  the wheel or the source distribution, and the files a build produces are the
+  same as before.
+
 ## [0.9.2] - 2026-12-15
 
 No tool, resource, prompt, parameter, default or error changed. The changes
