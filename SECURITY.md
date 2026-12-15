@@ -100,7 +100,7 @@ these points.
   provenance is a GitHub artifact attestation, signed with Sigstore, and it
   names the commit, the workflow and the tag that built the file. `SHA256SUMS`
   itself and the two signature bundles are not attested. The wheel and the
-  bundle also have a signed SBOM (a list of the dependencies they contain).
+  bundle also have a signed SBOM, which lists what the lock pins.
 - **PyPI gets the files through Trusted Publishing.** No upload token exists.
   The publisher is restricted to this repository's `publish.yml` workflow in
   its `pypi` environment, and PyPI attaches its own attestation to the wheel and
@@ -124,8 +124,12 @@ How to check these claims for a release you downloaded: see
 
 ### What these controls do not stop
 
-- Someone who holds a full-access token of the maintainer's GitHub account can
-  change the repository settings that these controls rest on.
+- A credential that can push a tag and a change to a workflow file to this
+  repository is enough to publish a GitHub release whose files pass checks 1
+  to 4 of [Verifying a release](#verifying-a-release): the release workflow
+  that runs is the one at the tagged commit. Only the upload to PyPI waits for
+  the maintainer's approval. Someone with admin rights on the repository can
+  also change the settings that these controls rest on.
 - A plain `uvx capitalcom-mcp` resolves the newest dependencies that the
   package's version ranges allow. It does not use the lock. To install exactly
   the locked dependencies, use the release's `requirements.txt` (see
@@ -169,7 +173,7 @@ gh release download vX.Y.Z --repo SimonTarara62/capitalcom-mcp-server
 sha256sum --check SHA256SUMS
 ```
 
-On macOS, which has no `sha256sum`:
+On macOS, `shasum` does the same:
 
 ```bash
 shasum -a 256 -c SHA256SUMS
@@ -234,5 +238,8 @@ environment.
 - A passing check shows where a file came from and that it was not changed
   afterwards. It does not show that the code is safe.
 - No independent security audit has been done.
+- They do not show that the tagged commit is on `main`. The release workflow
+  checks that for a final tag, but the check is part of the workflow at the
+  tagged commit.
 - The title and notes of a release stay editable after publication. Its files
   and its tag do not.

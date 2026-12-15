@@ -9,6 +9,11 @@ which builds the files, signs them, drafts the GitHub Release, waits for your
 approval, uploads to PyPI, publishes the release, updates the MCP Registry
 (final versions only) and then checks the published release.
 
+**Do not create the release in the GitHub web interface**, neither before nor
+after you push the tag. The workflow creates it. A release published by hand
+makes the run stop ("already published"), and the version number is spent,
+because the tag cannot be moved.
+
 A tag is `vX.Y.Z` for a final release and `vX.Y.ZrcN` for a release candidate.
 The workflow refuses a tag whose version differs from any version carrier, and
 refuses a final tag that does not point at a commit on `main`.
@@ -32,8 +37,8 @@ refuses a final tag that does not point at a commit on `main`.
    after the merge). The suite uses its own SDK state file, so it does not
    count against your daily order limit.
 4. Bump the version in `pyproject.toml`, `capital_mcp/__init__.py`,
-   `server.json` (two places), `mcpb/manifest.json`, the pin in
-   `mcpb/pyproject.toml`, the pinned examples and install links in `README.md`
+   `server.json` (two places), `mcpb/manifest.json`, the pinned examples and
+   install links in `README.md`
    and `wiki/` (regenerate the links with `capitalcom-mcp setup --client cursor --link`
    and `--client vscode --link`), and, for a minor or major release, the Supported versions table in
    `SECURITY.md`. Then run `uv lock`, so that `uv.lock` states the new version
@@ -94,7 +99,11 @@ Registry.
 10. Approve the `pypi` deployment in the run, as for a candidate. This is the
     last point at which the release can still be stopped: until you approve,
     nothing has been uploaded to PyPI, and the GitHub Release is only a draft.
-    Rejecting the deployment ends the run.
+    Rejecting the deployment ends the run. It leaves the tag, the complete
+    draft release and the attestations of its files; nothing is on PyPI or in
+    the MCP Registry. To resume, use "Re-run failed jobs" in the same run and
+    approve. To abandon, delete the draft release; the version number is then
+    spent, because the tag cannot be moved.
 
 ## After the release
 
@@ -124,15 +133,21 @@ Registry.
 
 Start from the run in Actions. What you may do depends on how far it got.
 
-- **While the release is a draft and PyPI has not accepted the files**, failed
-  jobs can be re-run. "Re-run failed jobs" reuses this run's files. "Re-run all
-  jobs" builds the files again, and the new files differ in their bytes; the
-  workflow refuses to replace a complete draft (one that holds `SHA256SUMS`)
-  with different files, so after "Re-run all jobs" you must delete the draft
-  release first.
-- **After PyPI has accepted the files**, use "Re-run failed jobs" only. It
-  reuses the files of the original run, which are the files PyPI holds. Never
-  use "Re-run all jobs" then: a version can be uploaded to PyPI only once.
+- **Use "Re-run failed jobs"**, never "Re-run all jobs". "Re-run failed jobs"
+  reuses this run's files, which are the files in the draft and, once PyPI has
+  accepted them, the files PyPI holds. "Re-run all jobs" builds the files again,
+  and the new files differ in their bytes.
+- **Every re-run of the PyPI job asks for the approval again** in the `pypi`
+  environment.
+- **After "Re-run all jobs", the draft step stops** with "The files built in
+  this attempt differ from the files already in the draft". The workflow never
+  replaces a complete draft (one that holds `SHA256SUMS`) with different files,
+  and a further re-run builds different files again. What is left: the tag,
+  which cannot be moved; the draft release with the original files; and, if an
+  earlier attempt got as far as PyPI, some or all of the files of the version
+  on PyPI. The way out: if PyPI has any file of the version, yank the version
+  there; delete the draft release; change nothing in place; release the next
+  patch version (or the next candidate number). The version number is spent.
 - **A failure before PyPI that needs a code change** means a new commit and a
   new tag. The failed tag stays where it is, and its number is not used again:
   the next attempt is the next patch version, or the next candidate number (`rc2` after a failed `rc1`).

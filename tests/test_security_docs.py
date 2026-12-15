@@ -167,7 +167,7 @@ def test_uv_floor_is_only_claimed_from_0_9_2():
 # files are covered. Each was read; the reason is beside it.
 ALLOWED_PROVENANCE_SENTENCES = (
     "## Release provenance",  # a heading
-    "a signed SBOM (a list of the dependencies they contain)",  # names the wheel and the bundle
+    "a signed SBOM, which lists what the lock pins",  # names the wheel and the bundle
     "PyPI attaches its own attestation to the wheel and the source distribution",  # names both
     # Claims provenance for the bundle alone, which is one of the six; "release" is only link text.
     "so it installs exactly the tested versions, and it has signed provenance",
