@@ -1,6 +1,6 @@
 This directory is the source of the unofficial Capital.com MCP install bundle (MCPB, `.mcpb`).
 `make bundle` (`scripts/build_bundle.py`) stages it with the server's own code and a `uv.lock` generated from the repository's reviewed lock, then packs it. CI does the same on every run, and the publish workflow attaches the result to each GitHub release.
-Nothing is resolved at install: the client starts the server with `uv run --frozen --no-build`, which reads the packed lock and installs only prebuilt wheels. It needs `uv` 0.7.0 or newer, the oldest version it starts with; a current `uv` is recommended, because older versions have published security advisories (`uv self update` updates it).
+Nothing is resolved at install: the client starts the server with `uv run --frozen --no-build`, which reads the packed lock and installs only prebuilt wheels. It needs `uv` 0.7.0 or newer, the oldest version it starts with; a current `uv` is recommended, because older versions have published security advisories (`uv self update`, or the installer you first used, updates it).
 It holds no credentials: the client prompts for them on install (`user_config`).
 
 The install form also sets live streaming, optional limits (orders per day, order size, open positions) and a default account. Empty limits use the server's environment defaults; a form problem (a value that is not a positive number, or trading on with no allowed markets) does not stop the server: trading stays off and every tool answers with CONFIG_INVALID and a message naming the field.

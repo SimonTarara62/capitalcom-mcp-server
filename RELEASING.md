@@ -136,9 +136,10 @@ Registry.
 Start from the run in Actions. What you may do depends on how far it got.
 
 - **Use "Re-run failed jobs"**, never "Re-run all jobs". "Re-run failed jobs"
-  reuses this run's files, which are the files in the draft and, once PyPI has
-  accepted them, the files PyPI holds. "Re-run all jobs" builds the files again,
-  and the new files differ in their bytes.
+  builds nothing: it reuses the files of this run's latest build. As long as
+  "Re-run all jobs" was never used, those are the files in the draft and, once
+  PyPI has accepted them, the files PyPI holds. "Re-run all jobs" builds the
+  files again, and the new files differ in their bytes.
 - **Every re-run of the PyPI job asks for the approval again** in the `pypi`
   environment.
 - **After "Re-run all jobs", the draft step stops** with "The files built in

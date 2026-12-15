@@ -35,7 +35,9 @@ the lock differently, install that one with
 `pip install --require-hashes -r ci/requirements-uv.txt` in a virtual environment.
 `make bundle` resolves the bundle's own lock over the network and requires it to
 be a subset of `uv.lock`; if a package later gets a new file for a locked version,
-the bundle build fails until you run `make lock` and commit the changed `uv.lock`.
+the bundle build fails until you run `uv lock --refresh` (with CI's pinned `uv`)
+and commit the changed `uv.lock`. A plain `uv lock` reuses the existing lock and
+does not pick up the new file.
 
 ## Running end-to-end tests (optional, demo only)
 

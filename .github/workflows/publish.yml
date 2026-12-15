@@ -5,10 +5,11 @@ name: Release
 # release -> MCP Registry (final versions only) -> verify.
 #
 # Re-running after a failure:
-# - Until PyPI has accepted the files, failed jobs can be re-run. "Re-run all jobs" rebuilds the
-#   files, and the bytes differ; draft-release refuses them once a complete draft exists (one
-#   with SHA256SUMS, which is always uploaded last). Delete the draft first to start over.
-# - After PyPI has accepted the files, use only "Re-run failed jobs": it reuses this run's files.
+# - Use "Re-run failed jobs", never "Re-run all jobs". "Re-run failed jobs" builds nothing and
+#   reuses the files of this run's latest build.
+# - "Re-run all jobs" rebuilds the files, and the bytes differ; draft-release then refuses them
+#   once a complete draft exists (one with SHA256SUMS, which is always uploaded last). What to do
+#   if it was pressed: see Recovery in RELEASING.md.
 # - draft-release never changes a published release.
 #
 # PyPI Trusted Publishing (OIDC) is registered for this repository, workflow file publish.yml,
