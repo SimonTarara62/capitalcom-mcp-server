@@ -33,8 +33,9 @@ Commands in this README are written `uvx capitalcom-mcp <subcommand> …`. After
 isolated environment and reuses it from its cache on later runs. Run
 `uvx capitalcom-mcp@latest …` to refresh to the newest release, or pin a
 version (see [Pinning](#pinning-for-production--real-money-use)). From 0.9.2,
-the wheel, the source distribution, the bundle and the other files of a release
-carry signed provenance that you can check yourself: see
+the files listed in `SHA256SUMS` (the wheel, the source distribution, the
+bundle, `requirements.txt`, the SBOM and `api_surface.json`) carry signed
+provenance that you can check yourself: see
 [Verifying a release](SECURITY.md#verifying-a-release).
 
 ```bash

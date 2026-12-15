@@ -103,8 +103,8 @@ these points.
   bundle also have a signed SBOM (a list of the dependencies they contain).
 - **PyPI gets the files through Trusted Publishing.** No upload token exists.
   The publisher is restricted to this repository's `publish.yml` workflow in
-  its `pypi` environment, and PyPI attaches its own attestation to each file;
-  it is shown under "Verified details" on the project's PyPI page.
+  its `pypi` environment, and PyPI attaches its own attestation to the wheel and
+  the source distribution; it is shown under "Verified details" on the project's PyPI page.
 - **The release waits for the maintainer's approval** in the `pypi` environment
   before anything is uploaded to PyPI.
 - **A published release cannot be changed.** Its files and its tag are fixed
