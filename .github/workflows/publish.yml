@@ -4,8 +4,12 @@ name: Release
 # build -> attest -> draft release -> PyPI (approved in the pypi environment) -> publish the
 # release -> MCP Registry (final versions only) -> verify.
 #
-# Every job can be re-run until publish-release has succeeded: the draft stays editable, and
-# draft-release uploads again into an existing draft but refuses a published release.
+# Re-running after a failure:
+# - Until PyPI has accepted the files, failed jobs can be re-run. "Re-run all jobs" rebuilds the
+#   files, and the bytes differ; draft-release refuses them once a complete draft exists (one
+#   with SHA256SUMS, which is always uploaded last). Delete the draft first to start over.
+# - After PyPI has accepted the files, use only "Re-run failed jobs": it reuses this run's files.
+# - draft-release never changes a published release.
 #
 # PyPI Trusted Publishing (OIDC) is registered for this repository, workflow file publish.yml,
 # environment pypi; no API token is stored. Jobs that hold a write or identity token do not
@@ -115,16 +119,35 @@ jobs:
         with:
           name: release-meta
           path: meta
+      # SHA256SUMS is always uploaded last, in its own call: a draft that has it is complete.
       - name: Create the draft, or refresh an existing draft
         run: |
           ls -l files
+          others=()
+          for file in files/*; do
+            if [ "${file##*/}" != SHA256SUMS ]; then
+              others+=("$file")
+            fi
+          done
           if is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> "$RUNNER_TEMP/view.err")"; then
-            if [ "$is_draft" = true ]; then
-              echo "$TAG is a draft: uploading the files again"
-              gh release upload "$TAG" files/* --clobber
-            else
+            if [ "$is_draft" != true ]; then
               echo "::error::$TAG is already published; a published release is never changed"
               exit 1
+            fi
+            assets="$(gh release view "$TAG" --json assets --jq '.assets[].name')"
+            if grep -qx SHA256SUMS <<< "$assets"; then
+              draft_sums="$(mktemp -d "$RUNNER_TEMP/draft-sums.XXXXXX")"
+              gh release download "$TAG" --pattern SHA256SUMS --dir "$draft_sums"
+              if cmp -s "$draft_sums/SHA256SUMS" files/SHA256SUMS; then
+                echo "The draft of $TAG already holds exactly these files: nothing replaced"
+              else
+                echo "::error::The draft of $TAG holds different files than this run built. If PyPI has not accepted $TAG yet, delete the draft release and re-run. If PyPI has accepted it, go back to the original run and use Re-run failed jobs."
+                exit 1
+              fi
+            else
+              echo "$TAG is an incomplete draft: uploading the files, SHA256SUMS last"
+              gh release upload "$TAG" "${others[@]}" --clobber
+              gh release upload "$TAG" files/SHA256SUMS --clobber
             fi
           elif grep -q "release not found" "$RUNNER_TEMP/view.err"; then
             flags=()
@@ -132,7 +155,8 @@ jobs:
               flags+=(--prerelease)
             fi
             gh release create "$TAG" --draft --verify-tag --title "$TAG" \
-              --notes-file meta/release-notes.md "${flags[@]}" files/*
+              --notes-file meta/release-notes.md "${flags[@]}" "${others[@]}"
+            gh release upload "$TAG" files/SHA256SUMS
           else
             cat "$RUNNER_TEMP/view.err"
             echo "::error::could not tell whether $TAG has a release"

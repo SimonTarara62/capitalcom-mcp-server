@@ -1,7 +1,16 @@
 """Offline guards on the release workflow (publish.yml): trigger, job order, rights, commands.
 
-The workflow cannot run before a tag is pushed, so these text checks are its only test here.
+The workflow cannot run before a tag is pushed, so these checks are its only test here. The
+draft-release step guards an irreversible path, so its shell body is also run against a stub
+``gh`` (see the end of this file).
 """
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
 
 from tests._workflows import load, run_text, write_scopes
 
@@ -118,15 +127,24 @@ def test_release_is_drafted_before_pypi_and_published_after():
 def test_draft_release_is_idempotent_and_refuses_a_published_release():
     run = run_text(JOBS["draft-release"])
     assert "--json isDraft" in run
-    create, upload, refuse = (
-        run.index("gh release create"),
-        run.index("--clobber"),
-        run.index("::error::"),
-    )
-    assert run.count("--clobber") == 1
-    # The draft branch uploads, the published branch fails, a missing release is created.
-    assert run.index("isDraft") < upload < refuse < create
+    assert "--json assets" in run
+    assert "--pattern SHA256SUMS" in run and "cmp -s" in run
     assert "release not found" in run
+    # --clobber only on the incomplete-draft path; ::error:: on the published path and on
+    # the different-files path (and on an unexpected gh error).
+    incomplete = run.index("incomplete draft")
+    create = run.index("gh release create")
+    assert all(incomplete < i < create for i in _positions(run, "--clobber"))
+    assert len(_positions(run, "--clobber")) == 2
+    assert run.count("::error::") == 3
+
+
+def _positions(text: str, needle: str) -> list[int]:
+    found, start = [], 0
+    while (i := text.find(needle, start)) != -1:
+        found.append(i)
+        start = i + 1
+    return found
 
 
 def test_attest_covers_every_release_file_and_the_sbom():
@@ -174,3 +192,178 @@ def test_release_build_runs_the_network_check():
     job = JOBS["build"]
     assert job["uses"] == "$/.github/workflows/build.yml"
     assert job["with"] == {"release_tag": "${{ github.ref_name }}", "network_check": True}
+
+
+# --- the draft-release step, run against a stub gh -----------------------------------------
+
+DRAFT_STEP = "Create the draft, or refresh an existing draft"
+TAG = "v1.2.3"
+SUMS = "aa  capitalcom_mcp-1.2.3-py3-none-any.whl\nbb  capitalcom_mcp-1.2.3.tar.gz\n"
+OTHER_FILES = (
+    "capitalcom_mcp-1.2.3-py3-none-any.whl", "capitalcom_mcp-1.2.3.tar.gz",
+    "capitalcom-mcp-v1.2.3.mcpb", "requirements.txt", "sbom.cdx.json", "api_surface.json",
+    "provenance.sigstore.json", "sbom.sigstore.json",
+)  # fmt: skip
+
+# Answers from the scenario in $STUB/: state (none | draft | published | error), assets (the
+# names listed on the release), draft-sums (the draft's SHA256SUMS), download-fails (present:
+# the download fails). Every call is logged, one line per call, in $STUB/calls.
+STUB_GH = r"""#!/bin/bash
+printf '%s\n' "$*" >> "$STUB/calls"
+case "$1 $2" in
+  "release view")
+    case "$*" in
+      *isDraft*)
+        case "$(cat "$STUB/state")" in
+          none) echo "release not found" >&2; exit 1 ;;
+          error) echo "HTTP 502: Bad Gateway" >&2; exit 1 ;;
+          draft) echo true ;;
+          published) echo false ;;
+        esac ;;
+      *assets*) cat "$STUB/assets" ;;
+      *) echo "stub: unexpected view: $*" >&2; exit 2 ;;
+    esac ;;
+  "release download")
+    [ -e "$STUB/download-fails" ] && { echo "HTTP 500" >&2; exit 1; }
+    dir=""
+    while [ $# -gt 0 ]; do
+      if [ "$1" = --dir ]; then dir="$2"; fi
+      shift
+    done
+    cp "$STUB/draft-sums" "${dir:-.}/SHA256SUMS" ;;
+  "release create" | "release upload") ;;
+  *) echo "stub: unexpected call: $*" >&2; exit 2 ;;
+esac
+"""
+
+
+def _draft_body() -> str:
+    steps = [s for s in JOBS["draft-release"]["steps"] if s.get("name") == DRAFT_STEP]
+    assert len(steps) == 1
+    return steps[0]["run"]
+
+
+def _run_draft(tmp_path: Path, state: str, kind: str = "final", assets: str = "",
+               draft_sums: str = SUMS, download_fails: bool = False):  # fmt: skip
+    work, stub, bin_dir, temp = (tmp_path / d for d in ("work", "stub", "bin", "temp"))
+    for d in (work / "files", work / "meta", stub, bin_dir, temp):
+        d.mkdir(parents=True)
+    # The job's layout: dist, release-files and attestations in files/, release-meta in meta/.
+    for name in OTHER_FILES:
+        (work / "files" / name).write_text(name, encoding="utf-8")
+    (work / "files" / "SHA256SUMS").write_text(SUMS, encoding="utf-8")
+    (work / "meta" / "release-notes.md").write_text("notes", encoding="utf-8")
+    (work / "meta" / "server.json").write_text("{}", encoding="utf-8")
+    (stub / "state").write_text(state, encoding="utf-8")
+    (stub / "assets").write_text(assets, encoding="utf-8")
+    (stub / "draft-sums").write_text(draft_sums, encoding="utf-8")
+    (stub / "calls").write_text("", encoding="utf-8")
+    if download_fails:
+        (stub / "download-fails").write_text("", encoding="utf-8")
+    gh = bin_dir / "gh"
+    gh.write_text(STUB_GH, encoding="utf-8")
+    gh.chmod(0o755)
+    script = tmp_path / "step.sh"
+    script.write_text(_draft_body(), encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "STUB": str(stub),
+        "RUNNER_TEMP": str(temp),
+        "TAG": TAG,
+        "KIND": kind,
+        "GH_TOKEN": "stub-token",
+        "GH_REPO": "owner/repo",
+    }
+    # GitHub runs a bash step as: bash --noprofile --norc -eo pipefail <file>
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)],
+        cwd=work, env=env, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    calls = (stub / "calls").read_text(encoding="utf-8").splitlines()
+    return result, calls
+
+
+def _writes(calls: list[str]) -> list[str]:
+    return [c for c in calls if c.startswith(("release create", "release upload"))]
+
+
+windows = pytest.mark.skipif(sys.platform == "win32", reason="runs the bash step")
+
+
+@windows
+def test_draft_step_creates_a_final_draft_and_uploads_the_sums_last(tmp_path):
+    result, calls = _run_draft(tmp_path, "none")
+    assert result.returncode == 0, result.stdout + result.stderr
+    writes = _writes(calls)
+    assert len(writes) == 2
+    create, last = writes
+    assert create.startswith(f"release create {TAG} --draft --verify-tag")
+    assert "--prerelease" not in create
+    assert "SHA256SUMS" not in create
+    for name in OTHER_FILES:
+        assert f"files/{name}" in create, name
+    assert last.startswith(f"release upload {TAG} files/SHA256SUMS")
+
+
+@windows
+def test_draft_step_marks_a_candidate_as_prerelease(tmp_path):
+    result, calls = _run_draft(tmp_path, "none", kind="candidate")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "--prerelease" in _writes(calls)[0]
+
+
+@windows
+def test_draft_step_leaves_a_complete_draft_with_the_same_files(tmp_path):
+    result, calls = _run_draft(tmp_path, "draft", assets="x.whl\nSHA256SUMS\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert _writes(calls) == []
+    assert any(c.startswith(f"release download {TAG} --pattern SHA256SUMS") for c in calls)
+
+
+@windows
+def test_draft_step_refuses_a_complete_draft_with_different_files(tmp_path):
+    result, calls = _run_draft(
+        tmp_path, "draft", assets="SHA256SUMS\n", draft_sums=SUMS.replace("aa", "cc")
+    )
+    assert result.returncode != 0
+    assert "::error::" in result.stdout
+    assert "Re-run failed jobs" in result.stdout
+    assert _writes(calls) == []
+
+
+@windows
+def test_draft_step_fails_when_a_listed_sums_file_cannot_be_downloaded(tmp_path):
+    result, calls = _run_draft(tmp_path, "draft", assets="SHA256SUMS\n", download_fails=True)
+    assert result.returncode != 0
+    assert _writes(calls) == []
+
+
+@windows
+def test_draft_step_completes_an_incomplete_draft_sums_last(tmp_path):
+    result, calls = _run_draft(tmp_path, "draft", assets="x.whl\n")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert not any(c.startswith("release download") for c in calls)
+    writes = _writes(calls)
+    assert len(writes) == 2
+    others, last = writes
+    assert others.startswith(f"release upload {TAG} ") and "--clobber" in others
+    assert "SHA256SUMS" not in others
+    for name in OTHER_FILES:
+        assert f"files/{name}" in others, name
+    assert last.startswith(f"release upload {TAG} files/SHA256SUMS")
+
+
+@windows
+def test_draft_step_refuses_a_published_release(tmp_path):
+    result, calls = _run_draft(tmp_path, "published")
+    assert result.returncode != 0
+    assert "::error::" in result.stdout
+    assert _writes(calls) == []
+
+
+@windows
+def test_draft_step_fails_on_an_unexpected_gh_error(tmp_path):
+    result, calls = _run_draft(tmp_path, "error")
+    assert result.returncode != 0
+    assert _writes(calls) == []
