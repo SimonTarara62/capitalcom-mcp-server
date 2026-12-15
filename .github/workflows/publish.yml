@@ -141,7 +141,7 @@ jobs:
               if cmp -s "$draft_sums/SHA256SUMS" files/SHA256SUMS; then
                 echo "The draft of $TAG already holds exactly these files: nothing replaced"
               else
-                echo "::error::The files built in this attempt differ from the files already in the draft of $TAG. This happens after \"Re-run all jobs\": a rebuild does not produce the same bytes. This run cannot finish $TAG; see Recovery in RELEASING.md."
+                echo "::error::The files built in this attempt differ from the files already in the draft of $TAG. This happens after \"Re-run all jobs\": a rebuild does not produce the same bytes. The draft was not changed. See Recovery in RELEASING.md."
                 exit 1
               fi
             else

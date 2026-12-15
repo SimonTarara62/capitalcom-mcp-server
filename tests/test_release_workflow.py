@@ -332,7 +332,8 @@ def test_draft_step_refuses_a_complete_draft_with_different_files(tmp_path):
     # that the run cannot follow: it points to the Recovery section.
     assert "differ from the files already in the draft" in result.stdout
     assert '"Re-run all jobs"' in result.stdout
-    assert "cannot finish" in result.stdout
+    assert "The draft was not changed" in result.stdout
+    assert "cannot finish" not in result.stdout
     assert "Recovery" in result.stdout and "RELEASING.md" in result.stdout
     assert "Re-run failed jobs" not in result.stdout
     assert _writes(calls) == []

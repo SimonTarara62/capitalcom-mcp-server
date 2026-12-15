@@ -12,7 +12,9 @@ approval, uploads to PyPI, publishes the release, updates the MCP Registry
 **Do not create the release in the GitHub web interface**, neither before nor
 after you push the tag. The workflow creates it. A release published by hand
 makes the run stop ("already published"), and the version number is spent,
-because the tag cannot be moved.
+because the tag cannot be moved. A draft made by hand is not refused: the
+workflow uploads its files into it and keeps the hand-written title and notes,
+so do not make one either.
 
 A tag is `vX.Y.Z` for a final release and `vX.Y.ZrcN` for a release candidate.
 The workflow refuses a tag whose version differs from any version carrier, and
@@ -102,8 +104,8 @@ Registry.
     Rejecting the deployment ends the run. It leaves the tag, the complete
     draft release and the attestations of its files; nothing is on PyPI or in
     the MCP Registry. To resume, use "Re-run failed jobs" in the same run and
-    approve. To abandon, delete the draft release; the version number is then
-    spent, because the tag cannot be moved.
+    approve. To abandon, delete the draft release; the tag stays and cannot be
+    moved, so no other commit can ever be released under this number.
 
 ## After the release
 
@@ -142,12 +144,19 @@ Start from the run in Actions. What you may do depends on how far it got.
 - **After "Re-run all jobs", the draft step stops** with "The files built in
   this attempt differ from the files already in the draft". The workflow never
   replaces a complete draft (one that holds `SHA256SUMS`) with different files,
-  and a further re-run builds different files again. What is left: the tag,
-  which cannot be moved; the draft release with the original files; and, if an
-  earlier attempt got as far as PyPI, some or all of the files of the version
-  on PyPI. The way out: if PyPI has any file of the version, yank the version
-  there; delete the draft release; change nothing in place; release the next
-  patch version (or the next candidate number). The version number is spent.
+  and the draft is not changed. What is left: the tag, which cannot be moved;
+  the draft release with the original files; and, if an earlier attempt got as
+  far as PyPI, some or all of the files of the version on PyPI. To tell the two
+  cases apart, look at the project's page on PyPI for this version.
+  1. **PyPI has no file of the version.** The version is not spent. Delete the
+     draft release, then use "Re-run failed jobs": the draft step creates a new
+     draft from the files of the latest build, which are the files the latest
+     attest job signed, and the run continues to the approval. The attestations
+     of the first build remain in the public log and belong to no release.
+  2. **PyPI has any file of the version.** The version cannot be completed.
+     Yank it on PyPI, delete the draft release, change nothing in place, and
+     release the next patch version (or the next candidate number). Only in
+     this case is the version number spent.
 - **A failure before PyPI that needs a code change** means a new commit and a
   new tag. The failed tag stays where it is, and its number is not used again:
   the next attempt is the next patch version, or the next candidate number (`rc2` after a failed `rc1`).
