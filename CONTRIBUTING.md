@@ -27,6 +27,18 @@ make install        # editable install + the capitalcom-cli SDK from PyPI
 make check          # ruff + mypy + pytest (offline; no network/credentials)
 ```
 
+For a reproducible install of exactly the locked versions, use
+`uv sync --locked --extra dev` instead of `make install`. After you change a
+dependency, run `make lock` and commit the changed `uv.lock`. CI's pinned `uv`
+(`ci/requirements-uv.txt`) is the reference for the lock: if your own `uv` writes
+the lock differently, install that one with
+`pip install --require-hashes -r ci/requirements-uv.txt` in a virtual environment.
+`make bundle` resolves the bundle's own lock over the network and requires it to
+be a subset of `uv.lock`; if a package later gets a new file for a locked version,
+the bundle build fails until you run `uv lock --refresh` (with CI's pinned `uv`)
+and commit the changed `uv.lock`. A plain `uv lock` reuses the existing lock and
+does not pick up the new file.
+
 ## Running end-to-end tests (optional, demo only)
 
 E2E tests drive every tool through the MCP against the live **demo** API and

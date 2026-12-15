@@ -1,13 +1,45 @@
 version: 2
 updates:
-  - package-ecosystem: "pip"
+  # uv.lock: only the lock moves; the version ranges in pyproject.toml stay as written.
+  - package-ecosystem: "uv"
     directory: "/"
     schedule:
       interval: "weekly"
+    versioning-strategy: "lockfile-only"
+    groups:
+      uv-lock:
+        patterns: ["*"]
+    cooldown:
+      default-days: 7
     open-pull-requests-limit: 5
+    labels: ["dependencies"]
+  # Hash-pinned tools CI installs (uv, the build backend). The uv floor, ci/floor/uv.pin, is a
+  # test pin, not a manifest, so Dependabot does not raise it.
+  - package-ecosystem: "pip"
+    directory: "/ci"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    labels: ["dependencies", "ci"]
+  - package-ecosystem: "npm"
+    directory: "/ci/mcpb"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
+    labels: ["dependencies", "ci"]
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 7
     labels: ["dependencies"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:
+      default-days: 7
     labels: ["dependencies", "ci"]

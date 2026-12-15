@@ -2970,7 +2970,7 @@ async def live_price_monitor(
         problem = _too_many(len(epics))
     if problem or not epics:
         return (
-            f"# 📊 Live Price Monitor Workflow\n\n{notice}{problem}"
+            f"# 📊 Live Price Monitor Workflow\n\n{notice}{problem}"  # noqa: S608 - prompt text, not a query
             "**Real-time price tracking with WebSocket streaming**\n\n"
             "---\n\n"
             "**Step 1: Select Markets**\n"

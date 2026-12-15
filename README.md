@@ -32,7 +32,11 @@ Commands in this README are written `uvx capitalcom-mcp <subcommand> …`. After
 `uvx ` prefix. `uvx` needs no clone and no install: it runs the package in an
 isolated environment and reuses it from its cache on later runs. Run
 `uvx capitalcom-mcp@latest …` to refresh to the newest release, or pin a
-version (see [Pinning](#pinning-for-production--real-money-use)).
+version (see [Pinning](#pinning-for-production--real-money-use)). From 0.9.2,
+the files listed in `SHA256SUMS` (the wheel, the source distribution, the
+bundle, `requirements.txt`, the SBOM and `api_surface.json`) carry signed
+provenance that you can check yourself: see
+[Verifying a release](SECURITY.md#verifying-a-release).
 
 ```bash
 uvx capitalcom-mcp --version     # smoke test
@@ -59,6 +63,13 @@ per day, order size, open positions); leave them empty to get the default for
 your environment (live stays strict: 20 orders, 3 positions, size 1.0). The bundle
 needs `uv` installed on your machine (Claude Desktop does not provide it; see the
 [official install page](https://docs.astral.sh/uv/getting-started/installation/)).
+From 0.9.2, the bundle needs `uv` 0.7.0 or newer. 0.7.0 is the oldest version
+the bundle starts with; a current `uv` is recommended, because older versions
+have published security advisories. `uv self update` (or the installer you
+first used) updates it. The bundle carries the server code
+and a lock, so it installs exactly the tested versions, and it has signed
+provenance: see
+[Verifying a release](SECURITY.md#verifying-a-release).
 Every field, the limits and what each refusal means are on the
 [Bundle Settings wiki page](https://github.com/SimonTarara62/capitalcom-mcp-server/wiki/Bundle-Settings).
 It uses only the values you enter in the form (no `.env` file or other
@@ -96,6 +107,15 @@ unexpected update can't change tool behavior under you:
 The CLI form is `uvx capitalcom-mcp==0.9.1 run …`. Pin to a version you have
 reviewed, and bump deliberately after reading the [CHANGELOG](CHANGELOG.md).
 `setup` generates this same entry, pinned to the version you have installed.
+
+Pinning the version does not pin the packages it depends on: a plain
+`uvx capitalcom-mcp` resolves the newest dependencies that the package's version
+ranges allow. Each release from 0.9.2 carries a `requirements.txt` with a hash
+for every package in the whole dependency tree. Download it, install it into a
+virtual environment with `pip install --require-hashes -r requirements.txt` (or
+`uv pip install --require-hashes -r requirements.txt`), and point your client at
+the `capitalcom-mcp` command of that environment. Check the files first: see
+[Verifying a release](SECURITY.md#verifying-a-release).
 
 ## 1. Add your credentials (once)
 

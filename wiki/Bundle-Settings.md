@@ -12,11 +12,18 @@ field below is the matching command-line setting.
 
 ## Before you start
 
-- **`uv` must be installed on your computer.** Claude Desktop does not install
-  it for you. Install it from the official page:
+- **`uv` must be installed on your computer.** From 0.9.2 the bundle needs
+  `uv` 0.7.0 or newer. Claude Desktop does not install it for you. Install it from the official page:
   <https://docs.astral.sh/uv/getting-started/installation/>. Then quit and
-  reopen Claude Desktop. If the extension will not start, see
-  [[Troubleshooting FAQ]].
+  reopen Claude Desktop. On an older `uv` the bundle from 0.9.2 does not start. 0.7.0 is
+  the oldest version it starts with; a current `uv` is recommended, because older versions
+  have published security advisories. `uv self update` (or the installer you first used)
+  updates it. If the extension will not start, see [[Troubleshooting FAQ]].
+- **The bundle installs exactly the tested versions.** From 0.9.2 it carries the
+  server code and a lock of every package it needs, and it installs only from
+  that lock. Nothing newer is picked up when it starts. To check where the file
+  came from, see
+  [Verifying a release](https://github.com/SimonTarara62/capitalcom-mcp-server/blob/main/SECURITY.md#verifying-a-release).
 - **The bundle uses only what you type in its form.** No `.env` file and no
   other environment setting on your machine can change it.
 - **It keeps its own state** (the daily order counter, trade previews, the

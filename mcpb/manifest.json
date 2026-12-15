@@ -14,7 +14,7 @@
     "entry_point": "server.py",
     "mcp_config": {
       "command": "uv",
-      "args": ["run", "--directory", "${__dirname}", "server.py"],
+      "args": ["run", "--frozen", "--no-build", "--directory", "${__dirname}", "server.py"],
       "env": {
         "CAP_MCPB_API_KEY": "${user_config.cap_api_key}",
         "CAP_MCPB_IDENTIFIER": "${user_config.cap_identifier}",

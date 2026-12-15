@@ -6,6 +6,35 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+No tool, resource, prompt, parameter, default or error changed. The changes
+below are to how releases are built, signed, published and checked, and to the
+Claude Desktop bundle. They apply from 0.9.2.
+
+### Added
+- **Signed provenance for the wheel, the source distribution, the Claude
+  Desktop bundle, `requirements.txt`, the SBOM and `api_surface.json`**, and a
+  signed SBOM for the wheel and the bundle.
+- **`requirements.txt` in each release**, with a hash for every package in the
+  whole dependency tree, for `pip install --require-hashes -r requirements.txt`.
+- **`api_surface.json` in each release**: the public surface of that version.
+- **"Verifying a release"** in [SECURITY.md](SECURITY.md#verifying-a-release):
+  the commands that check a release's files, and what the checks do not show.
+- **`uv sync --locked --extra dev` and `make lock`** in the contributor guides.
+
+### Changed
+- **The Claude Desktop bundle carries the server code and a lock**, and it
+  installs exactly the locked versions. From 0.9.2 it needs `uv` 0.7.0 or newer;
+  on an older `uv` it does not start.
+- **A release starts from a pushed version tag** and waits for the maintainer's
+  approval before it is uploaded to PyPI. Its files and tag cannot be changed
+  after publication.
+- **The Docker image runs as a non-root user** and is built from a pinned base
+  image.
+
+### Security
+- **Workflows are pinned by commit** and checked by zizmor.
+- **Dependencies are locked** and audited on every pull request.
+
 ## [0.9.1] - 2026-12-13
 
 0.9.1 is a patch release: no tool, resource, prompt or parameter was removed or

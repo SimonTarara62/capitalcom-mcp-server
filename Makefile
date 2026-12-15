@@ -1,4 +1,6 @@
-.PHONY: install test cov lint fmt typecheck run e2e check snapshot wiki wiki-check wiki-publish
+BUNDLE_NAME ?= capitalcom-mcp-dev.mcpb
+
+.PHONY: install test cov lint fmt typecheck run e2e check snapshot wiki wiki-check wiki-publish lock lock-check bundle bundle-smoke audit
 
 install:
 	pip install -e ".[dev]"
@@ -45,3 +47,24 @@ wiki-check: ## fail if the committed wiki reference pages are stale
 
 wiki-publish: ## sync wiki/*.md to the LIVE GitHub wiki (publishes immediately)
 	bash scripts/publish_wiki.sh
+
+lock: ## re-resolve and rewrite uv.lock
+	uv lock
+
+lock-check: ## fail if uv.lock is out of date with pyproject.toml
+	uv lock --check
+
+bundle: ## stage the install bundle from uv.lock, validate its manifest and pack it into build/
+	python3 scripts/build_bundle.py --out build/bundle
+	npm ci --ignore-scripts --prefix ci/mcpb
+	ci/mcpb/node_modules/.bin/mcpb validate build/bundle/manifest.json
+	ci/mcpb/node_modules/.bin/mcpb pack build/bundle build/$(BUNDLE_NAME)
+
+bundle-smoke: ## unpack build/$(BUNDLE_NAME) and start it the way a client does
+	rm -rf "build/bundle dir"
+	python3 -m zipfile -e build/$(BUNDLE_NAME) "build/bundle dir"
+	python3 scripts/smoke_bundle.py "build/bundle dir" --tools 42
+
+audit: ## audit the runtime tree of uv.lock (blocks), then report advisories in the development tools (warnings)
+	uv run --locked --group release python3 scripts/audit_lock.py
+	uv run --locked --group release python3 scripts/audit_lock.py --report-all
