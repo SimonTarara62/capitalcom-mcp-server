@@ -36,7 +36,7 @@ The bundle runs through `uv`, and Claude Desktop does not install it. Install
 and reopen Claude Desktop. See [[Bundle Settings]].
 
 If `uv` is installed but the extension still does not start, check its version
-with `uv --version`. The bundle needs `uv` 0.7.0 or newer. On an older `uv` it
+with `uv --version`. The bundle from 0.9.2 needs `uv` 0.7.0 or newer. On an older `uv` it
 does not start, because it installs with `--no-build`, and older versions refuse
 the bundle's own project under that flag. Run `uv self update` (or reinstall
 `uv` the way you first installed it), then quit and reopen Claude Desktop.

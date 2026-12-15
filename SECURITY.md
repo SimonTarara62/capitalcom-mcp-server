@@ -94,10 +94,13 @@ these points.
 
 - **A release starts only from a pushed version tag** (`vX.Y.Z`, or `vX.Y.ZrcN`
   for a release candidate). Tags that start with `v` cannot be moved or deleted.
-- **Every release file has signed provenance**, the Claude Desktop bundle
-  included. It is a GitHub artifact attestation, signed with Sigstore, and it
-  names the commit, the workflow and the tag that built the file. The wheel and
-  the bundle also have a signed SBOM (a list of the dependencies they contain).
+- **Six release files have signed provenance**: the wheel, the source
+  distribution, the Claude Desktop bundle, `requirements.txt`, the SBOM and
+  `api_surface.json`. These are the files that `SHA256SUMS` lists. The
+  provenance is a GitHub artifact attestation, signed with Sigstore, and it
+  names the commit, the workflow and the tag that built the file. `SHA256SUMS`
+  itself and the two signature bundles are not attested. The wheel and the
+  bundle also have a signed SBOM (a list of the dependencies they contain).
 - **PyPI gets the files through Trusted Publishing.** No upload token exists.
   The publisher is restricted to this repository's `publish.yml` workflow in
   its `pypi` environment, and PyPI attaches its own attestation to each file;
@@ -106,9 +109,10 @@ these points.
   before anything is uploaded to PyPI.
 - **A published release cannot be changed.** Its files and its tag are fixed
   after publication. Its title and notes can still be edited.
-- **The dependencies are locked.** The wheel's dependencies, the bundle's and
-  the release's `requirements.txt` all come from one hash-pinned lock that is
-  audited on every pull request.
+- **The bundle and `requirements.txt` come from a hash-pinned lock**, which is
+  audited on every pull request. The SBOM lists what the lock pins. The wheel
+  itself declares version ranges for its dependencies, not the lock; that is why
+  the hash-pinned install of `requirements.txt` exists.
 
 How to check these claims for a release you downloaded: see
 [Verifying a release](#verifying-a-release).

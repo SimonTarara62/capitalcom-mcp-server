@@ -47,17 +47,88 @@ def test_verifying_section_states_the_limits():
     assert re.search(r"title and notes[^.]*(editable|can still be edited)", section)
 
 
+REPO = "SimonTarara62/capitalcom-mcp-server"
+COMMAND_START = re.compile(
+    r"^(?:if )?(?:uvx )?"
+    r"((?:gh attestation verify|gh release verify-asset|gh release verify"
+    r"|pypi-attestations verify pypi|sha256sum --check)\b.*)$"
+)
+
+
+def _commands(text: str, *, workflow: bool) -> list[str]:
+    """Every verification command in ``text``, one normalised string each.
+
+    Backslash continuations are joined, white space is collapsed and quotes are dropped. For the
+    workflow, its variables become the values the document writes. Two differences are deliberate
+    and are encoded here: the job relies on ``GH_REPO`` where the document passes ``--repo``
+    (removed from the two ``gh release`` commands), and the job's ``$name`` is the document's
+    ``${file#./}``.
+    """
+    joined = re.sub(r"\\\n\s*", " ", text)
+    found = []
+    for line in joined.splitlines():
+        match = COMMAND_START.match(" ".join(line.split()))
+        if not match:
+            continue
+        command = match.group(1).removesuffix("; then").replace('"', "")
+        if workflow:
+            command = command.replace("$REPO", REPO).replace("$TAG", "vX.Y.Z")
+            command = command.replace("pypi:$name", "pypi:${file#./}")
+        else:
+            command = command.replace(f" --repo {REPO}", "") if "gh release" in command else command
+        found.append(command)
+    return sorted(found)
+
+
+def _differences(job_run: str, section: str) -> set[str]:
+    job, doc = _commands(job_run, workflow=True), _commands(section, workflow=False)
+    return {c for c in job if c not in doc} | {c for c in doc if c not in job}
+
+
 def test_documented_commands_are_the_ones_the_release_runs():
-    job = load("publish.yml")["jobs"]["verify"]
-    run = run_text(job)
-    for needle in COMMAND_FAMILIES:
-        assert needle in run, needle
+    run = run_text(load("publish.yml")["jobs"]["verify"])
     section = _verifying()
-    for needle in COMMAND_FAMILIES:
-        assert needle in section, needle
-    # The repository and the signer workflow in the documented commands are the ones checked.
-    assert "SimonTarara62/capitalcom-mcp-server/.github/workflows/publish.yml" in section
-    assert "https://github.com/SimonTarara62/capitalcom-mcp-server" in section
+    commands = _commands(run, workflow=True)
+    # Six invocations: two attestation checks, the release, its bundle, PyPI, the sums.
+    assert len(commands) == 6, commands
+    assert any(c.startswith("gh release verify ") for c in commands)
+    assert any(c.startswith("gh release verify-asset ") for c in commands)
+    assert _differences(run, section) == set()
+    # The macOS form of the checksum command is the one documented difference.
+    assert "shasum -a 256 -c SHA256SUMS" in section
+    assert "sha256sum --check SHA256SUMS" in section
+
+
+def test_the_comparison_notices_a_changed_command():
+    run = run_text(load("publish.yml")["jobs"]["verify"])
+    section = _verifying()
+    drifted = [
+        section.replace("--source-ref refs/tags/vX.Y.Z", "--source-ref refs/heads/main"),
+        section.replace(f"--repo {REPO} \\", "\\", 1),
+        section.replace("--predicate-type https://cyclonedx.org/bom", ""),
+        section.replace("gh release verify-asset", "gh release verify"),
+        section.replace("--signer-workflow", "--signer-repo"),
+        section.replace("pypi-attestations verify pypi", "pypi-attestations verify github"),
+    ]
+    for text in drifted:
+        assert text != section
+        assert _differences(run, text), text
+    assert _differences(run.replace("--source-ref", "--source-digest"), section)
+    assert _differences(run.replace("--predicate-type", "--predicate"), section)
+
+
+def test_uv_floor_is_only_claimed_from_0_9_2():
+    # The 0.9.1 bundle has no uv floor, so every paragraph that names the floor names 0.9.2.
+    for name in ("README.md", "wiki/Bundle-Settings.md", "wiki/Troubleshooting-FAQ.md"):
+        for paragraph in re.split(r"\n\s*\n", _read(name)):
+            if "0.7.0" in paragraph:
+                assert "0.9.2" in paragraph, (name, paragraph)
+
+
+def test_no_public_file_says_every_release_file_is_signed():
+    # Only the six files in SHA256SUMS are attested; SHA256SUMS and the bundles are not.
+    for name in ("SECURITY.md", "README.md", "CHANGELOG.md"):
+        assert "every release file" not in _read(name).lower(), name
 
 
 def test_readme_links_the_verifying_section_from_install_and_pinning():

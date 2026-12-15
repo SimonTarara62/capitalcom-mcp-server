@@ -11,8 +11,9 @@ below are to how releases are built, signed, published and checked, and to the
 Claude Desktop bundle. They apply from 0.9.2.
 
 ### Added
-- **Signed provenance for every release file**, the Claude Desktop bundle
-  included, and a signed SBOM for the wheel and the bundle.
+- **Signed provenance for the wheel, the source distribution, the Claude
+  Desktop bundle, `requirements.txt`, the SBOM and `api_surface.json`**, and a
+  signed SBOM for the wheel and the bundle.
 - **`requirements.txt` in each release**, with a hash for every package in the
   whole dependency tree, for `pip install --require-hashes -r requirements.txt`.
 - **`api_surface.json` in each release**: the public surface of that version.
@@ -22,8 +23,8 @@ Claude Desktop bundle. They apply from 0.9.2.
 
 ### Changed
 - **The Claude Desktop bundle carries the server code and a lock**, and it
-  installs exactly the locked versions. It needs `uv` 0.7.0 or newer; on an older
-  `uv` it does not start.
+  installs exactly the locked versions. From 0.9.2 it needs `uv` 0.7.0 or newer;
+  on an older `uv` it does not start.
 - **A release starts from a pushed version tag** and waits for the maintainer's
   approval before it is uploaded to PyPI. Its files and tag cannot be changed
   after publication.

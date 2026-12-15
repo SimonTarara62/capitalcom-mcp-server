@@ -33,7 +33,8 @@ Commands in this README are written `uvx capitalcom-mcp <subcommand> …`. After
 isolated environment and reuses it from its cache on later runs. Run
 `uvx capitalcom-mcp@latest …` to refresh to the newest release, or pin a
 version (see [Pinning](#pinning-for-production--real-money-use)). From 0.9.2,
-every release file carries signed provenance that you can check yourself: see
+the wheel, the source distribution, the bundle and the other files of a release
+carry signed provenance that you can check yourself: see
 [Verifying a release](SECURITY.md#verifying-a-release).
 
 ```bash
@@ -59,11 +60,11 @@ Trading is off by default and needs **Allowed EPICs** to be set. Live streaming
 is on by default (read-only), and three advanced fields set the limits (orders
 per day, order size, open positions); leave them empty to get the default for
 your environment (live stays strict: 20 orders, 3 positions, size 1.0). The bundle
-needs `uv` 0.7.0 or newer installed on your machine (Claude Desktop does not
-provide it; see the
+needs `uv` installed on your machine (Claude Desktop does not provide it; see the
 [official install page](https://docs.astral.sh/uv/getting-started/installation/)).
-From 0.9.2, the bundle carries the server code and a lock, so it installs
-exactly the tested versions, and it is signed like every release file: see
+From 0.9.2, the bundle needs `uv` 0.7.0 or newer. It carries the server code
+and a lock, so it installs exactly the tested versions, and it has signed
+provenance: see
 [Verifying a release](SECURITY.md#verifying-a-release).
 Every field, the limits and what each refusal means are on the
 [Bundle Settings wiki page](https://github.com/SimonTarara62/capitalcom-mcp-server/wiki/Bundle-Settings).
