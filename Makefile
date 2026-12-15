@@ -1,6 +1,6 @@
 BUNDLE_NAME ?= capitalcom-mcp-dev.mcpb
 
-.PHONY: install test cov lint fmt typecheck run e2e check snapshot wiki wiki-check wiki-publish lock lock-check bundle bundle-smoke
+.PHONY: install test cov lint fmt typecheck run e2e check snapshot wiki wiki-check wiki-publish lock lock-check bundle bundle-smoke audit
 
 install:
 	pip install -e ".[dev]"
@@ -64,3 +64,7 @@ bundle-smoke: ## unpack build/$(BUNDLE_NAME) and start it the way a client does
 	rm -rf "build/bundle dir"
 	python3 -m zipfile -e build/$(BUNDLE_NAME) "build/bundle dir"
 	python3 scripts/smoke_bundle.py "build/bundle dir" --tools 42
+
+audit: ## audit the runtime tree of uv.lock (blocks), then report advisories in the development tools (warnings)
+	uv run --locked --group release python3 scripts/audit_lock.py
+	uv run --locked --group release python3 scripts/audit_lock.py --report-all

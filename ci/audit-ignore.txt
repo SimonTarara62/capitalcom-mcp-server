@@ -1,0 +1,9 @@
+# Advisories accepted for the locked runtime tree (scripts/audit_lock.py).
+#
+# One line per advisory:   ID | reason | review by YYYY-MM-DD
+#   - ID is the advisory id pip-audit prints (a PYSEC-, GHSA- or CVE- id).
+#   - the reason says why the advisory does not apply or cannot be fixed yet.
+#   - every line needs a reason and a review date; a line past its date fails the audit.
+# Blank lines and lines starting with # are ignored.
+#
+# Accepting an advisory is the maintainer's decision, not a routine change.
