@@ -1,5 +1,6 @@
 """Offline guard: every place that states the package version agrees."""
 
+import importlib.util
 import json
 import re
 from pathlib import Path
@@ -9,6 +10,10 @@ import pytest
 import capital_mcp
 
 ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location("release_tools", ROOT / "scripts" / "release_tools.py")
+assert _spec and _spec.loader
+release_tools = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(release_tools)
 
 
 def _pyproject_version() -> str:
@@ -45,7 +50,7 @@ def test_pinned_examples_match():
 
 def test_changelog_has_section_for_current_version():
     changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
-    assert f"## [{_pyproject_version()}] - " in changelog
+    assert f"## [{release_tools.base_version(_pyproject_version())}] - " in changelog
 
 
 def test_no_public_file_claims_previews_are_reusable():
