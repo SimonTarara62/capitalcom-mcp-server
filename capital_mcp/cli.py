@@ -327,7 +327,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
             client, platform=sys.platform, home=Path.home(), env=os.environ, cwd=Path.cwd()
         )
     if args.write:
-        assert path is not None  # claude-code returned above
+        if path is None:  # unreachable: claude-code with --write returned above
+            raise RuntimeError("setup: no config path for a file-based client")
         try:
             backup = client_setup.merge_into_file(
                 path, client, entry, force=args.force, now=datetime.now()
@@ -349,7 +350,8 @@ def cmd_setup(args: argparse.Namespace) -> int:
         if sys.platform == "win32":
             print("\nNote: the quoting above is for POSIX shells and PowerShell (not cmd.exe).")
     else:
-        assert path is not None
+        if path is None:  # unreachable: only claude-code has no config path
+            raise RuntimeError("setup: no config path for a file-based client")
         if client == "vscode" and not args.config_path:
             print(
                 f"VS Code workspace config for {Path.cwd()} "

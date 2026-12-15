@@ -83,13 +83,15 @@ class _Server:
         threading.Thread(target=self._pump, daemon=True).start()
 
     def _pump(self) -> None:
-        assert self.proc.stdout is not None
+        if self.proc.stdout is None:
+            raise SmokeError("server stdout is not piped")
         for line in self.proc.stdout:
             self._lines.put(line)
         self._lines.put(b"")
 
     def send(self, message: dict[str, Any]) -> None:
-        assert self.proc.stdin is not None
+        if self.proc.stdin is None:
+            raise SmokeError("server stdin is not piped")
         self.proc.stdin.write((json.dumps(message) + "\n").encode())
         self.proc.stdin.flush()
 
@@ -110,7 +112,8 @@ class _Server:
                 return message
 
     def close(self) -> int:
-        assert self.proc.stdin is not None
+        if self.proc.stdin is None:
+            raise SmokeError("server stdin is not piped")
         self.proc.stdin.close()
         try:
             return self.proc.wait(timeout=EXIT_SECONDS)
