@@ -1,5 +1,10 @@
 import importlib.util
+import os
+import sys
+import time
 from pathlib import Path
+
+import pytest
 
 _spec = importlib.util.spec_from_file_location(
     "smoke_bundle", Path(__file__).resolve().parents[1] / "scripts" / "smoke_bundle.py"
@@ -59,3 +64,30 @@ def test_not_in_lock_reports_a_foreign_version():
         {"name": "extra.pkg", "version": "1.0"},
     ]
     assert smoke.not_in_lock(installed, _LOCK) == ["PyYAML==6.0.1", "extra.pkg==1.0"]
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the Windows branch runs in CI")
+def test_kill_stops_the_whole_process_tree(tmp_path):
+    parent = (
+        "import subprocess, sys, time\n"
+        "c = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n"
+        "print(c.pid, flush=True)\n"
+        "time.sleep(60)\n"
+    )
+    server = smoke._Server([sys.executable, "-c", parent], dict(os.environ), tmp_path / "err.txt")
+    child_pid = int(server._lines.get(timeout=10))
+    parent_pid = server.proc.pid
+    server.kill()
+
+    def alive(pid):
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    deadline = time.monotonic() + 5
+    while alive(child_pid) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not alive(child_pid)
+    assert not alive(parent_pid)

@@ -12,6 +12,7 @@ import json
 import os
 import queue
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -68,8 +69,15 @@ class _Server:
 
     def __init__(self, cmd: list[str], env: dict[str, str], stderr_path: Path) -> None:
         self._stderr = stderr_path.open("wb")
+        # Own process group, so the whole tree (uv and the server it spawns) can be stopped.
+        group: dict[str, Any] = (
+            {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}  # type: ignore[attr-defined,unused-ignore]
+            if sys.platform == "win32"
+            else {"start_new_session": True}
+        )
         self.proc = subprocess.Popen(  # noqa: SIM115
-            cmd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._stderr
+            cmd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._stderr,
+            **group,
         )
         self._lines: queue.Queue[bytes] = queue.Queue()
         threading.Thread(target=self._pump, daemon=True).start()
@@ -110,10 +118,20 @@ class _Server:
             raise SmokeError(f"server still running {EXIT_SECONDS:.0f}s after stdin closed") from None
 
     def kill(self) -> None:
-        if self.proc.poll() is None:
-            self.proc.kill()
+        try:
+            if sys.platform == "win32":
+                subprocess.run(
+                    ["taskkill", "/T", "/F", "/PID", str(self.proc.pid)],
+                    capture_output=True, check=False,
+                )
+            else:
+                try:
+                    os.killpg(self.proc.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
             self.proc.wait()
-        self._stderr.close()
+        finally:
+            self._stderr.close()
 
 
 def _handshake(
@@ -208,7 +226,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--tools", type=int, default=None, help="exact tool count (default: at least 40)")
     args = parser.parse_args(argv)
     bundle_dir = args.bundle_dir.resolve()
-    with tempfile.TemporaryDirectory(prefix="smoke-bundle-") as tmp:
+    with tempfile.TemporaryDirectory(prefix="smoke-bundle-", ignore_cleanup_errors=True) as tmp:
         work = Path(tmp)
         try:
             _run(bundle_dir, args.tools, work)
