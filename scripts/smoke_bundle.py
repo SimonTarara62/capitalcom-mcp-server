@@ -127,9 +127,11 @@ class _Server:
             else:
                 try:
                     os.killpg(self.proc.pid, signal.SIGKILL)
-                except ProcessLookupError:
+                except (ProcessLookupError, PermissionError):
                     pass
-            self.proc.wait()
+            self.proc.wait(timeout=EXIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            pass  # never let a stuck kill replace the original failure
         finally:
             self._stderr.close()
 

@@ -91,3 +91,11 @@ def test_kill_stops_the_whole_process_tree(tmp_path):
         time.sleep(0.05)
     assert not alive(child_pid)
     assert not alive(parent_pid)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="the Windows branch runs in CI")
+def test_kill_after_the_server_already_exited_does_not_raise(tmp_path):
+    server = smoke._Server([sys.executable, "-c", "pass"], dict(os.environ), tmp_path / "err.txt")
+    time.sleep(1)  # let it die; it is not reaped until kill() waits for it
+    server.kill()
+    assert server.proc.returncode is not None
