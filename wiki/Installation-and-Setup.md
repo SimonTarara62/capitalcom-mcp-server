@@ -29,6 +29,16 @@ config (e.g. `capitalcom-mcp==0.9.1`) so an unexpected upstream release can't
 change tool behavior under you — see the README's pinning note and
 [[Configuration Reference]].
 
+Each release from 0.9.2 carries a `requirements.txt` with a hash for every
+package in the whole dependency tree. To install exactly those packages, check
+the release files (see
+[Verifying a release](https://github.com/SimonTarara62/capitalcom-mcp-server/blob/main/SECURITY.md#verifying-a-release)),
+install the file into a virtual environment with
+`pip install --require-hashes -r requirements.txt` (or
+`uv pip install --require-hashes -r requirements.txt`), and point your client at
+the `capitalcom-mcp` command of that environment. A plain `uvx capitalcom-mcp`
+resolves the newest dependencies that the package's version ranges allow.
+
 The first run, in this order: `uvx capitalcom-mcp init`, then
 `uvx capitalcom-mcp doctor`, then add the server to your client (see
 [[Client Setup]]): `uvx capitalcom-mcp setup --client <name> --write`, the

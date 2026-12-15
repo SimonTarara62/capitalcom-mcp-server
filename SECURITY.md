@@ -89,9 +89,138 @@ broker's own systems.
 
 ## Release provenance
 
-Releases are published from GitHub Actions through PyPI Trusted Publishing: no
-long-lived upload token exists, and the publisher is restricted to this
-repository's `publish.yml` workflow in its `pypi` environment. PyPI attaches a
-provenance attestation to each release file; it is shown under "Verified
-details" on the project's PyPI page and links the file to the commit and
-workflow run that built it.
+This section describes releases from 0.9.2. Earlier releases do not meet all of
+these points.
+
+- **A release starts only from a pushed version tag** (`vX.Y.Z`, or `vX.Y.ZrcN`
+  for a release candidate). Tags that start with `v` cannot be moved or deleted.
+- **Every release file has signed provenance**, the Claude Desktop bundle
+  included. It is a GitHub artifact attestation, signed with Sigstore, and it
+  names the commit, the workflow and the tag that built the file. The wheel and
+  the bundle also have a signed SBOM (a list of the dependencies they contain).
+- **PyPI gets the files through Trusted Publishing.** No upload token exists.
+  The publisher is restricted to this repository's `publish.yml` workflow in
+  its `pypi` environment, and PyPI attaches its own attestation to each file;
+  it is shown under "Verified details" on the project's PyPI page.
+- **The release waits for the maintainer's approval** in the `pypi` environment
+  before anything is uploaded to PyPI.
+- **A published release cannot be changed.** Its files and its tag are fixed
+  after publication. Its title and notes can still be edited.
+- **The dependencies are locked.** The wheel's dependencies, the bundle's and
+  the release's `requirements.txt` all come from one hash-pinned lock that is
+  audited on every pull request.
+
+How to check these claims for a release you downloaded: see
+[Verifying a release](#verifying-a-release).
+
+### What these controls do not stop
+
+- Someone who holds a full-access token of the maintainer's GitHub account can
+  change the repository settings that these controls rest on.
+- A plain `uvx capitalcom-mcp` resolves the newest dependencies that the
+  package's version ranges allow. It does not use the lock. To install exactly
+  the locked dependencies, use the release's `requirements.txt` (see
+  [Verifying a release](#verifying-a-release) and the README's "Pinning" section).
+- The PyPI upload action is pinned to a commit. At that commit it runs a
+  prebuilt container image that it pulls from GitHub's container registry by a
+  tag equal to that commit. The tag in a registry can be moved by whoever
+  controls that registry namespace, so the commit pin fixes the action's code,
+  not the image's bytes.
+
+## Verifying a release
+
+This applies to releases from 0.9.2. A release is checked by the same commands
+that the release workflow runs on it after publishing (its `verify` job).
+
+What a release holds (`X.Y.Z` is the version):
+
+| File | What it is |
+| --- | --- |
+| `capitalcom_mcp-X.Y.Z-py3-none-any.whl` | The wheel that PyPI also serves. |
+| `capitalcom_mcp-X.Y.Z.tar.gz` | The source distribution that PyPI also serves. |
+| `capitalcom-mcp-vX.Y.Z.mcpb` | The Claude Desktop bundle. |
+| `requirements.txt` | The package and its whole dependency tree, with a hash for every file, for `pip install --require-hashes`. |
+| `sbom.cdx.json` | The SBOM: the dependencies in the lock, in CycloneDX format. |
+| `api_surface.json` | The public surface of this version (tools, resources, prompts and their parameters), the file that the API-surface test checks. Compare it with the file of another version to see what changed; see [docs/api-stability.md](docs/api-stability.md). |
+| `SHA256SUMS` | The SHA-256 sum of the six files above, one per line. |
+| `provenance.sigstore.json`, `sbom.sigstore.json` | The signatures themselves. They are not listed in `SHA256SUMS`. |
+
+You need GitHub CLI 2.81.0 or newer (the first version with `gh release verify`;
+install it from <https://cli.github.com/>), signed in with `gh auth login`. Download the
+release into a new, empty folder:
+
+```bash
+mkdir release-check && cd release-check
+gh release download vX.Y.Z --repo SimonTarara62/capitalcom-mcp-server
+```
+
+**1. Checksums.** On Linux:
+
+```bash
+sha256sum --check SHA256SUMS
+```
+
+On macOS, which has no `sha256sum`:
+
+```bash
+shasum -a 256 -c SHA256SUMS
+```
+
+**2. Provenance of every file in `SHA256SUMS`.** Each command must end with
+"Verification succeeded":
+
+```bash
+while read -r _ file; do
+  gh attestation verify "$file" --repo SimonTarara62/capitalcom-mcp-server \
+    --signer-workflow SimonTarara62/capitalcom-mcp-server/.github/workflows/publish.yml \
+    --source-ref refs/tags/vX.Y.Z
+done < SHA256SUMS
+```
+
+This checks that the file was built by `publish.yml` in this repository from
+the tag `vX.Y.Z`, and that it has not changed since.
+
+**3. The SBOM of the wheel and the bundle:**
+
+```bash
+for file in ./*.whl ./capitalcom-mcp-*.mcpb; do
+  gh attestation verify "$file" --repo SimonTarara62/capitalcom-mcp-server \
+    --signer-workflow SimonTarara62/capitalcom-mcp-server/.github/workflows/publish.yml \
+    --source-ref refs/tags/vX.Y.Z \
+    --predicate-type https://cyclonedx.org/bom
+done
+```
+
+**4. The release and its bundle, as GitHub recorded them:**
+
+```bash
+gh release verify vX.Y.Z --repo SimonTarara62/capitalcom-mcp-server
+gh release verify-asset vX.Y.Z ./capitalcom-mcp-*.mcpb --repo SimonTarara62/capitalcom-mcp-server
+```
+
+**5. The files on PyPI.** PyPI keeps its own attestation for the wheel and the
+source distribution. Run the check from `pypi-attestations`, which you can start
+with `uvx` or `pipx run`:
+
+```bash
+for file in ./*.whl ./*.tar.gz; do
+  uvx pypi-attestations verify pypi \
+    --repository https://github.com/SimonTarara62/capitalcom-mcp-server \
+    "pypi:${file#./}"
+done
+```
+
+PyPI may need a moment to show the attestation of a new release.
+
+**To install the locked dependencies**, check the files as above, then follow
+the README's [Pinning](README.md#pinning-for-production--real-money-use)
+section: `pip install --require-hashes -r requirements.txt` into a virtual
+environment.
+
+### What these checks do not show
+
+- A passing check shows where a file came from and that it was not changed
+  afterwards. It does not show that the code is safe.
+- No independent security audit has been done.
+- The title and notes of a release stay editable after publication. Its files
+  and its tag do not.

@@ -14,6 +14,10 @@ make install        # editable install + the capitalcom-cli SDK from PyPI
 make check           # ruff + mypy + pytest (offline; no network/credentials)
 ```
 
+For a reproducible install of exactly the locked versions, use
+`uv sync --locked --extra dev` instead of `make install`. After you change a
+dependency, run `make lock` and commit the changed `uv.lock`.
+
 `make check` is fully offline — no live credentials or network access
 required to develop and validate a change. End-to-end tests that exercise
 every tool against the live **demo** API are optional and separate (see

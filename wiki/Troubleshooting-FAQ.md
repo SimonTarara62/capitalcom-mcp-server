@@ -35,6 +35,12 @@ The bundle runs through `uv`, and Claude Desktop does not install it. Install
 `uv` from <https://docs.astral.sh/uv/getting-started/installation/>, then quit
 and reopen Claude Desktop. See [[Bundle Settings]].
 
+If `uv` is installed but the extension still does not start, check its version
+with `uv --version`. The bundle needs `uv` 0.7.0 or newer. On an older `uv` it
+does not start, because it installs with `--no-build`, and older versions refuse
+the bundle's own project under that flag. Run `uv self update` (or reinstall
+`uv` the way you first installed it), then quit and reopen Claude Desktop.
+
 ## "Daily order limit reached", "Size ... exceeds the limit", "Open position limit reached"
 
 These are the risk limits doing their job. `Daily order limit reached (20/20
