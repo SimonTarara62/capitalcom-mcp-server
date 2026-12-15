@@ -7,9 +7,6 @@ import yaml
 
 from tests._workflows import all_names, load, run_text, text, uses_lines, write_scopes
 
-# publish.yml is rewritten in the next task; until then the rules for every workflow skip it.
-NOT_YET = {"publish.yml"}
-
 ROOT = Path(__file__).resolve().parents[1]
 CI = text("ci.yml")
 
@@ -68,7 +65,7 @@ def test_every_workflow_declares_read_only_workflow_permissions():
 
 # --- every workflow -------------------------------------------------------------------------
 
-CHECKED = [name for name in all_names() if name not in NOT_YET]
+CHECKED = all_names()
 PINNED = re.compile(r"^[\w.-]+/[\w./-]+@[0-9a-f]{40}\s+#\s*v\d+(\.\d+){0,2}\S*$")
 LOCAL_WORKFLOW = re.compile(r"^\$/\.github/workflows/[\w.-]+\.yml$")
 
@@ -86,9 +83,8 @@ def _commands(run: str) -> list[str]:
     return run.replace("\\\n", " ").splitlines()
 
 
-def test_the_rules_cover_every_workflow_but_the_one_still_to_rewrite():
-    assert set(all_names()) - set(CHECKED) == NOT_YET
-    assert {"ci.yml", "build.yml", "audit.yml"} <= set(CHECKED)
+def test_the_rules_cover_every_workflow():
+    assert {"ci.yml", "build.yml", "audit.yml", "publish.yml"} <= set(CHECKED)
 
 
 def test_every_action_is_pinned_to_a_commit_with_a_version_comment():
@@ -157,14 +153,18 @@ def test_no_dependency_cache():
 
 
 def test_every_job_has_a_timeout():
-    for name in ("ci.yml", "build.yml", "audit.yml"):  # the glama workflows keep their behaviour
+    # The glama workflows keep their behaviour.
+    for name in ("ci.yml", "build.yml", "audit.yml", "publish.yml"):
         for job_id, job in load(name)["jobs"].items():
             if "uses" not in job:  # a job that calls a reusable workflow cannot set one
                 assert isinstance(job.get("timeout-minutes"), int), (name, job_id)
 
 
 def test_no_job_holds_a_write_scope():
+    # The release workflow's rights are fixed job by job in tests/test_release_workflow.py.
     for name in CHECKED:
+        if name == "publish.yml":
+            continue
         for job_id, job in load(name)["jobs"].items():
             assert write_scopes(job) == {}, (name, job_id)
 

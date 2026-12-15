@@ -1,145 +1,296 @@
-name: Publish to PyPI
+name: Release
 
-# Publishes capitalcom-mcp to PyPI when a GitHub Release is published.
-# Uses PyPI Trusted Publishing (OIDC) — no API tokens are stored in the repo.
+# A release starts from a pushed version tag (v0.9.1, or v0.9.2rc1 for a candidate):
+# build -> attest -> draft release -> PyPI (approved in the pypi environment) -> publish the
+# release -> MCP Registry (final versions only) -> verify.
 #
-# One-time PyPI setup (https://pypi.org/manage/account/publishing/):
-#   PyPI Project Name : capitalcom-mcp
-#   Owner             : SimonTarara62
-#   Repository name   : capitalcom-mcp-server
-#   Workflow name     : publish.yml
-#   Environment name  : pypi
-# Then cut a GitHub Release (tag e.g. v0.2.0) to trigger this workflow.
+# Every job can be re-run until publish-release has succeeded: the draft stays editable, and
+# draft-release uploads again into an existing draft but refuses a published release.
+#
+# PyPI Trusted Publishing (OIDC) is registered for this repository, workflow file publish.yml,
+# environment pypi; no API token is stored. Jobs that hold a write or identity token do not
+# check out the repository: they work only on the files the build uploaded.
 
 on:
-  release:
-    types: [published]
-  workflow_dispatch:   # allow a manual run after the trusted publisher is set up
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+      - "v[0-9]+.[0-9]+.[0-9]+rc[0-9]+"
 
 permissions:
-  contents: read
+  contents: read # every job states its own rights
+
+# Two runs for one tag never interleave, and a running release is never cancelled.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
 
 jobs:
   build:
-    name: Build distribution
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-python@v7
-        with:
-          python-version: "3.12"
-      - name: Build sdist + wheel
-        run: |
-          python -m pip install --upgrade pip build
-          python -m build
-      - name: Validate metadata
-        run: |
-          python -m pip install --upgrade twine
-          python -m twine check dist/*
-      - name: Upload build artifacts
-        uses: actions/upload-artifact@v7
-        with:
-          name: dist
-          path: dist/
+    uses: $/.github/workflows/build.yml
+    with:
+      release_tag: ${{ github.ref_name }}
+      network_check: true
 
-  publish:
-    name: Publish to PyPI
+  attest:
+    name: attest
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      id-token: write # Sigstore signing certificate
+      attestations: write # store the attestations
+      artifact-metadata: write # artifact storage record (actions/attest)
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: files
+      - name: The files are the ones the build summed
+        working-directory: files
+        run: sha256sum --check SHA256SUMS
+      - name: Provenance for every file in SHA256SUMS
+        id: provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-checksums: files/SHA256SUMS
+      - name: SBOM for the wheel and the bundle
+        id: sbom
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            files/*.whl
+            files/capitalcom-mcp-*.mcpb
+          sbom-path: files/sbom.cdx.json
+      - name: Name the signature bundles
+        env:
+          PROVENANCE_BUNDLE: ${{ steps.provenance.outputs.bundle-path }}
+          SBOM_BUNDLE: ${{ steps.sbom.outputs.bundle-path }}
+        run: |
+          mkdir -p attestations
+          cp "$PROVENANCE_BUNDLE" attestations/provenance.sigstore.json
+          cp "$SBOM_BUNDLE" attestations/sbom.sigstore.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: attestations
+          path: |
+            attestations/provenance.sigstore.json
+            attestations/sbom.sigstore.json
+          if-no-files-found: error
+
+  draft-release:
+    name: draft release
+    needs: [build, attest]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # create or refresh the draft release
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      KIND: ${{ needs.build.outputs.kind }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: dist
+          path: files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+          path: files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: attestations
+          path: files
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-meta
+          path: meta
+      - name: Create the draft, or refresh an existing draft
+        run: |
+          ls -l files
+          if is_draft="$(gh release view "$TAG" --json isDraft --jq .isDraft 2> "$RUNNER_TEMP/view.err")"; then
+            if [ "$is_draft" = true ]; then
+              echo "$TAG is a draft: uploading the files again"
+              gh release upload "$TAG" files/* --clobber
+            else
+              echo "::error::$TAG is already published; a published release is never changed"
+              exit 1
+            fi
+          elif grep -q "release not found" "$RUNNER_TEMP/view.err"; then
+            flags=()
+            if [ "$KIND" = candidate ]; then
+              flags+=(--prerelease)
+            fi
+            gh release create "$TAG" --draft --verify-tag --title "$TAG" \
+              --notes-file meta/release-notes.md "${flags[@]}" files/*
+          else
+            cat "$RUNNER_TEMP/view.err"
+            echo "::error::could not tell whether $TAG has a release"
+            exit 1
+          fi
+
+  publish-pypi:
+    name: publish to PyPI
+    needs: [build, draft-release]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     environment:
       name: pypi
       url: https://pypi.org/p/capitalcom-mcp
     permissions:
-      id-token: write   # OIDC token for Trusted Publishing
+      id-token: write # PyPI trusted publishing
     steps:
-      - name: Download build artifacts
-        uses: actions/download-artifact@v8
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: dist
-          path: dist/
-      - name: Publish to PyPI
-        uses: pypa/gh-action-pypi-publish@release/v1
+          path: dist
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
 
-  # npx pulls unlocked npm dependencies, so packing runs in a job with a read-only token.
-  pack-bundle:
-    name: Pack the MCPB bundle
+  publish-release:
+    name: publish the release
+    needs: [build, publish-pypi]
     runs-on: ubuntu-latest
-    # Only on a real Release (tag present), same reason as the registry job.
-    if: github.event_name == 'release'
+    timeout-minutes: 10
     permissions:
-      contents: read
+      contents: write # publish the draft
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      KIND: ${{ needs.build.outputs.kind }}
     steps:
-      - uses: actions/checkout@v7
-        with:
-          persist-credentials: false
-      - name: Tag must match the manifest version
+      - name: Publish the draft
         run: |
-          python3 - <<'PY'
-          import json, os, sys
-          tag = os.environ["GITHUB_REF_NAME"].removeprefix("v")
-          version = json.load(open("mcpb/manifest.json"))["version"]
-          if tag != version:
-              sys.exit(f"::error::tag {tag} differs from mcpb/manifest.json version {version}")
-          PY
-      - name: Validate and pack
-        run: |
-          npx -y @anthropic-ai/mcpb@2.1.2 validate mcpb/manifest.json
-          npx -y @anthropic-ai/mcpb@2.1.2 pack mcpb "capitalcom-mcp-${GITHUB_REF_NAME}.mcpb"
-      - name: Upload the bundle
-        uses: actions/upload-artifact@v7
-        with:
-          name: mcpb-bundle
-          path: capitalcom-mcp-*.mcpb
-
-  release-bundle:
-    name: Attach MCPB bundle to the release
-    needs: [publish, pack-bundle]
-    runs-on: ubuntu-latest
-    if: github.event_name == 'release'
-    permissions:
-      contents: write   # gh release upload only; no repository code runs here
-    steps:
-      - name: Download the bundle
-        uses: actions/download-artifact@v8
-        with:
-          name: mcpb-bundle
-          path: bundle/
-      - name: Upload to the GitHub Release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload "$GITHUB_REF_NAME" "bundle/capitalcom-mcp-${GITHUB_REF_NAME}.mcpb" --clobber --repo "$GITHUB_REPOSITORY"
+          if [ "$KIND" = final ]; then
+            gh release edit "$TAG" --draft=false --latest
+          else
+            # A candidate never becomes the latest release.
+            gh release edit "$TAG" --draft=false --latest=false
+          fi
 
   publish-mcp-registry:
-    name: Publish to MCP Registry
-    needs: publish
+    name: publish to the MCP Registry
+    needs: [build, publish-release]
+    if: needs.build.outputs.kind == 'final'
     runs-on: ubuntu-latest
-    # Only on a real Release (tag present). A bare workflow_dispatch has no tag,
-    # which would otherwise write a branch name as the version.
-    if: github.event_name == 'release'
+    timeout-minutes: 15
+    environment: mcp-registry
     permissions:
-      id-token: write   # OIDC for mcp-publisher login github-oidc
-      contents: read
+      id-token: write # mcp-publisher login github-oidc
+    env:
+      TAG: ${{ github.ref_name }}
+      # SHA-256 of mcp-publisher_linux_amd64.tar.gz of mcp-publisher v1.8.31, as GitHub reports it.
+      MCP_PUBLISHER_SHA256: ad97f2a32da996c6844e8c3d2b93973a6b1970cb5353cf902c94f7283877c88f
     steps:
-      - uses: actions/checkout@v7
-      - name: Install mcp-publisher
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-meta
+          path: meta
+      - name: Wait for PyPI to serve the version
         run: |
-          curl -L "https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_$(uname -s | tr '[:upper:]' '[:lower:]')_$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/').tar.gz" | tar xz mcp-publisher
-      - name: Sync server.json version to the release tag
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
-          python3 -c "import json,sys; p='server.json'; d=json.load(open(p)); d['version']=sys.argv[1]; d['packages'][0]['version']=sys.argv[1]; json.dump(d,open(p,'w'),indent=2)" "$VERSION"
-          echo "server.json now at version $VERSION"
-      - name: Wait for PyPI to expose the new version
-        run: |
-          VERSION="${GITHUB_REF_NAME#v}"
+          version="${TAG#v}"
           for i in $(seq 1 30); do
-            if curl -fsSL "https://pypi.org/pypi/capitalcom-mcp/$VERSION/json" >/dev/null; then
-              echo "capitalcom-mcp $VERSION is on PyPI"; exit 0
+            if curl -fsS -o /dev/null "https://pypi.org/pypi/capitalcom-mcp/$version/json"; then
+              echo "capitalcom-mcp $version is on PyPI"
+              exit 0
             fi
-            echo "waiting for PyPI ($i)…"; sleep 10
+            echo "waiting for PyPI ($i/30)"
+            sleep 10
           done
-          echo "PyPI did not expose $VERSION in time" >&2; exit 1
+          echo "::error::PyPI did not serve capitalcom-mcp $version after 30 tries"
+          exit 1
+      - name: Install mcp-publisher v1.8.31 (checksum checked)
+        run: |
+          archive="$RUNNER_TEMP/mcp-publisher_linux_amd64.tar.gz"
+          curl -fsSL --proto '=https' -o "$archive" \
+            https://github.com/modelcontextprotocol/registry/releases/download/v1.8.31/mcp-publisher_linux_amd64.tar.gz
+          echo "$MCP_PUBLISHER_SHA256  $archive" | sha256sum --check
+          tar -xzf "$archive" -C meta mcp-publisher
       - name: Authenticate to the MCP Registry (GitHub OIDC)
+        working-directory: meta
         run: ./mcp-publisher login github-oidc
-      - name: Publish to the MCP Registry
+      - name: Publish server.json to the MCP Registry
+        working-directory: meta
         run: ./mcp-publisher publish
+
+  verify:
+    name: verify the published release
+    needs: [publish-release, publish-mcp-registry]
+    # Runs for a candidate too, where the registry job is skipped.
+    if: ${{ !cancelled() && needs.publish-release.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read # download the release
+      attestations: read # read the attestations
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+      UV_PYTHON_DOWNLOADS: never
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - name: Install uv (hash-pinned)
+        run: python -m pip install --require-hashes -r ci/requirements-uv.txt
+      - name: Install the release tools from the lock
+        run: uv sync --locked --group release --python 3.12
+      - name: Download the release
+        run: gh release download "$TAG" --dir "$RUNNER_TEMP/release"
+      - name: Checksums
+        working-directory: ${{ runner.temp }}/release
+        run: sha256sum --check SHA256SUMS
+      - name: Provenance of every file in SHA256SUMS
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          while read -r _ file; do
+            gh attestation verify "$file" --repo "$REPO" \
+              --signer-workflow "$REPO/.github/workflows/publish.yml" \
+              --source-ref "refs/tags/$TAG"
+          done < SHA256SUMS
+      - name: SBOM of the wheel and the bundle
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          for file in ./*.whl ./capitalcom-mcp-*.mcpb; do
+            gh attestation verify "$file" --repo "$REPO" \
+              --signer-workflow "$REPO/.github/workflows/publish.yml" \
+              --source-ref "refs/tags/$TAG" \
+              --predicate-type https://cyclonedx.org/bom
+          done
+      - name: The release and its bundle are the ones GitHub attested
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          gh release verify "$TAG"
+          gh release verify-asset "$TAG" ./capitalcom-mcp-*.mcpb
+      - name: PyPI attestations of the wheel and the sdist
+        working-directory: ${{ runner.temp }}/release
+        run: |
+          export PATH="$GITHUB_WORKSPACE/.venv/bin:$PATH"
+          for file in ./*.whl ./*.tar.gz; do
+            name="${file#./}"
+            # PyPI may need a moment before the attestation is visible.
+            for i in $(seq 1 10); do
+              if pypi-attestations verify pypi --repository "https://github.com/$REPO" "pypi:$name"; then
+                continue 2
+              fi
+              echo "PyPI attestation of $name not verified yet ($i/10)"
+              sleep 30
+            done
+            echo "::error::the PyPI attestation of $name did not verify after 10 tries"
+            exit 1
+          done
