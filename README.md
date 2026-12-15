@@ -52,7 +52,7 @@ The first run is three steps, in this order:
 
 ### Claude Desktop bundle
 
-Download `capitalcom-mcp-v0.9.1.mcpb`
+Download `capitalcom-mcp-v0.9.2rc1.mcpb`
 from the [latest GitHub Release](https://github.com/SimonTarara62/capitalcom-mcp-server/releases/latest)
 and open it in Claude Desktop (Settings → Extensions also works). Fill in the
 form: API key, identifier and API password, the environment (`demo` or
@@ -97,14 +97,14 @@ unexpected update can't change tool behavior under you:
   "mcpServers": {
     "capitalcom": {
       "command": "uvx",
-      "args": ["capitalcom-mcp==0.9.1"],
+      "args": ["capitalcom-mcp==0.9.2rc1"],
       "env": { "CAP_ENV_FILE": "/Users/you/.config/capital-mcp/.env" }
     }
   }
 }
 ```
 
-The CLI form is `uvx capitalcom-mcp==0.9.1 run …`. Pin to a version you have
+The CLI form is `uvx capitalcom-mcp==0.9.2rc1 run …`. Pin to a version you have
 reviewed, and bump deliberately after reading the [CHANGELOG](CHANGELOG.md).
 `setup` generates this same entry, pinned to the version you have installed.
 
@@ -166,10 +166,10 @@ Cursor: paste this link into your browser's address bar; Cursor opens its
 install prompt.
 
 ```text
-cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC45LjEiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
+cursor://anysphere.cursor-deeplink/mcp/install?name=capitalcom&config=eyJjb21tYW5kIjoidXZ4IiwiYXJncyI6WyJjYXBpdGFsY29tLW1jcD09MC45LjJyYzEiLCJydW4iLCItLXRyYW5zcG9ydCIsInN0ZGlvIl19
 ```
 
-VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.9.1%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D).
+VS Code: [Add to VS Code](https://vscode.dev/redirect?url=vscode%3Amcp%2Finstall%3F%257B%2522name%2522%253A%2522capitalcom%2522%252C%2522type%2522%253A%2522stdio%2522%252C%2522command%2522%253A%2522uvx%2522%252C%2522args%2522%253A%255B%2522capitalcom-mcp%253D%253D0.9.2rc1%2522%252C%2522run%2522%252C%2522--transport%2522%252C%2522stdio%2522%255D%257D).
 
 The links add the (unofficial) server entry only, pinned to this release, and
 carry no credentials.
@@ -180,7 +180,7 @@ file `.vscode/mcp.json` of the folder you run it in. Use one or the other, not
 both.
 
 The snippets below are the manual form of the same entry. `setup` generates it
-pinned to the installed version (`capitalcom-mcp==0.9.1`), which is recommended
+pinned to the installed version (`capitalcom-mcp==0.9.2rc1`), which is recommended
 for real-money use (see [Pinning](#pinning-for-production--real-money-use)).
 Pasting `"CAP_ENV_FILE": "<path from init>"` keeps secrets out of the client
 file; or put `CAP_API_KEY`/`CAP_IDENTIFIER`/`CAP_API_PASSWORD` directly in `env`.
