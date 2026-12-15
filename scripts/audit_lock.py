@@ -98,6 +98,9 @@ def _pip_audit(
 def _findings(payload: dict) -> list[str]:
     lines = []
     for dep in payload.get("dependencies", []):
+        if "skip_reason" in dep:
+            label = f"{dep['name']} {dep['version']}" if "version" in dep else dep["name"]
+            lines.append(f"::warning::{label}: not audited ({dep['skip_reason']})")
         for vuln in dep.get("vulns", []):
             fixes = vuln.get("fix_versions") or []
             fixed = f"fixed in {', '.join(fixes)}" if fixes else "no fix yet"
@@ -123,7 +126,7 @@ def main(argv: list[str] | None = None) -> int:
         requirements = Path(tmp) / "requirements.txt"
         requirements.write_text(export, encoding="utf-8")
         if not report_all:
-            flags = [f for advisory in ignores for f in ("--ignore-vuln", advisory)]
+            flags = ["--strict", *(f for advisory in ignores for f in ("--ignore-vuln", advisory))]
             return _pip_audit(requirements, flags, capture=False).returncode
         done = _pip_audit(requirements, ["--format", "json"], capture=True)
 

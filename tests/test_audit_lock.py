@@ -161,3 +161,41 @@ def test_a_bad_ignore_file_is_one_line_on_stderr_and_exit_2(monkeypatch, tmp_pat
     err = capsys.readouterr().err
     assert "PYSEC-1 | no date" in err
     assert "Traceback" not in err
+
+
+def test_runtime_audit_is_strict_so_a_skipped_package_fails(monkeypatch, tmp_path):
+    calls = _use(monkeypatch, tmp_path, "", subprocess.CompletedProcess([], 0, "", ""))
+    al.main([])
+    assert "--strict" in calls[1]
+
+
+def test_report_all_is_not_strict(monkeypatch, tmp_path):
+    calls = _use(
+        monkeypatch, tmp_path, "", subprocess.CompletedProcess([], 0, '{"dependencies": []}', "")
+    )
+    al.main(["--report-all"])
+    assert "--strict" not in calls[1]
+
+
+def test_report_all_warns_about_a_package_it_could_not_audit(monkeypatch, tmp_path, capsys):
+    payload = {
+        "dependencies": [
+            {
+                "name": "ghost",
+                "skip_reason": "Dependency not found on PyPI and could not be audited: ghost (1.0)",
+            },
+            {
+                "name": "ruff",
+                "version": "0.1",
+                "vulns": [{"id": "PYSEC-1", "fix_versions": ["0.2"]}],
+            },
+        ]
+    }
+    _use(monkeypatch, tmp_path, "", subprocess.CompletedProcess([], 1, json.dumps(payload), ""))
+    assert al.main(["--report-all"]) == 0
+    out = capsys.readouterr().out.splitlines()
+    assert (
+        "::warning::ghost: not audited (Dependency not found on PyPI and could not be audited: ghost (1.0))"
+        in out
+    )
+    assert "::warning::ruff 0.1: PYSEC-1 (fixed in 0.2)" in out
