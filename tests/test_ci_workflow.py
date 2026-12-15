@@ -484,3 +484,17 @@ def test_dependabot_sources():
     uv = updates[("uv", "/")]
     assert uv["versioning-strategy"] == "lockfile-only"
     assert [group["patterns"] for group in uv["groups"].values()] == [["*"]]
+
+
+def test_bundle_packer_tree_holds_no_tmp_with_a_published_advisory():
+    # The packer's interactive prompt depends on external-editor, which asks for tmp ^0.0.33.
+    # Every tmp below 0.2.6 has a published advisory (GHSA-52f5-9888-hmc6, GHSA-ph9p-34f9-6g65).
+    # The override in ci/mcpb/package.json lifts it; a lock written without it goes back.
+    lock = json.loads((ROOT / "ci" / "mcpb" / "package-lock.json").read_text(encoding="utf-8"))
+    packages = lock["packages"]
+    assert "node_modules/@anthropic-ai/mcpb" in packages, "the lock no longer lists the packer"
+    for path, meta in packages.items():
+        if path.rsplit("node_modules/", 1)[-1] != "tmp":
+            continue
+        version = tuple(int(n) for n in re.match(r"(\d+)\.(\d+)\.(\d+)", meta["version"]).groups())
+        assert version >= (0, 2, 6), f"{path} is locked at {meta['version']}"
