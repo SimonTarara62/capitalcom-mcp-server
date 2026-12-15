@@ -113,6 +113,11 @@ these points.
   audited on every pull request. The SBOM lists what the lock pins. The wheel
   itself declares version ranges for its dependencies, not the lock; that is why
   the hash-pinned install of `requirements.txt` exists.
+- **One CI leg runs an old `uv` on purpose.** It starts the bundle with the
+  oldest `uv` the bundle supports (`ci/floor/uv.pin`), to show that it still
+  starts. That version has published security advisories. The leg has a
+  read-only token and no repository secrets, and installs only hash-pinned
+  packages.
 
 How to check these claims for a release you downloaded: see
 [Verifying a release](#verifying-a-release).

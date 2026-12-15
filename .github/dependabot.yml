@@ -13,7 +13,8 @@ updates:
       default-days: 7
     open-pull-requests-limit: 5
     labels: ["dependencies"]
-  # Hash-pinned tools CI installs (uv, the build backend). The uv floor in ci/floor stays put.
+  # Hash-pinned tools CI installs (uv, the build backend). The uv floor, ci/floor/uv.pin, is a
+  # test pin, not a manifest, so Dependabot does not raise it.
   - package-ecosystem: "pip"
     directory: "/ci"
     schedule:

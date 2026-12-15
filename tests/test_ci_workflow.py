@@ -330,7 +330,7 @@ def test_bundle_smoke_covers_three_systems_two_pythons_and_the_uv_floor():
     assert matrix["python"] == ["3.11", "3.14"]
     assert matrix["uv-requirements"] == ["ci/requirements-uv.txt"]
     assert matrix["include"] == [
-        {"os": "ubuntu-latest", "python": "3.11", "uv-requirements": "ci/floor/requirements.txt"}
+        {"os": "ubuntu-latest", "python": "3.11", "uv-requirements": "ci/floor/uv.pin"}
     ]
     run = run_text(job)
     assert "python -m zipfile -e" in run and '"bundle dir"' in run

@@ -178,7 +178,7 @@ jobs:
           # The oldest uv the bundle supports.
           - os: ubuntu-latest
             python: "3.11"
-            uv-requirements: ci/floor/requirements.txt
+            uv-requirements: ci/floor/uv.pin
     env:
       BUNDLE: ${{ needs.dist.outputs.bundle }}
       UV_REQUIREMENTS: ${{ matrix.uv-requirements }}

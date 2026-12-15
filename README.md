@@ -63,7 +63,10 @@ per day, order size, open positions); leave them empty to get the default for
 your environment (live stays strict: 20 orders, 3 positions, size 1.0). The bundle
 needs `uv` installed on your machine (Claude Desktop does not provide it; see the
 [official install page](https://docs.astral.sh/uv/getting-started/installation/)).
-From 0.9.2, the bundle needs `uv` 0.7.0 or newer. It carries the server code
+From 0.9.2, the bundle needs `uv` 0.7.0 or newer. 0.7.0 is the oldest version
+the bundle starts with; a current `uv` is recommended, because older versions
+have published security advisories. `uv self update` (or the installer you
+first used) updates it. The bundle carries the server code
 and a lock, so it installs exactly the tested versions, and it has signed
 provenance: see
 [Verifying a release](SECURITY.md#verifying-a-release).

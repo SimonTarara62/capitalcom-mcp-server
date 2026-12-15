@@ -12,8 +12,10 @@ DEV_TOOLS = {"pytest", "ruff", "mypy", "pip-audit", "twine"}
 CI_FILES = [
     "ci/requirements-uv.txt",
     "ci/requirements-build.txt",
-    "ci/floor/requirements.txt",
+    "ci/floor/uv.pin",
 ]
+UV_PIN = "ci/requirements-uv.txt"
+UV_FLOOR = "ci/floor/uv.pin"
 
 
 def _packages() -> dict[str, dict]:
@@ -76,6 +78,55 @@ def test_ci_requirement_files_are_hash_pinned(rel):
         )
 
 
-def test_uv_pins():
-    assert re.search(r"^uv==0\.11\.25\b", (ROOT / "ci/requirements-uv.txt").read_text(), re.M)
-    assert re.search(r"^uv==0\.7\.0\b", (ROOT / "ci/floor/requirements.txt").read_text(), re.M)
+def _uv_pin(text: str) -> tuple[int, ...]:
+    """The version of the one `uv==X.Y.Z` pin in a pin file; every continuation is a hash line."""
+    lines = [ln for ln in text.splitlines() if ln.strip() and not ln.lstrip().startswith("#")]
+    pins = [ln for ln in lines if not ln.startswith(" ")]
+    assert len(pins) == 1, pins
+    match = re.fullmatch(r"uv==(\d+)\.(\d+)\.(\d+) \\", pins[0])
+    assert match, pins[0]
+    hashes = lines[lines.index(pins[0]) + 1 :]
+    assert hashes, "no hash lines"
+    for n, line in enumerate(hashes):
+        tail = "" if n == len(hashes) - 1 else " \\"
+        assert re.fullmatch(r"    --hash=sha256:[0-9a-f]{64}" + re.escape(tail), line), line
+    return tuple(int(part) for part in match.groups())
+
+
+def _floor_is_not_above_pin(floor_text: str, pin_text: str) -> bool:
+    return _uv_pin(floor_text) <= _uv_pin(pin_text)
+
+
+def _read(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8")
+
+
+def test_pipeline_uv_is_one_hashed_pin():
+    _uv_pin(_read(UV_PIN))
+
+
+def test_uv_floor_is_one_hashed_pin_not_above_the_pipeline_uv():
+    assert _floor_is_not_above_pin(_read(UV_FLOOR), _read(UV_PIN))
+
+
+def test_the_floor_rule_compares_versions_and_refuses_a_swapped_pair():
+    low = "uv==0.7.0 \\\n    --hash=sha256:" + "a" * 64 + "\n"
+    high = "uv==0.13.13 \\\n    --hash=sha256:" + "b" * 64 + "\n"
+    assert _floor_is_not_above_pin(low, high)  # "0.7.0" > "0.13.13" as strings
+    assert not _floor_is_not_above_pin(high, low)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "uv==0.13.13\n",  # no hashes
+        "uv==0.13.13 \\\n    --hash=sha256:" + "a" * 64 + " \\\n    --index-url x\n",
+        "uv>=0.13 \\\n    --hash=sha256:" + "a" * 64 + "\n",
+        "uv==0.13.13 \\\n    --hash=sha256:" + "a" * 64 + "\nuv==0.7.0 \\\n    --hash=sha256:"
+        + "b" * 64
+        + "\n",
+    ],
+)
+def test_the_pin_rule_refuses_a_malformed_pin(text):
+    with pytest.raises(AssertionError):
+        _uv_pin(text)

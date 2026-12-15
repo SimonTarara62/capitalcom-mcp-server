@@ -29,7 +29,10 @@ make check          # ruff + mypy + pytest (offline; no network/credentials)
 
 For a reproducible install of exactly the locked versions, use
 `uv sync --locked --extra dev` instead of `make install`. After you change a
-dependency, run `make lock` and commit the changed `uv.lock`.
+dependency, run `make lock` and commit the changed `uv.lock`. CI's pinned `uv`
+(`ci/requirements-uv.txt`) is the reference for the lock: if your own `uv` writes
+the lock differently, install that one with
+`pip install --require-hashes -r ci/requirements-uv.txt` in a virtual environment.
 
 ## Running end-to-end tests (optional, demo only)
 

@@ -40,6 +40,8 @@ with `uv --version`. The bundle from 0.9.2 needs `uv` 0.7.0 or newer. On an olde
 does not start, because it installs with `--no-build`, and older versions refuse
 the bundle's own project under that flag. Run `uv self update` (or reinstall
 `uv` the way you first installed it), then quit and reopen Claude Desktop.
+0.7.0 is the oldest version the bundle from 0.9.2 starts with; a current `uv` is
+recommended, because older versions have published security advisories.
 
 ## "Daily order limit reached", "Size ... exceeds the limit", "Open position limit reached"
 

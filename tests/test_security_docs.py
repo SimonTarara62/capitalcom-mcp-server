@@ -222,7 +222,7 @@ def test_readme_hash_install_names_only_commands_that_check_hashes():
 
 
 def test_uv_floor_is_documented():
-    floor = re.search(r"^uv==([0-9.]+)", _read("ci/floor/requirements.txt"), re.M)
+    floor = re.search(r"^uv==([0-9.]+)", _read("ci/floor/uv.pin"), re.M)
     assert floor
     phrase = f"`uv` {floor.group(1)} or newer"
     for name in ("wiki/Bundle-Settings.md", "wiki/Troubleshooting-FAQ.md", "README.md"):

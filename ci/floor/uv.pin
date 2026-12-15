@@ -1,3 +1,9 @@
+# The oldest uv the install bundle supports. One CI leg (bundle smoke, build.yml) installs it
+# with pip install --require-hashes -r ci/floor/uv.pin to prove the bundle starts with it.
+# It is a test-matrix value, like an old Python version, not a dependency of the project.
+# This version has published security advisories. The file is not named requirements.txt on
+# purpose: that keeps it out of GitHub's dependency graph and away from Dependabot, which would
+# report it as a vulnerable dependency and try to raise it.
 uv==0.7.0 \
     --hash=sha256:1f48eeaeb46a5f81be873c1662c999e78ff267798ecea9dd48c7082e022048ec \
     --hash=sha256:21bd60811dd61616380c4cf5f3ef53b83f2e8300f81ea7a4bd1ec6485e3af0ca \
