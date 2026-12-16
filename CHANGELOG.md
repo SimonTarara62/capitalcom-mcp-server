@@ -6,6 +6,13 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed
+- **The release workflow refuses a release it cannot classify.** The jobs that
+  draft and publish the GitHub Release stop unless the build says "final" or
+  "candidate"; before, anything else was handled as one of the two. No release
+  was affected. `RELEASING.md` now says to open a draft pull request for a
+  candidate, because a pushed branch alone starts no CI.
+
 ### Security
 - **The tool that packs the Claude Desktop bundle no longer installs `tmp`
   0.0.33**, which has two published advisories (GHSA-52f5-9888-hmc6,

@@ -123,6 +123,12 @@ jobs:
       # SHA256SUMS is always uploaded last, in its own call: a draft that has it is complete.
       - name: Create the draft, or refresh an existing draft
         run: |
+          flags=()
+          case "$KIND" in
+            final) ;;
+            candidate) flags+=(--prerelease) ;;
+            *) echo "::error::unknown release kind '$KIND': no draft was created or changed"; exit 1 ;;
+          esac
           ls -l files
           others=()
           for file in files/*; do
@@ -151,10 +157,6 @@ jobs:
               gh release upload "$TAG" files/SHA256SUMS --clobber
             fi
           elif grep -q "release not found" "$RUNNER_TEMP/view.err"; then
-            flags=()
-            if [ "$KIND" = candidate ]; then
-              flags+=(--prerelease)
-            fi
             gh release create "$TAG" --draft --verify-tag --title "$TAG" \
               --notes-file meta/release-notes.md "${flags[@]}" "${others[@]}"
             gh release upload "$TAG" files/SHA256SUMS
@@ -196,12 +198,12 @@ jobs:
     steps:
       - name: Publish the draft
         run: |
-          if [ "$KIND" = final ]; then
-            gh release edit "$TAG" --draft=false --latest
-          else
+          case "$KIND" in
+            final) gh release edit "$TAG" --draft=false --latest ;;
             # A candidate never becomes the latest release.
-            gh release edit "$TAG" --draft=false --latest=false
-          fi
+            candidate) gh release edit "$TAG" --draft=false --latest=false ;;
+            *) echo "::error::unknown release kind '$KIND': the draft was not published"; exit 1 ;;
+          esac
 
   publish-mcp-registry:
     name: publish to the MCP Registry

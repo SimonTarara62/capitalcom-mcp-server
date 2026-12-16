@@ -244,3 +244,11 @@ def test_releasing_describes_the_tag_flow():
     for needle in ("git push origin vX.Y.Z", "Approve", "rc"):
         assert needle in text, needle
     assert "Publish a GitHub Release" not in text
+
+
+def test_releasing_opens_a_pull_request_before_it_waits_for_ci():
+    # ci.yml runs on pull requests and on pushes to main: a pushed release branch starts no CI.
+    text = _read("RELEASING.md")
+    candidate = text[text.index("## The release candidate"):text.index("## Release\n")]
+    waits = candidate.index("wait for CI")
+    assert "draft pull request" in candidate[:waits]

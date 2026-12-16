@@ -130,13 +130,13 @@ def test_draft_release_is_idempotent_and_refuses_a_published_release():
     assert "--json assets" in run
     assert "--pattern SHA256SUMS" in run and "cmp -s" in run
     assert "release not found" in run
-    # --clobber only on the incomplete-draft path; ::error:: on the published path and on
-    # the different-files path (and on an unexpected gh error).
+    # --clobber only on the incomplete-draft path; ::error:: for an unknown kind, on the published
+    # path and on the different-files path (and on an unexpected gh error).
     incomplete = run.index("incomplete draft")
     create = run.index("gh release create")
     assert all(incomplete < i < create for i in _positions(run, "--clobber"))
     assert len(_positions(run, "--clobber")) == 2
-    assert run.count("::error::") == 3
+    assert run.count("::error::") == 4
 
 
 def _positions(text: str, needle: str) -> list[int]:
@@ -231,7 +231,7 @@ case "$1 $2" in
       shift
     done
     cp "$STUB/draft-sums" "${dir:-.}/SHA256SUMS" ;;
-  "release create" | "release upload") ;;
+  "release create" | "release upload" | "release edit") ;;
   *) echo "stub: unexpected call: $*" >&2; exit 2 ;;
 esac
 """
@@ -374,3 +374,59 @@ def test_draft_step_fails_on_an_unexpected_gh_error(tmp_path):
     result, calls = _run_draft(tmp_path, "error")
     assert result.returncode != 0
     assert _writes(calls) == []
+
+
+def _run_publish(tmp_path: Path, kind: str):
+    stub, bin_dir = tmp_path / "stub", tmp_path / "bin"
+    for d in (stub, bin_dir):
+        d.mkdir()
+    (stub / "calls").write_text("", encoding="utf-8")
+    gh = bin_dir / "gh"
+    gh.write_text(STUB_GH, encoding="utf-8")
+    gh.chmod(0o755)
+    script = tmp_path / "step.sh"
+    steps = [s for s in JOBS["publish-release"]["steps"] if s.get("name") == "Publish the draft"]
+    assert len(steps) == 1
+    script.write_text(steps[0]["run"], encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "STUB": str(stub),
+        "TAG": TAG,
+        "KIND": kind,
+    }
+    result = subprocess.run(
+        ["bash", "--noprofile", "--norc", "-eo", "pipefail", str(script)],
+        cwd=tmp_path, env=env, capture_output=True, text=True, check=False,
+    )  # fmt: skip
+    return result, (stub / "calls").read_text(encoding="utf-8").splitlines()
+
+
+@windows
+@pytest.mark.parametrize(
+    ("kind", "flag"), [("final", "--latest"), ("candidate", "--latest=false")]
+)
+def test_publish_step_marks_only_a_final_release_as_latest(tmp_path, kind, flag):
+    result, calls = _run_publish(tmp_path, kind)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert calls == [f"release edit {TAG} --draft=false {flag}"]
+
+
+# A lost job output arrives as an empty KIND. It must stop the job, not pass as one of the kinds.
+@windows
+@pytest.mark.parametrize("kind", ["", "Final", "rc"])
+def test_publish_step_refuses_an_unknown_kind(tmp_path, kind):
+    result, calls = _run_publish(tmp_path, kind)
+    assert result.returncode != 0
+    assert "::error::" in result.stdout
+    assert calls == []
+
+
+@windows
+@pytest.mark.parametrize("state", ["none", "draft"])
+@pytest.mark.parametrize("kind", ["", "Final", "rc"])
+def test_draft_step_refuses_an_unknown_kind(tmp_path, state, kind):
+    result, calls = _run_draft(tmp_path, state, kind=kind)
+    assert result.returncode != 0
+    assert "::error::" in result.stdout
+    assert calls == []
