@@ -27,21 +27,29 @@ async def stream_until_all_tick(
     One stream must show them all: that proves one subscription delivers several
     markets. The demo feed is sometimes quiet for one market for several seconds,
     so a stream that misses one is repeated, `attempts` streams at most; then the
-    test fails and says what each stream saw. A stream that did not complete
-    fails at once.
+    test fails and says what each stream saw (the markets among the returned
+    ticks, and how many ticks the stream kept). Streams that missed a market
+    are printed when a later one passes, so a market that often goes missing
+    stays visible in the log. A stream that did not complete fails the test at
+    once, without another stream.
+
+    The tool returns the last 100 ticks. It is asked to keep one tick per market
+    and second, so a busy market cannot push the other one out of them.
     """
-    args = {"epics": epics, "duration_s": duration_s, "update_interval_s": 0.0}
-    seen_per_stream: list[list[str]] = []
+    args = {"epics": epics, "duration_s": duration_s, "update_interval_s": 1.0}
+    missed: list[tuple[list[str], int]] = []
     for _ in range(attempts):
         data = await call(client, "cap_stream_prices", args)
         assert data.get("status") == "completed", data
-        seen = {tick["epic"] for tick in data["ticks"]}
-        if seen == set(epics):
+        seen = {tick["epic"] for tick in data.get("ticks", [])}
+        if set(epics) <= seen:
+            if missed:
+                print(f"streams without a tick of every market before this one: {missed}")
             return data
-        seen_per_stream.append(sorted(seen))
+        missed.append((sorted(seen), data.get("ticks_received", 0)))
     raise AssertionError(
         f"expected ticks for {sorted(epics)} in one stream; {attempts} streams of "
-        f"{duration_s} s saw {seen_per_stream}"
+        f"{duration_s} s saw {missed}"
     )
 
 
