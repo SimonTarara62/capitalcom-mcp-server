@@ -105,7 +105,7 @@ HOW TO TRADE — ALWAYS TWO PHASES, NEVER SKIP THE PREVIEW
    confirmation could not be read, confirmation.error says why. An execute error
    that says the order may have been sent: check those two lists first. Never
    blindly re-run an execute/close/cancel on TIMEOUT (there is no broker
-   idempotency key). A refusal before sending (rate limit, bad input) sent nothing.
+   idempotency key). A 429 or 4xx on the request itself, or bad input, sent nothing.
 
 SAFETY (enforced server-side by the SDK risk engine — do not try to bypass)
 - Trading is OFF unless CAP_ALLOW_TRADING=true AND the EPIC is in

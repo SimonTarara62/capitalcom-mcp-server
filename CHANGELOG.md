@@ -29,15 +29,14 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Close, cancel, amend and watchlist changes now say the right thing once.**
   A timeout, dropped connection or HTTP 5xx ends with "The request may already
   have been processed; check cap_trade_positions_list and cap_trade_orders_list
-  before repeating it." A rate-limited request (429) says nothing was sent
-  again, where it used to say it may have been processed. An execute error
+  before repeating it." A rate-limited close, cancel or amend (429) says
+  nothing was sent again, where it used to say it may have been processed. An execute error
   says once whether the order may have been sent.
 
 ### Security
 - **With `capitalcom-cli` 0.8.1, an identifier that contained path characters
   could make a tool call a different broker endpoint than its own**, including
-  with trading switched off (for example a watchlist delete reaching a
-  position). This is fixed in `capitalcom-cli` 0.8.2, which this version
+  with trading switched off. This is fixed in `capitalcom-cli` 0.8.2, which this version
   requires. If you installed with pip or uvx, update `capitalcom-cli` to 0.8.2
   to get the fix, even on 0.9.2; the Claude Desktop bundle gets it with this
   release.
