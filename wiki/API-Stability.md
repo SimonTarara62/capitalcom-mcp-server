@@ -106,7 +106,7 @@ Tool titles and annotations (read-only, destructive, idempotent and open-world h
 Version stability is a promise about *major* versions — a `1.x` release can
 still add tools between `1.0` and `1.4`. To pin against **any** change at
 all, including additive ones, pin the exact package version in your client
-config (`capitalcom-mcp==0.9.2`) — see [[Client Setup]].
+config (`capitalcom-mcp==0.9.3rc1`) — see [[Client Setup]].
 
 ## See also
 

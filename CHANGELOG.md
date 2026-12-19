@@ -6,6 +6,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-19
+
 ### Changed
 - **Requires `capitalcom-cli` 0.8.2** (`>=0.8.2,<0.9`). What you see: an order
   whose confirmation could not be read is now returned as a result with its
@@ -660,7 +662,8 @@ change: where the server looks for credentials (see Fixed).
   full end-to-end test suite driving every tool against the demo API, and PyPI
   Trusted Publishing.
 
-[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/SimonTarara62/capitalcom-mcp-server/compare/v0.8.1...v0.9.0
