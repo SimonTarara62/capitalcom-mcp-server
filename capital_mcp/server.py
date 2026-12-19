@@ -1414,9 +1414,11 @@ async def _execute_marked(call: Any, preview_id: str) -> Any:
     the order may have been sent. See `_was_sent` for the full rule. PREVIEW_ALREADY_USED
     never gets a sentence.
 
-    Today's order count is read before and after the call: with CAP_PREVIEW_REUSE=allow (no
-    claim is recorded) a count that rose is the evidence that the order was counted and the
-    count not undone, so the SDK did not judge the failure a certain refusal.
+    The SDK's order day and its count are read before and after the call: with
+    CAP_PREVIEW_REUSE=allow (no claim is recorded) a count that rose on the same day is the
+    evidence that the order was counted and the count not undone, so the SDK did not judge the
+    failure a certain refusal; a day that changed meanwhile (00:00 UTC) counts as that evidence
+    too, since the count of another day says nothing.
 
     An exception that is not an SDK error becomes INTERNAL_ERROR with the sentence, unless the
     order was certainly not sent; then it propagates unchanged. Cancellation is never caught.
@@ -1437,23 +1439,31 @@ async def _execute_marked(call: Any, preview_id: str) -> Any:
         raise error from exc
 
 
-def _order_count() -> int | None:
-    """Today's order count from the SDK's state; None when it cannot be read."""
+def _order_count() -> tuple[str, int] | None:
+    """The SDK's order day now and its order count; None when the count cannot be read."""
     from capital_cli.core.risk import order_day
 
+    day = order_day()
     try:
-        count = _risk_engine().state.get_order_count(order_day())
+        count = _risk_engine().state.get_order_count(day)
     except Exception:  # noqa: BLE001 - an unreadable count gives no evidence
         return None
-    return count if isinstance(count, int) and not isinstance(count, bool) else None
+    return (day, count) if isinstance(count, int) and not isinstance(count, bool) else None
 
 
-def _counted(before: int | None) -> bool:
-    """True when today's order count is readable now and higher than `before` (readable too)."""
+def _counted(before: tuple[str, int] | None) -> bool:
+    """True when the order may have been counted since `before` (day and count, read before the
+    call): the count is readable now and higher on the same day, or the order day has changed
+    since (around 00:00 UTC the count is no evidence that nothing was sent). An unreadable count
+    before or after gives no evidence: False."""
     if before is None:
         return False
     after = _order_count()
-    return after is not None and after > before
+    if after is None:
+        return False
+    if after[0] != before[0]:
+        return True
+    return after[1] > before[1]
 
 
 async def _trading_request(call: Any) -> Any:
@@ -1497,8 +1507,8 @@ def _was_sent(
     processed" sentence is "maybe"; a refusal the broker certainly did not take (the SDK's
     `order_definitely_not_accepted`, or a pre-send code) is not sent; with
     CAP_PREVIEW_REUSE=allow (no claim recorded) a non-SDK exception is "maybe", an SDK error
-    after which today's order count had risen (`counted`: the order was counted and the count
-    not undone) is "maybe", and any other SDK error not sent (the SDK counts the order right
+    after which the order count had risen on the same day, or the order day had changed
+    (`counted`, see `_counted`), is "maybe", and any other SDK error not sent (the SDK counts the order right
     before the POST, so an error without a raised count came before it); in block mode the
     stored preview tells.
     """

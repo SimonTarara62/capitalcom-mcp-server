@@ -708,3 +708,78 @@ async def test_allow_mode_only_a_readable_count_that_rose_is_evidence(
     with pytest.raises(UpstreamError) as exc:
         await _execute_marked(counted_then_failed, pid)
     assert getattr(exc.value, _SENT_MARK, False) == ("maybe" if readable else False)
+
+
+# --- allow mode across 00:00 UTC: the count of another day is no evidence ----------------
+
+
+class _Clock:
+    """The SDK's order day, moved to the next day by the fake broker mid-execute."""
+
+    def __init__(self, monkeypatch):
+        from capital_cli.core import risk
+
+        self.day = "2026-12-19"
+        monkeypatch.setattr(risk, "order_day", lambda: self.day)
+        monkeypatch.setattr(trading, "order_day", lambda: self.day)
+
+    def next_day_then(self, answer):
+        """A route answer that moves the day to the next one, then gives `answer`."""
+
+        def route(request):
+            self.day = "2026-12-20"
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        return route
+
+
+class _CallableBroker(_Broker):
+    def handler(self, request):
+        answer = self.routes[f"{request.method} {request.url.path}"]
+        if callable(answer) and not isinstance(answer, httpx.Response):
+            self.calls.append(f"{request.method} {request.url.path}")
+            return answer(request)
+        return super().handler(request)
+
+
+@pytest.mark.parametrize("counted_on", ["old_day", "new_day"])
+async def test_allow_mode_an_error_across_midnight_says_may_have_been_sent(
+    client, fake_app, allow_engine, monkeypatch, counted_on
+):
+    clock = _Clock(monkeypatch)
+    allow_engine.state.increment_order_count(clock.day, by=3)  # earlier orders that day
+    broker = _CallableBroker()
+    refused = httpx.ConnectError("refused")
+    if counted_on == "old_day":  # counted before 00:00, the POST fails after it
+        broker.routes["POST /positions"] = clock.next_day_then(refused)
+    else:  # 00:00 passes before the SDK counts: it counts on the new day
+        broker.routes["GET /positions"] = clock.next_day_then(
+            httpx.Response(200, json={"positions": []})
+        )
+        broker.routes["POST /positions"] = refused
+    _wire(monkeypatch, fake_app, allow_engine, broker)
+    pid = _store(allow_engine, False)
+    text = await _execute(client, False, pid)
+    assert text.startswith("UPSTREAM_ERROR: ")
+    assert text.endswith(MAYBE_SENT) and text.count(MAYBE_SENT) == 1
+    assert broker.count("POST /positions") == 1
+
+
+@pytest.mark.parametrize(
+    "answer",
+    [_429(), httpx.Response(400, json={"errorCode": "error.invalid.size"})],
+    ids=["429", "400"],
+)
+async def test_allow_mode_a_certain_refusal_across_midnight_gets_no_sentence(
+    client, fake_app, allow_engine, monkeypatch, answer
+):
+    clock = _Clock(monkeypatch)
+    broker = _CallableBroker()
+    broker.routes["POST /positions"] = clock.next_day_then(answer)
+    _wire(monkeypatch, fake_app, allow_engine, broker)
+    pid = _store(allow_engine, False)
+    text = await _execute(client, False, pid)
+    assert MAYBE_SENT not in text and SENT not in text
+    assert broker.count("POST /positions") == 1
