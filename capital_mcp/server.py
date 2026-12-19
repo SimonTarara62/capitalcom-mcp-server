@@ -100,9 +100,13 @@ HOW TO TRADE — ALWAYS TWO PHASES, NEVER SKIP THE PREVIEW
 4. CONFIRM: execute/close/cancel can wait for confirmation (wait_for_confirm).
    To poll separately use cap_trade_confirm_get (one-shot) or
    cap_trade_confirm_wait (until ACCEPTED/REJECTED). A {"status":"TIMEOUT"}
-   result is AMBIGUOUS — the order may have landed; reconcile with
-   cap_trade_positions_list / cap_trade_orders_list before retrying. Never blindly
-   re-run an execute/close/cancel on TIMEOUT (there is no broker idempotency key).
+   result means the request was sent and its outcome is unknown; reconcile with
+   cap_trade_positions_list / cap_trade_orders_list before retrying. If the
+   confirmation could not be read, confirmation.error says why. An execute error
+   that says the order may have been sent: check those two lists first. Never
+   blindly re-run an execute/close/cancel on TIMEOUT (there is no broker
+   idempotency key). A 429 or 4xx on the request itself, or bad input, was
+   refused and changed nothing.
 
 SAFETY (enforced server-side by the SDK risk engine — do not try to bypass)
 - Trading is OFF unless CAP_ALLOW_TRADING=true AND the EPIC is in
@@ -169,8 +173,8 @@ _ORDER_SENT_SENTENCE = (
     "The order was sent before this error. Do not send it again; check "
     "cap_trade_positions_list and cap_trade_orders_list."
 )
-# For close/cancel/amend, where a rate limit may have refused the request or only its
-# confirmation poll: the server cannot tell which.
+# For close/cancel/amend whose request got no clear answer (the SDK's error carried its "may
+# have processed" sentence): this one names the tools that show the outcome.
 _MAY_BE_PROCESSED_SENTENCE = (
     "The request may already have been processed; check cap_trade_positions_list and "
     "cap_trade_orders_list before repeating it."
@@ -180,8 +184,14 @@ _ORDER_MAYBE_SENT_SENTENCE = (
     "The order may have been sent before this error. Do not send it again before checking "
     "cap_trade_positions_list and cap_trade_orders_list."
 )
+# The SDK's closing sentence on a request that changes something and got no clear answer
+# (timeout, dropped connection, HTTP 5xx). Execute, close, cancel and amend say the server's own
+# sentence instead; every other tool keeps this one, said once, at the end of the text.
+_SDK_MAY_BE_PROCESSED = (
+    "The broker may have processed this request: check the current state before repeating it."
+)
 _SENT_MARK = "mcp_order_sent"  # True: proven by a consumed preview; "maybe": cannot be known
-_AMBIGUOUS_MARK = "mcp_request_may_be_processed"
+_TRADING_MARK = "mcp_trading_request"  # set on SDK errors of close, cancel and amend
 
 
 def _check_scan(check: Any, message: Any) -> str:
@@ -200,15 +210,34 @@ def _error_message(exc: BaseException) -> str:
 
 
 def _sdk_error_message(exc: BaseException) -> str:
+    """The client text of `exc`, ending with the one closing sentence that fits.
+
+    In order: an execute error marked sent or maybe sent ends with the order sentence; an error
+    that carried the SDK's "may have processed" sentence ends with this server's sentence on
+    close, cancel and amend, and with the SDK's own sentence on every other tool (also when the
+    code is RATE_LIMITED); a RATE_LIMITED error without it says nothing was sent again.
+    """
     # The appended sentences come after _sdk_text, so they are never scanned for a hint.
     text = _sdk_text(exc)
     sent = getattr(exc, _SENT_MARK, False)
     if sent:
         return _append(text, _ORDER_SENT_SENTENCE if sent is True else _ORDER_MAYBE_SENT_SENTENCE)
-    if isinstance(exc, CapitalCLIError) and exc.code == ErrorCode.RATE_LIMITED:
-        processed = getattr(exc, _AMBIGUOUS_MARK, False)
-        return _append(text, _MAY_BE_PROCESSED_SENTENCE if processed else _RATE_LIMITED_SENTENCE)
+    if isinstance(exc, CapitalCLIError):
+        if _strip_sdk_may_be_processed(exc.message)[1]:
+            # A request that changes something got no clear answer.
+            trading = getattr(exc, _TRADING_MARK, False)
+            return _append(text, _MAY_BE_PROCESSED_SENTENCE if trading else _SDK_MAY_BE_PROCESSED)
+        if exc.code == ErrorCode.RATE_LIMITED:
+            return _append(text, _RATE_LIMITED_SENTENCE)
     return text
+
+
+def _strip_sdk_may_be_processed(text: str) -> tuple[str, bool]:
+    """`text` without the SDK's closing "may have processed" sentence, and whether it was there."""
+    stripped = text.rstrip()
+    if not stripped.endswith(_SDK_MAY_BE_PROCESSED):
+        return text, False
+    return stripped[: -len(_SDK_MAY_BE_PROCESSED)].rstrip(), True
 
 
 def _append(text: str, sentence: str) -> str:
@@ -230,8 +259,12 @@ def _rate_limited_text(message: str) -> str:
 
 
 def _sdk_text(exc: BaseException) -> str:
+    """The SDK's text for `exc` without its closing "may have processed" sentence: the caller
+    (`_sdk_error_message`) appends the sentence that fits, the SDK's own one included, so it is
+    said once, at the end, and never sits before a setting hint."""
     if not isinstance(exc, CapitalCLIError):
         return str(exc)
+    message = _strip_sdk_may_be_processed(exc.message)[0]
     if exc.code == ErrorCode.PREVIEW_CHECKS_FAILED:
         failed = exc.details.get("failed_checks") if isinstance(exc.details, dict) else None
         scan = " ".join(
@@ -239,14 +272,14 @@ def _sdk_text(exc: BaseException) -> str:
             for f in failed or []
             if isinstance(f, dict)
         )
-        return _hinted(exc.message, scan=scan)
+        return _hinted(message, scan=scan)
     if exc.code == ErrorCode.EPIC_NOT_ALLOWED:
-        return _hinted(exc.message, scan="CAP_ALLOWED_EPICS")
+        return _hinted(message, scan="CAP_ALLOWED_EPICS")
     if exc.code in _HINTED_CODES:
-        return _hinted(exc.message)
+        return _hinted(message)
     if exc.code == ErrorCode.RATE_LIMITED:
-        return _rate_limited_text(exc.message)
-    return exc.message
+        return _rate_limited_text(message)
+    return message
 
 
 def _error_code(exc: BaseException) -> str:
@@ -1372,33 +1405,75 @@ def _stored_preview(preview_id: str) -> Any:
 async def _execute_marked(call: Any, preview_id: str) -> Any:
     """Run an SDK execute; an error that may have come after the order was sent says so.
 
-    The SDK claims the preview right before the order POST and releases the claim only when
-    the broker certainly did not take the order; it stores the deal reference only after the
-    POST succeeded. So a free preview that is claimed with a deal reference afterwards means
-    the broker accepted the order (the error came from the confirmation poll): the message says
-    it was sent. Claimed without a deal reference means the POST failed ambiguously (timeout,
-    network, 5xx): it "may have been sent". Where the preview cannot tell (not readable before
-    the call) an upstream or session error is also "may have been sent"; with
-    CAP_PREVIEW_REUSE=allow (no claim recorded) every error except a known pre-send refusal
-    is. PREVIEW_ALREADY_USED never gets a sentence.
+    Right before the order POST the SDK counts the order (and, in block mode, claims the
+    preview); it undoes both only when the broker certainly did not take the order, and it
+    stores the deal reference once the POST is answered. An order whose answer or confirmation
+    could not be read is a result (confirmation TIMEOUT), not an error. A POST without a clear
+    answer (timeout, dropped connection, HTTP 5xx) raises UPSTREAM_ERROR ending with the SDK's
+    "may have processed" sentence: the message then says, once and in this server's words, that
+    the order may have been sent. See `_was_sent` for the full rule. PREVIEW_ALREADY_USED
+    never gets a sentence.
 
-    An exception that is not an SDK error (a raw network error or a non-JSON body on the POST)
-    becomes INTERNAL_ERROR with the sentence, unless the order was certainly not sent; then it
-    propagates unchanged. Cancellation is never caught.
+    The SDK's order day and its count are read before and after the call: with
+    CAP_PREVIEW_REUSE=allow (no claim is recorded) a count that rose on the same day is the
+    evidence that the order was counted and the count not undone, so the SDK did not judge the
+    failure a certain refusal; a day that changed meanwhile (00:00 UTC) counts as that evidence
+    too, since the count of another day says nothing.
+
+    An exception that is not an SDK error becomes INTERNAL_ERROR with the sentence, unless the
+    order was certainly not sent; then it propagates unchanged. Cancellation is never caught.
     """
     before = _stored_preview(preview_id)
+    count_before = _order_count()
     try:
         return await call()
     except CapitalCLIError as exc:
-        if sent := _was_sent(exc, preview_id, before):
+        if sent := _was_sent(exc, preview_id, before, counted=_counted(count_before)):
             setattr(exc, _SENT_MARK, sent)
         raise
     except Exception as exc:
-        if not (sent := _was_sent(exc, preview_id, before)):
+        if not (sent := _was_sent(exc, preview_id, before, counted=_counted(count_before))):
             raise
         error = CapitalCLIError(ErrorCode.INTERNAL_ERROR, str(exc) or type(exc).__name__)
         setattr(error, _SENT_MARK, sent)
         raise error from exc
+
+
+def _order_count() -> tuple[str, int] | None:
+    """The SDK's order day now and its order count; None when the count cannot be read."""
+    from capital_cli.core.risk import order_day
+
+    day = order_day()
+    try:
+        count = _risk_engine().state.get_order_count(day)
+    except Exception:  # noqa: BLE001 - an unreadable count gives no evidence
+        return None
+    return (day, count) if isinstance(count, int) and not isinstance(count, bool) else None
+
+
+def _counted(before: tuple[str, int] | None) -> bool:
+    """True when the order may have been counted since `before` (day and count, read before the
+    call): the count is readable now and higher on the same day, or the order day has changed
+    since (around 00:00 UTC the count is no evidence that nothing was sent). An unreadable count
+    before or after gives no evidence: False."""
+    if before is None:
+        return False
+    after = _order_count()
+    if after is None:
+        return False
+    if after[0] != before[0]:
+        return True
+    return after[1] > before[1]
+
+
+async def _trading_request(call: Any) -> Any:
+    """Run a close/cancel/amend; an SDK error is marked as a trading request (see
+    `_sdk_error_message`: its "may have processed" sentence names the trading list tools)."""
+    try:
+        return await call()
+    except CapitalCLIError as exc:
+        setattr(exc, _TRADING_MARK, True)
+        raise
 
 
 # Refusals the SDK raises before the order POST (never after it), from the frozen code list.
@@ -1423,18 +1498,35 @@ def _preview_reuse_allowed() -> bool:
         return False
 
 
-def _was_sent(exc: Exception, preview_id: str, before: Any) -> bool | str:
-    """True: the broker accepted the order; "maybe": it may have; False: not sent / unknown."""
+def _was_sent(
+    exc: Exception, preview_id: str, before: Any, *, counted: bool = False
+) -> bool | str:
+    """True: the broker accepted the order; "maybe": it may have; False: not sent / unknown.
+
+    In order: PREVIEW_ALREADY_USED is never "sent"; an SDK error carrying the SDK's "may have
+    processed" sentence is "maybe"; a refusal the broker certainly did not take (the SDK's
+    `order_definitely_not_accepted`, or a pre-send code) is not sent; with
+    CAP_PREVIEW_REUSE=allow (no claim recorded) a non-SDK exception is "maybe", an SDK error
+    after which the order count had risen on the same day, or the order day had changed
+    (`counted`, see `_counted`), is "maybe", and any other SDK error not sent (the SDK counts the order right
+    before the POST, so an error without a raised count came before it); in block mode the
+    stored preview tells.
+    """
     from capital_cli.core.errors import SessionError, UpstreamError
+    from capital_cli.core.risk import order_definitely_not_accepted
 
     code = _error_code(exc)
     if code == ErrorCode.PREVIEW_ALREADY_USED:
         return False
+    sdk = isinstance(exc, CapitalCLIError)
+    if isinstance(exc, CapitalCLIError) and _strip_sdk_may_be_processed(exc.message)[1]:
+        return "maybe"
+    if order_definitely_not_accepted(exc) or code in _PRE_SEND_CODES:
+        return False
     if _preview_reuse_allowed():
         # No claim tells: before the stored-preview rules, since a preview claimed under block
         # is sent again under allow (after a restart with the other setting).
-        return False if code in _PRE_SEND_CODES else "maybe"
-    sdk = isinstance(exc, CapitalCLIError)
+        return "maybe" if not sdk or counted else False
     transport = "maybe" if not sdk or isinstance(exc, UpstreamError | SessionError) else False
     if before is None:
         return transport
@@ -1448,22 +1540,15 @@ def _was_sent(exc: Exception, preview_id: str, before: Any) -> bool | str:
     return True if after.deal_reference else "maybe"
 
 
-async def _ambiguous(call: Any) -> Any:
-    """Run a close/cancel/amend; an SDK error is marked as possibly processed by the broker."""
-    try:
-        return await call()
-    except CapitalCLIError as exc:
-        setattr(exc, _AMBIGUOUS_MARK, True)
-        raise
-
-
 def _execute_lock() -> asyncio.Lock:
     """The one lock that serialises executes in this process, made for the running loop.
 
-    The SDK counts an order only after its network calls, so two executes re-checked side by
-    side would both see room under the daily limit. Holding this lock across the re-check and
-    the SDK execute (through the confirmation wait) makes them run one at a time. Positions and
-    working orders share it. Separate server processes are not coordinated.
+    The SDK counts an order (and claims its preview) right before the order POST, after its own
+    reads, so two executes re-checked side by side by this server would both see room under the
+    daily limit. Holding this lock across the server's re-check and the SDK execute (through
+    the confirmation wait) keeps the re-check and the SDK's count together and makes executes
+    run one at a time. Positions and working orders share it. Separate server processes are not
+    coordinated.
     """
     global _EXECUTE_LOCK
     loop = asyncio.get_running_loop()
@@ -1482,12 +1567,13 @@ async def cap_trade_execute_position(
     timeout_s: ConfirmTimeout = 15.0,
 ) -> dict[str, Any]:
     """Step 2: place a real market order from a passing cap_trade_preview_position preview.
-    Needs confirm=true, trading on, room under the open-position limit. Daily and size limits
-    and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once by
-    default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
-    TIMEOUT is ambiguous: check cap_trade_positions_list. An error saying the order was or may
-    have been sent: do not send it again; check positions and orders. Other errors: not placed.
-    Returns dealReference, confirmation, account, position_deal_id."""
+    Needs confirm=true, trading on, open-position room. Daily and size limits and allowlist
+    are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once by default.
+    PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
+    TIMEOUT is ambiguous (was sent; confirmation.error says why): check
+    cap_trade_positions_list. An error saying it may have been sent: do not send it again;
+    check the lists. Other errors: not placed. Returns dealReference, confirmation, account,
+    position_deal_id."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():
@@ -1514,11 +1600,12 @@ async def cap_trade_execute_working_order(
 ) -> dict[str, Any]:
     """Step 2: place a real working order (LIMIT/STOP) from a passing
     cap_trade_preview_working_order preview. Needs confirm=true and trading on. Daily and size
-    limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once
-    by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-    account. TIMEOUT is ambiguous: check cap_trade_orders_list. An error saying the order was
-    or may have been sent: do not send it again; check positions and orders. Other errors: not
-    placed (preview usable). Returns dealReference, confirmation and the account marker."""
+    limits and allowlist are checked again. A preview runs once by default.
+    PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
+    TIMEOUT is ambiguous (order was sent; confirmation.error says why): check
+    cap_trade_orders_list. An error saying it may have been sent: do not send it again; check
+    the lists. Other errors: not placed (preview usable). Returns dealReference, confirmation,
+    account marker."""
     app = get_app()
     await app.session.ensure_logged_in()
     async with _execute_lock():
@@ -1542,11 +1629,12 @@ async def cap_trade_positions_close(
     """Close a whole open position at market on the configured account: a real trade. Needs
     confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
     applied, so any open position can be closed. To remove a pending order that has not
-    triggered, use cap_trade_orders_cancel. A TIMEOUT confirmation is ambiguous: check
-    cap_trade_positions_list before retrying. The result names the account (demo/live)."""
+    triggered, use cap_trade_orders_cancel. A TIMEOUT confirmation means the request was sent
+    (confirmation.error says why it could not be read): check cap_trade_positions_list before
+    retrying. The result names the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    result = await _ambiguous(
+    result = await _trading_request(
         lambda: app.trading.close_position(
             deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
         )
@@ -1564,11 +1652,11 @@ async def cap_trade_orders_cancel(
     """Cancel a real working order that has not triggered yet, on the configured account. Needs
     confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
     applied. To exit an open position, use cap_trade_positions_close instead. A TIMEOUT
-    confirmation is ambiguous: check cap_trade_orders_list before retrying. The result names
-    the account (demo/live)."""
+    confirmation means the request was sent (confirmation.error says why it could not be read):
+    check cap_trade_orders_list before retrying. The result names the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    result = await _ambiguous(
+    result = await _trading_request(
         lambda: app.trading.cancel_order(
             deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
         )
@@ -1667,7 +1755,7 @@ async def cap_trade_positions_amend(
         body["guaranteedStop"] = guaranteed_stop
     if trailing_stop is not None:
         body["trailingStop"] = trailing_stop
-    result = await _ambiguous(
+    result = await _trading_request(
         lambda: app.trading.amend_position(
             deal_id,
             body=body,
@@ -1799,7 +1887,7 @@ async def cap_trade_orders_amend(
     await _refuse_dropped_order_distances(
         app, deal_id, body=body, confirm=confirm, remove_stop=remove_stop, remove_profit=remove_profit
     )
-    result = await _ambiguous(
+    result = await _trading_request(
         lambda: app.trading.amend_order(
             deal_id,
             body=body,

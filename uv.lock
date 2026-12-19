@@ -241,7 +241,7 @@ wheels = [
 
 [[package]]
 name = "capitalcom-cli"
-version = "0.8.1"
+version = "0.8.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "click" },
@@ -253,9 +253,9 @@ dependencies = [
     { name = "typer" },
     { name = "websockets" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b2/25/ef609b8baa8dd2136027d5680da6d051c7879f15b393d4d202e7ba54e9f1/capitalcom_cli-0.8.1.tar.gz", hash = "sha256:14cbac1e41babc772d4ff8072d9ee1fb4af6597fcb6a1ac041114c6e688fb622", size = 139125, upload-time = "2026-12-13T05:53:47.595Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/81/7f/9ac30cd38647d109bfbef094cd616aa2f257e4027dab7a9450058251012a/capitalcom_cli-0.8.2.tar.gz", hash = "sha256:fdf6b3fe2201309e90bf416fb77d9c1398923738e0bf4c34343c731d8adccb9c", size = 167014, upload-time = "2026-12-19T14:02:10.781Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/7e/a4/f89562d9b74dac7d63f402254a9e5325fcf27c915af0c001686bacd47892/capitalcom_cli-0.8.1-py3-none-any.whl", hash = "sha256:445854201086b660d8b8624eddb10eb6b526dfc093cd3eabf2d338771a990b29", size = 97862, upload-time = "2026-12-13T05:53:46.365Z" },
+    { url = "https://files.pythonhosted.org/packages/c4/46/dfdb7a82ad7538f33b5586a27628a22ff2a2799df723f721bde3396bacb2/capitalcom_cli-0.8.2-py3-none-any.whl", hash = "sha256:9b6934e81477f4f87b7fe6d5892dc8316d84f63d85601b697a808e1ea38b3afd", size = 105179, upload-time = "2026-12-19T14:02:09.369Z" },
 ]
 
 [[package]]
@@ -289,7 +289,7 @@ release = [
 [package.metadata]
 requires-dist = [
     { name = "build", marker = "extra == 'dev'", specifier = ">=1.2.0" },
-    { name = "capitalcom-cli", specifier = ">=0.8.1,<0.9" },
+    { name = "capitalcom-cli", specifier = ">=0.8.2,<0.9" },
     { name = "fastmcp", specifier = ">=4.2,<5" },
     { name = "mypy", marker = "extra == 'dev'", specifier = ">=1.9.0" },
     { name = "pydantic", specifier = ">=2.0" },

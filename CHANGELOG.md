@@ -7,13 +7,48 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ## [Unreleased]
 
 ### Changed
+- **Requires `capitalcom-cli` 0.8.2** (`>=0.8.2,<0.9`). What you see: an order
+  whose confirmation could not be read is now returned as a result with its
+  `dealReference` and a `TIMEOUT` confirmation (with `confirmation.error` when
+  the cause is known), no longer as an error; if the answer to the order itself
+  could not be read, the result has no `dealReference`. The daily limit counts
+  an order right before it is sent, so a failed order counts unless the broker
+  certainly refused it. Demo and live keep their own saved login and selected
+  account; the first start after the update logs in again, and an older
+  install that shares the state file keeps its own login. Malformed
+  identifiers (empty, `.` or `..`, with a slash, backslash, percent sign or
+  invisible character, or longer than 1000 characters) are refused with
+  `INVALID_REQUEST` before anything is sent.
 - **The release workflow refuses a release it cannot classify.** The jobs that
   draft and publish the GitHub Release stop unless the build says "final" or
   "candidate"; before, anything else was handled as one of the two. No release
   was affected. `RELEASING.md` now says to open a draft pull request for a
   candidate, because a pushed branch alone starts no CI.
+- **A dropped connection on a request that changes something is now
+  `UPSTREAM_ERROR`** (on an execute it was `INTERNAL_ERROR`).
+
+### Fixed
+- **Close, cancel, amend and the other changing tools now say the right thing
+  once.** On close, cancel and amend a timeout, dropped connection or HTTP 5xx
+  ends with "The request may already have been processed; check
+  cap_trade_positions_list and cap_trade_orders_list before repeating it."
+  Watchlist, preference and demo top-up changes keep the SDK's own sentence
+  ("The broker may have processed this request: check the current state
+  before repeating it."), said once. A rate-limited close, cancel or amend
+  (429) says nothing was sent again, where it used to say it may have been
+  processed. An execute error says once whether the order may have been sent.
 
 ### Security
+- **Before `capitalcom-cli` 0.8.2, an identifier that contained path characters
+  could make a tool call a different broker endpoint than its own**, including
+  with trading switched off. This is fixed in `capitalcom-cli` 0.8.2, which this version
+  requires. If you installed with pip or uvx, update `capitalcom-cli` to 0.8.2
+  to get the fix, even on 0.9.2; the Claude Desktop bundle gets it with this
+  release.
+- **A changing request can no longer land on another account** when the
+  account is switched at the same moment: close, cancel, amend, watchlist and
+  preference changes are refused with `PREVIEW_ACCOUNT_MISMATCH`, as execute
+  already was.
 - **The tool that packs the Claude Desktop bundle no longer installs `tmp`
   0.0.33**, which has two published advisories (GHSA-52f5-9888-hmc6,
   GHSA-ph9p-34f9-6g65). An override in `ci/mcpb/package.json` lifts it to a

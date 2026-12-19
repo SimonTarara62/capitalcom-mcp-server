@@ -18,7 +18,10 @@ Windsurf · ChatGPT — any MCP client.
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache_2.0-blue.svg)](LICENSE)
 [![MCP Registry](https://img.shields.io/badge/MCP%20Registry-listed-0098FF)](https://registry.modelcontextprotocol.io/?search=io.github.SimonTarara62/capitalcom-mcp-server)
 [![Glama quality score](https://glama.ai/mcp/servers/SimonTarara62/capitalcom-mcp-server/badges/score.svg)](https://glama.ai/mcp/servers/SimonTarara62/capitalcom-mcp-server)
+[![VerifyMCP score](https://verifymcp.io/badge/simontarara62-capitalcom-mcp-server/capitalcom-mcp.svg)](https://verifymcp.io/servers/simontarara62-capitalcom-mcp-server/capitalcom-mcp)
 [![PyPI downloads](https://img.shields.io/pypi/dm/capitalcom-mcp.svg?cacheSeconds=3600)](https://pypi.org/project/capitalcom-mcp/)
+
+VerifyMCP score: automated third-party scan of the published package; not a security audit or an endorsement.
 
 > ⚠️ **Unofficial & educational.** Not affiliated with Capital.com. Trading is
 > risky and this is not financial advice. Trading is **disabled by default**;
@@ -388,7 +391,8 @@ their own.
   `CAP_ALLOWED_EPICS` (or `ALL`).
 - Two-phase execution; `confirm=true` required for mutations.
 - Size, open-position, and daily-order caps; `CAP_DRY_RUN=true` blocks all
-  executions. A `TIMEOUT` confirmation is ambiguous — reconcile, don't blindly retry.
+  executions. A `TIMEOUT` confirmation means the request was sent and its outcome is unknown
+  (`confirmation.error` says why it could not be read) — reconcile, don't blindly retry.
 - **One preview, one order.** By default a preview can be executed once
   (`CAP_PREVIEW_REUSE=block`). A repeat is refused with `PREVIEW_ALREADY_USED`.
   `allow` restores the old behaviour (repeat until the preview expires); `ask`

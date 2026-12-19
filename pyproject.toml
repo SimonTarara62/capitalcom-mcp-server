@@ -24,7 +24,7 @@ classifiers = [
 dependencies = [
     "pydantic>=2.0",
     "fastmcp>=4.2,<5",
-    "capitalcom-cli>=0.8.1,<0.9",
+    "capitalcom-cli>=0.8.2,<0.9",
 ]
 
 [project.optional-dependencies]

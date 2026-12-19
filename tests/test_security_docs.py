@@ -252,3 +252,63 @@ def test_releasing_opens_a_pull_request_before_it_waits_for_ci():
     candidate = text[text.index("## The release candidate"):text.index("## Release\n")]
     waits = candidate.index("wait for CI")
     assert "draft pull request" in candidate[:waits]
+
+
+def test_readme_carries_the_verifymcp_badge_and_its_limits():
+    readme = _read("README.md")
+    badge = (
+        "[![VerifyMCP score]"
+        "(https://verifymcp.io/badge/simontarara62-capitalcom-mcp-server/capitalcom-mcp.svg)]"
+        "(https://verifymcp.io/servers/simontarara62-capitalcom-mcp-server/capitalcom-mcp)"
+    )
+    assert badge in readme
+    assert (
+        "\nVerifyMCP score: automated third-party scan of the published package; "
+        "not a security audit or an endorsement.\n"
+    ) in readme
+
+
+def _base_version() -> str:
+    """The version in pyproject.toml without an ``rcN`` suffix."""
+    match = re.search(r'^version = "([^"]+)"', _read("pyproject.toml"), re.M)
+    assert match, "no version in pyproject.toml"
+    return re.sub(r"rc\d+$", "", match.group(1))
+
+
+def _current_notes(changelog: str, base_version: str) -> str:
+    """``[Unreleased]`` when it has entries, otherwise the section of ``base_version``.
+
+    The release step moves the entries under ``## [x.y.z] - <date>`` and leaves
+    ``[Unreleased]`` empty, so on the release branch the notes are in the version's section.
+    """
+    unreleased = _section(changelog, "[Unreleased]")
+    if unreleased.strip():
+        return unreleased
+    match = re.search(
+        rf"^## \[{re.escape(base_version)}\][^\n]*\n(.*?)(?=^## |\Z)", changelog, re.M | re.S
+    )
+    assert match, f"no section [{base_version}]"
+    return match.group(1)
+
+
+_NOTES = "### Fixed\n- Requires `capitalcom-cli` 0.8.2.\n"
+
+
+def test_current_notes_are_the_unreleased_section_when_it_has_entries():
+    changelog = f"# Changelog\n\n## [Unreleased]\n\n{_NOTES}\n## [0.9.2] - 2026-12-15\n\nold\n"
+    assert _current_notes(changelog, "0.9.2").strip() == _NOTES.strip()
+
+
+def test_current_notes_are_the_version_section_after_the_release_step():
+    changelog = (
+        f"# Changelog\n\n## [Unreleased]\n\n## [0.9.3] - 2026-12-20\n\n{_NOTES}\n"
+        "## [0.9.2] - 2026-12-15\n\nold\n"
+    )
+    assert _current_notes(changelog, "0.9.3").strip() == _NOTES.strip()
+
+
+def test_unreleased_changelog_names_the_sdk_it_requires():
+    section = _current_notes(_read("CHANGELOG.md"), _base_version())
+    assert "capitalcom-cli` 0.8.2" in section
+    assert "### Fixed" in section
+    assert "INVALID_REQUEST" in section
