@@ -252,3 +252,24 @@ def test_releasing_opens_a_pull_request_before_it_waits_for_ci():
     candidate = text[text.index("## The release candidate"):text.index("## Release\n")]
     waits = candidate.index("wait for CI")
     assert "draft pull request" in candidate[:waits]
+
+
+def test_readme_carries_the_verifymcp_badge_and_its_limits():
+    readme = _read("README.md")
+    badge = (
+        "[![VerifyMCP score]"
+        "(https://verifymcp.io/badge/simontarara62-capitalcom-mcp-server/capitalcom-mcp.svg)]"
+        "(https://verifymcp.io/servers/simontarara62-capitalcom-mcp-server/capitalcom-mcp)"
+    )
+    assert badge in readme
+    assert (
+        "\nAutomated third-party scan of the published package; "
+        "not a security audit or an endorsement.\n"
+    ) in readme
+
+
+def test_unreleased_changelog_names_the_sdk_it_requires():
+    section = _section(_read("CHANGELOG.md"), "[Unreleased]")
+    assert "capitalcom-cli` 0.8.2" in section
+    assert "### Fixed" in section
+    assert "INVALID_REQUEST" in section

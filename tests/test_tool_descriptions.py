@@ -245,3 +245,20 @@ async def test_descriptions_state_the_0_9_1_final_wording(client, name):
         assert phrase in text, (name, phrase)
     for phrase in FINAL_091_GONE.get(name, []):
         assert phrase not in text, (name, phrase)
+
+
+@pytest.mark.parametrize(
+    "name", ["cap_trade_execute_position", "cap_trade_execute_working_order"]
+)
+async def test_execute_descriptions_say_what_a_timeout_confirmation_carries(client, name):
+    text = (await _tools(client))[name].description
+    assert "confirmation.error" in text, name
+    assert "was sent" in text, name
+    assert "Other errors: not placed" in text, name
+
+
+def test_server_instructions_say_what_a_timeout_confirmation_carries():
+    from capital_mcp.server import INSTRUCTIONS as text
+
+    assert "confirmation.error" in text
+    assert "was sent" in text

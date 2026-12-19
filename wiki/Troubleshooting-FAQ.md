@@ -130,10 +130,12 @@ The broker's limit was reached. Logins are limited to 1 per second and 20 per
 client, a script, a second copy of the server). Order creation is limited to
 1000 per hour, and amending a pending order counts. Otherwise the limit is 10
 requests per second per endpoint. Wait, then try again. After a close, cancel
-or amend, check `cap_trade_positions_list` / `cap_trade_orders_list` first: the
-request may already have been processed. After an execute, read the end of the
-message: if it says the order was or may have been sent, do not send it again
-before checking the same two lists.
+or amend, a message ending "Nothing was sent again; wait before trying again."
+means the request was refused: wait and repeat it. If the broker rate-limited
+only the confirmation, you get a `TIMEOUT` result instead (see below): check
+`cap_trade_positions_list` / `cap_trade_orders_list` first. After an execute,
+read the end of the message: if it says the order was or may have been sent, do
+not send it again before checking the same two lists.
 
 ## `INTERNAL_ERROR: State file is locked`
 
@@ -149,10 +151,11 @@ message.
 
 ## A trade returned `TIMEOUT` — what do I do?
 
-A deal confirmation can come back `TIMEOUT` when the server genuinely doesn't
-know whether the order reached the broker. **Do not blindly retry the same
-execute call** — the original order may already be live, and a retry could
-double it up.
+A deal confirmation can come back `TIMEOUT` when the server could not read
+it or the broker did not decide in time. The request **was sent**, so its
+outcome is unknown. `confirmation.error` gives the code and message when the
+confirmation could not be read. **Do not blindly retry the same execute call**
+— the original order may already be live, and a retry could double it up.
 
 Instead, reconcile:
 

@@ -392,12 +392,13 @@ use cap_trade_confirm_get. Read-only.
 **Execute previewed position** · Changes state (destructive)
 
 Step 2: place a real market order from a passing cap_trade_preview_position preview.
-Needs confirm=true, trading on, room under the open-position limit. Daily and size limits
-and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once by
-default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
-TIMEOUT is ambiguous: check cap_trade_positions_list. An error saying the order was or may
-have been sent: do not send it again; check positions and orders. Other errors: not placed.
-Returns dealReference, confirmation, account, position_deal_id.
+Needs confirm=true, trading on, open-position room. Daily and size limits and allowlist
+are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once by default.
+PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
+TIMEOUT is ambiguous (was sent; confirmation.error says why): check
+cap_trade_positions_list. An error saying it may have been sent: do not send it again;
+check the lists. Other errors: not placed. Returns dealReference, confirmation, account,
+position_deal_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -412,11 +413,12 @@ Returns dealReference, confirmation, account, position_deal_id.
 
 Step 2: place a real working order (LIMIT/STOP) from a passing
 cap_trade_preview_working_order preview. Needs confirm=true and trading on. Daily and size
-limits and allowlist are checked again (EPIC_NOT_ALLOWED / RISK_LIMIT). A preview runs once
-by default. PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another
-account. TIMEOUT is ambiguous: check cap_trade_orders_list. An error saying the order was
-or may have been sent: do not send it again; check positions and orders. Other errors: not
-placed (preview usable). Returns dealReference, confirmation and the account marker.
+limits and allowlist are checked again. A preview runs once by default.
+PREVIEW_CHECKS_FAILED: failed checks; PREVIEW_ACCOUNT_MISMATCH: another account.
+TIMEOUT is ambiguous (order was sent; confirmation.error says why): check
+cap_trade_orders_list. An error saying it may have been sent: do not send it again; check
+the lists. Other errors: not placed (preview usable). Returns dealReference, confirmation,
+account marker.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -459,8 +461,8 @@ cap_trade_orders_list. amend_request is what was sent.
 Cancel a real working order that has not triggered yet, on the configured account. Needs
 confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
 applied. To exit an open position, use cap_trade_positions_close instead. A TIMEOUT
-confirmation is ambiguous: check cap_trade_orders_list before retrying. The result names
-the account (demo/live).
+confirmation means the request was sent (confirmation.error says why it could not be read):
+check cap_trade_orders_list before retrying. The result names the account (demo/live).
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
@@ -514,8 +516,9 @@ the result names the account.
 Close a whole open position at market on the configured account: a real trade. Needs
 confirm=true and trading enabled (dry-run mode blocks it); the EPIC allowlist is not
 applied, so any open position can be closed. To remove a pending order that has not
-triggered, use cap_trade_orders_cancel. A TIMEOUT confirmation is ambiguous: check
-cap_trade_positions_list before retrying. The result names the account (demo/live).
+triggered, use cap_trade_orders_cancel. A TIMEOUT confirmation means the request was sent
+(confirmation.error says why it could not be read): check cap_trade_positions_list before
+retrying. The result names the account (demo/live).
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

@@ -94,6 +94,10 @@ These are configured via `CAP_MAX_POSITION_SIZE`, `CAP_MAX_WORKING_ORDER_SIZE`,
 [[Configuration Reference]] for defaults. Exceeding one raises
 `RiskLimitError`.
 
+An order counts towards `CAP_MAX_ORDERS_PER_DAY` right before it is sent, and
+the count is undone only when the broker certainly refused the order. An order
+that failed with an unknown outcome therefore still counts.
+
 ### Limits per environment (from 0.9.0 with capitalcom-cli 0.8)
 
 If you do not set a limit yourself, the default depends on `CAP_ENV`. A value
@@ -156,13 +160,27 @@ your configuration and workflow — never the starting point.
 
 ## Ambiguous confirmations: reconcile, don't retry
 
-A deal confirmation can come back as `TIMEOUT` — the server genuinely doesn't
-know whether the order reached the broker. In that case, **do not blindly
-retry the same execute call**, since the original order may already be live
-and a retry could double it up. Instead, reconcile: check
+A deal confirmation can come back as `TIMEOUT`. It means the request **was
+sent** and its outcome is unknown: the server could not read the confirmation
+(or the broker did not decide in time). When the confirmation could not be
+read, `confirmation.error` gives the code and message. The result still carries
+the `dealReference`; if the answer to the order request itself could not be
+read, the result has no `dealReference`. In either case **do not blindly retry
+the same execute call**, since the original order may already be live and a
+retry could double it up. Instead, reconcile: check
 `cap_trade_positions_list` / `cap_trade_orders_list` (or
 `cap_trade_confirm_get` / `cap_trade_confirm_wait` with the original
 reference) to see what actually happened before deciding on a next action.
+
+An execute that ends in an **error** is different. If the error ends with
+"The order may have been sent before this error", a timeout, a dropped
+connection or an HTTP 5xx left the outcome unknown: check the same two lists
+first. Any other error means the order was not placed. A refusal by the broker
+(a 429 or other 4xx on the order request) leaves the preview usable and the
+order is not counted. Close, cancel, amend and watchlist changes follow the
+same rule: after a timeout, dropped connection or 5xx the message says the
+request may already have been processed; after a 429 it says nothing was sent
+again.
 
 ## Sessions that end, and a bundle form problem
 
@@ -172,6 +190,19 @@ switched meanwhile), the call ends with `AUTH_FAILED` and nothing is sent
 again. If the Claude Desktop form holds a value that cannot be used, the
 stream tools report it as a tool error (`CONFIG_INVALID: ...`) like every
 other tool, not as stream data. See [[Bundle Settings]].
+
+## Accounts, logins and identifiers (0.9.3)
+
+Demo and live each keep their own saved login and selected account, so
+switching `CAP_ENV` does not reuse the other environment's session. The first
+start after updating to 0.9.3 logs in again; an older install that shares the
+state file keeps its own login. Any request that changes something (close,
+cancel, amend, watchlists, preferences, as well as execute) is refused with
+`PREVIEW_ACCOUNT_MISMATCH` if another account is active at the moment it would
+be sent. A malformed identifier (empty, `.` or `..`, containing a slash,
+backslash, percent sign or invisible character, or longer than 1000
+characters) is refused with `INVALID_REQUEST` before anything is sent; other
+special characters are encoded.
 
 ## Audit log
 
