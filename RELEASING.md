@@ -62,7 +62,9 @@ Registry.
 1. On the release branch, make the bump of step 4 and the changelog entry of
    step 5 with the version `X.Y.ZrcN`, and run `uv lock`. The changelog section
    is named after `X.Y.Z`.
-2. Push the branch and wait for CI to go green.
+2. Push the branch, open a draft pull request for it and wait for CI to go
+   green. CI runs on pull requests and on `main`; a pushed branch alone starts
+   nothing.
 3. Tag the commit and push the tag:
 
    ```bash
