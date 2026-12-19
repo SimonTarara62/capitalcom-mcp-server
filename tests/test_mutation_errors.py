@@ -7,7 +7,7 @@ that changes something (DELETE / PUT), never on the read before it.
 
 import httpx
 import pytest
-from capital_cli.services import watchlists
+from capital_cli.services import accounts, watchlists
 from fastmcp.exceptions import ToolError
 
 from tests.test_execute_sent import (
@@ -153,21 +153,45 @@ async def test_a_400_on_the_changing_request_keeps_the_sdk_text_without_a_senten
     assert broker.count(route) == 1
 
 
-async def test_a_timeout_on_a_watchlist_delete_says_it_may_have_been_processed(
+def _wire_service(monkeypatch, fake_app, engine_, broker, module, attribute, service):
+    """The real SDK `service` of `module` behind the fake broker, as fake_app.`attribute`."""
+    http = _wire(monkeypatch, fake_app, engine_, broker)
+    monkeypatch.setattr(module, "get_client", lambda: http)
+    monkeypatch.setattr(module, "get_risk_engine", lambda: engine_)
+    monkeypatch.setattr(module, "get_session_manager", lambda: fake_app.session)
+    setattr(fake_app, attribute, service())
+
+
+async def test_a_timeout_on_a_watchlist_delete_keeps_the_sdk_sentence_once(
     client, fake_app, engine, monkeypatch  # noqa: F811
 ):
     broker = _Broker()
     broker.routes["DELETE /watchlists/w1"] = httpx.ReadTimeout("timed out")
-    http = _wire(monkeypatch, fake_app, engine, broker)
-    monkeypatch.setattr(watchlists, "get_client", lambda: http)
-    monkeypatch.setattr(watchlists, "get_risk_engine", lambda: engine)
-    monkeypatch.setattr(watchlists, "get_session_manager", lambda: fake_app.session)
-    fake_app.watchlists = watchlists.WatchlistService()
+    _wire_service(
+        monkeypatch, fake_app, engine, broker, watchlists, "watchlists", watchlists.WatchlistService
+    )
     text = await _error(client, "cap_watchlists_delete", {"watchlist_id": "w1", "confirm": True})
     assert text.startswith("UPSTREAM_ERROR: ")
-    assert text.endswith(PROCESSED)
-    assert SDK_SENTENCE not in text
+    assert text.endswith(SDK_SENTENCE) and text.count(SDK_SENTENCE) == 1
+    assert PROCESSED not in text
     assert broker.count("DELETE /watchlists/w1") == 1
+
+
+async def test_a_timeout_on_a_preferences_change_keeps_the_sdk_sentence_once(
+    client, fake_app, engine, monkeypatch  # noqa: F811
+):
+    broker = _Broker()
+    broker.routes["PUT /accounts/preferences"] = httpx.ReadTimeout("timed out")
+    _wire_service(
+        monkeypatch, fake_app, engine, broker, accounts, "accounts", accounts.AccountService
+    )
+    text = await _error(
+        client, "cap_account_preferences_set", {"hedging_mode": True, "confirm": True}
+    )
+    assert text.startswith("UPSTREAM_ERROR: ")
+    assert text.endswith(SDK_SENTENCE) and text.count(SDK_SENTENCE) == 1
+    assert PROCESSED not in text
+    assert broker.count("PUT /accounts/preferences") == 1
 
 
 async def test_the_sdk_sentence_is_said_zero_times_and_ours_once_after_a_setting_hint(
@@ -190,7 +214,23 @@ async def test_the_sdk_sentence_is_said_zero_times_and_ours_once_after_a_setting
     assert "CAP_ALLOW_TRADING" in text
 
 
-async def test_a_rate_limit_that_carries_the_sdk_sentence_still_ends_with_the_rate_limit_sentence(
+async def test_outside_trading_the_sdk_sentence_comes_once_after_a_setting_hint(
+    client, fake_app
+):
+    from capital_cli.core.errors import CapitalCLIError, ErrorCode
+
+    fake_app.watchlists.delete.side_effect = CapitalCLIError(
+        ErrorCode.TRADING_DISABLED, f"Trading is off: set CAP_ALLOW_TRADING=true. {SDK_SENTENCE}"
+    )
+    text = await _error(client, "cap_watchlists_delete", {"watchlist_id": "w1", "confirm": True})
+    assert text.endswith(SDK_SENTENCE) and text.count(SDK_SENTENCE) == 1
+    assert PROCESSED not in text
+    assert "CAP_ALLOW_TRADING" in text
+    # the hint sits before the SDK sentence, never after it
+    assert text.index("CAP_ALLOW_TRADING") < text.index(SDK_SENTENCE)
+
+
+async def test_a_rate_limit_that_carries_the_sdk_sentence_ends_with_the_careful_sentence(
     client, fake_app
 ):
     from capital_cli.core.errors import RateLimitedError
@@ -199,5 +239,33 @@ async def test_a_rate_limit_that_carries_the_sdk_sentence_still_ends_with_the_ra
         f"HTTP 429: x. The broker's rate limit was reached. {SDK_SENTENCE}", status_code=429
     )
     text = await _error(client, "cap_trade_orders_cancel", {"deal_id": "o1", "confirm": True})
+    assert text.startswith("RATE_LIMITED: ")
     assert SDK_SENTENCE not in text
-    assert text.endswith(NOT_SENT) and PROCESSED not in text
+    assert text.endswith(PROCESSED) and text.count(PROCESSED) == 1
+    assert NOT_SENT not in text
+
+
+async def test_outside_trading_a_rate_limit_that_carries_the_sdk_sentence_keeps_it(
+    client, fake_app
+):
+    from capital_cli.core.errors import RateLimitedError
+
+    fake_app.watchlists.delete.side_effect = RateLimitedError(
+        f"HTTP 429: x. The broker's rate limit was reached. {SDK_SENTENCE}", status_code=429
+    )
+    text = await _error(client, "cap_watchlists_delete", {"watchlist_id": "w1", "confirm": True})
+    assert text.startswith("RATE_LIMITED: ")
+    assert text.endswith(SDK_SENTENCE) and text.count(SDK_SENTENCE) == 1
+    assert NOT_SENT not in text and PROCESSED not in text
+
+
+async def test_a_rate_limit_without_the_sdk_sentence_says_nothing_was_sent_again(
+    client, fake_app
+):
+    from capital_cli.core.errors import RateLimitedError
+
+    fake_app.watchlists.delete.side_effect = RateLimitedError(
+        "HTTP 429: x. The broker's rate limit was reached.", status_code=429
+    )
+    text = await _error(client, "cap_watchlists_delete", {"watchlist_id": "w1", "confirm": True})
+    assert text == f"RATE_LIMITED: HTTP 429: x. The broker's rate limit was reached. {NOT_SENT}"

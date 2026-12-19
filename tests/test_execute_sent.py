@@ -602,3 +602,109 @@ async def test_401_on_the_order_post_and_the_same_account_confirmed_sends_it_aga
     )
     assert result.data["dealReference"] == "o_1"
     assert broker.count("POST /positions") == 2
+
+
+# --- a redirect on the order POST, and a timeout after a re-login ----------------------
+
+
+@pytest.mark.parametrize("mode", ["block", "allow"])
+@pytest.mark.parametrize("working_order", [False, True])
+async def test_a_302_on_the_order_post_is_never_said_to_have_sent_nothing(
+    client, fake_app, monkeypatch, request, mode, working_order
+):
+    """SDK 0.8.2 returns a TIMEOUT result for a 3xx on the order POST; a later SDK may raise
+    UPSTREAM_ERROR with its "may have processed" sentence. Either is careful; a text without
+    a careful sentence is not."""
+    eng = request.getfixturevalue("engine" if mode == "block" else "allow_engine")
+    route = TOOLS[working_order][1]
+    broker = _Broker(
+        **{f"POST_{route}": httpx.Response(302, headers={"Location": "https://x.test/"})}
+    )
+    _wire(monkeypatch, fake_app, eng, broker)
+    pid = _store(eng, working_order)
+    try:
+        data = await _executed(client, working_order, pid)
+    except ToolError as exc:
+        text = str(exc)
+        assert text.endswith(MAYBE_SENT) and text.count(MAYBE_SENT) == 1
+        assert SDK_SENTENCE not in text
+    else:
+        assert data["confirmation"]["status"] == "TIMEOUT"
+    assert broker.count(f"POST {route}") == 1
+    assert eng.state.get_order_count(order_day()) == 1  # counted, not undone
+    if mode == "block":
+        assert eng.state.load_preview(pid).executed_at is not None  # claim kept
+
+
+async def test_401_on_the_order_post_then_a_timeout_after_re_login_says_may_have_been_sent(
+    client, fake_app, engine, monkeypatch
+):
+    broker = _Broker(
+        **{
+            "POST_/positions": [httpx.Response(401, json={}), httpx.ReadTimeout("timed out")],
+            "POST_/session": _login("ACC1"),
+            "GET_/session": httpx.Response(200, json={"accountId": "ACC1"}),
+        }
+    )
+    http = broker.client()
+    sm = _session_manager(monkeypatch, http)
+    _wire(monkeypatch, fake_app, engine, broker, sm=sm, http=http)
+    fake_app.session.account_id = "ACC1"
+    pid = _store_on(engine, "ACC1")
+    text = await _execute(client, False, pid)
+    assert text.endswith(MAYBE_SENT) and text.count(MAYBE_SENT) == 1
+    assert SDK_SENTENCE not in text
+    assert broker.count("POST /positions") == 2
+    assert engine.state.load_preview(pid).executed_at is not None  # claim kept
+
+
+# --- allow mode: a count that rose is evidence the order may have been sent ---------------
+
+
+@pytest.mark.parametrize(
+    "answer, code",
+    [
+        (httpx.ConnectError("refused"), "UPSTREAM_ERROR"),
+        (httpx.Response(500, json={"errorCode": "error.too-many.requests"}), "RATE_LIMITED"),
+    ],
+    ids=["connect_error", "500_too_many_requests"],
+)
+async def test_allow_mode_an_sdk_error_after_the_count_says_may_have_been_sent(
+    client, fake_app, allow_engine, monkeypatch, answer, code
+):
+    broker = _Broker(**{"POST_/positions": answer})
+    _wire(monkeypatch, fake_app, allow_engine, broker)
+    pid = _store(allow_engine, False)
+    text = await _execute(client, False, pid)
+    assert text.startswith(f"{code}: ")
+    assert SDK_SENTENCE not in text  # the SDK did not add its sentence to this one
+    assert text.endswith(MAYBE_SENT) and text.count(MAYBE_SENT) == 1
+    assert NOT_SENT not in text
+    assert allow_engine.state.get_order_count(order_day()) == 1  # counted, not undone
+    assert broker.count("POST /positions") == 1
+
+
+@pytest.mark.parametrize("readable", [True, False])
+async def test_allow_mode_only_a_readable_count_that_rose_is_evidence(
+    fake_app, allow_engine, monkeypatch, readable
+):
+    from capital_cli.core.errors import UpstreamError
+
+    from capital_mcp.server import _SENT_MARK, _execute_marked
+
+    fake_app.risk_engine = allow_engine
+    pid = _store(allow_engine, False)
+    if not readable:
+
+        def unreadable(day):
+            raise OSError("state file unreadable")
+
+        monkeypatch.setattr(allow_engine.state, "get_order_count", unreadable)
+
+    async def counted_then_failed():
+        allow_engine.state.increment_order_count(order_day())
+        raise UpstreamError("HTTP 503: x", status_code=503)
+
+    with pytest.raises(UpstreamError) as exc:
+        await _execute_marked(counted_then_failed, pid)
+    assert getattr(exc.value, _SENT_MARK, False) == ("maybe" if readable else False)
