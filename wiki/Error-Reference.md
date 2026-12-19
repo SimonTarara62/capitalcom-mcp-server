@@ -8,6 +8,7 @@ The server surfaces these error types. The **safety-refusal** errors (`TradingDi
 
 | Error | Meaning |
 | --- | --- |
+| `AccountChangedError` | A request that changes something was made for another account than the active one. |
 | `BrokerError` | Broker rejected the request. |
 | `ConfigError` | Configuration error. |
 | `ConfigMissingError` | Required configuration (credentials) is missing. |

@@ -76,7 +76,7 @@ Beyond the tool surface, these are held stable within a major version:
 
 Some frozen error codes and settings come from the SDK, so the
 `capitalcom-cli` dependency stays pinned to a range that honours them
-(`capitalcom-cli>=0.8.1,<0.9` in 0.9.1). The error code `RATE_LIMITED`
+(`capitalcom-cli>=0.8.2,<0.9` since 0.9.3). The error code `RATE_LIMITED`
 (the broker's HTTP 429) was added in 0.9.1; codes are only added, never removed.
 
 ## Not covered
