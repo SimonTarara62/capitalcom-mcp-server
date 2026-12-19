@@ -19,6 +19,32 @@ async def call(client, name, args=None):
     return result.data
 
 
+async def stream_until_all_tick(
+    client, epics: list[str], *, attempts: int = 3, duration_s: float = 10.0
+) -> dict[str, Any]:
+    """The first cap_stream_prices result that holds a tick of every EPIC.
+
+    One stream must show them all: that proves one subscription delivers several
+    markets. The demo feed is sometimes quiet for one market for several seconds,
+    so a stream that misses one is repeated, `attempts` streams at most; then the
+    test fails and says what each stream saw. A stream that did not complete
+    fails at once.
+    """
+    args = {"epics": epics, "duration_s": duration_s, "update_interval_s": 0.0}
+    seen_per_stream: list[list[str]] = []
+    for _ in range(attempts):
+        data = await call(client, "cap_stream_prices", args)
+        assert data.get("status") == "completed", data
+        seen = {tick["epic"] for tick in data["ticks"]}
+        if seen == set(epics):
+            return data
+        seen_per_stream.append(sorted(seen))
+    raise AssertionError(
+        f"expected ticks for {sorted(epics)} in one stream; {attempts} streams of "
+        f"{duration_s} s saw {seen_per_stream}"
+    )
+
+
 async def read_policy(client) -> dict[str, Any]:
     contents = await client.read_resource("cap://risk-policy")
     return json.loads(contents[0].text)

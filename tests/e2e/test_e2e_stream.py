@@ -5,6 +5,7 @@ import os
 import pytest
 
 from tests.e2e.helpers import cleanup_new as _cleanup_new
+from tests.e2e.helpers import stream_until_all_tick
 
 pytestmark = pytest.mark.e2e
 
@@ -85,17 +86,8 @@ async def _skip_unless_streaming(client):
 
 async def test_e2e_stream_two_epics(mcp_client):
     await _skip_unless_streaming(mcp_client)
-    data = await _call(
-        mcp_client,
-        "cap_stream_prices",
-        {"epics": list(CRYPTO), "duration_s": 6.0, "update_interval_s": 0.0},
-    )
-    assert data.get("status") == "completed", data
-    seen = {t["epic"] for t in data["ticks"]}
-    assert seen == set(CRYPTO), (
-        f"expected ticks for {sorted(CRYPTO)} in 6 s, got ticks for {sorted(seen)}; "
-        f"{data['ticks_received']} ticks received"
-    )
+    data = await stream_until_all_tick(mcp_client, list(CRYPTO), attempts=3, duration_s=10.0)
+    assert {t["epic"] for t in data["ticks"]} == set(CRYPTO)
 
 
 async def test_e2e_portfolio_stream_has_prices(mcp_client):
