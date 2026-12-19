@@ -186,7 +186,6 @@ _SDK_MAY_BE_PROCESSED = (
     "The broker may have processed this request: check the current state before repeating it."
 )
 _SENT_MARK = "mcp_order_sent"  # True: proven by a consumed preview; "maybe": cannot be known
-_AMBIGUOUS_MARK = "mcp_request_may_be_processed"
 
 
 def _check_scan(check: Any, message: Any) -> str:
@@ -211,9 +210,12 @@ def _sdk_error_message(exc: BaseException) -> str:
     if sent:
         text, _ = _strip_sdk_may_be_processed(text)
         return _append(text, _ORDER_SENT_SENTENCE if sent is True else _ORDER_MAYBE_SENT_SENTENCE)
-    if isinstance(exc, CapitalCLIError) and exc.code == ErrorCode.RATE_LIMITED:
-        processed = getattr(exc, _AMBIGUOUS_MARK, False)
-        return _append(text, _MAY_BE_PROCESSED_SENTENCE if processed else _RATE_LIMITED_SENTENCE)
+    if isinstance(exc, CapitalCLIError):
+        if exc.code == ErrorCode.RATE_LIMITED:
+            return _append(text, _RATE_LIMITED_SENTENCE)
+        if _strip_sdk_may_be_processed(exc.message)[1]:
+            # A request that changes something got no clear answer: our sentence names the tools.
+            return _append(text, _MAY_BE_PROCESSED_SENTENCE)
     return text
 
 
@@ -244,8 +246,11 @@ def _rate_limited_text(message: str) -> str:
 
 
 def _sdk_text(exc: BaseException) -> str:
+    """The SDK's text for `exc` without its closing "may have processed" sentence: the caller
+    appends the sentence that fits, so it is said once and never sits before a setting hint."""
     if not isinstance(exc, CapitalCLIError):
         return str(exc)
+    message = _strip_sdk_may_be_processed(exc.message)[0]
     if exc.code == ErrorCode.PREVIEW_CHECKS_FAILED:
         failed = exc.details.get("failed_checks") if isinstance(exc.details, dict) else None
         scan = " ".join(
@@ -253,14 +258,14 @@ def _sdk_text(exc: BaseException) -> str:
             for f in failed or []
             if isinstance(f, dict)
         )
-        return _hinted(exc.message, scan=scan)
+        return _hinted(message, scan=scan)
     if exc.code == ErrorCode.EPIC_NOT_ALLOWED:
-        return _hinted(exc.message, scan="CAP_ALLOWED_EPICS")
+        return _hinted(message, scan="CAP_ALLOWED_EPICS")
     if exc.code in _HINTED_CODES:
-        return _hinted(exc.message)
+        return _hinted(message)
     if exc.code == ErrorCode.RATE_LIMITED:
-        return _rate_limited_text(exc.message)
-    return exc.message
+        return _rate_limited_text(message)
+    return message
 
 
 def _error_code(exc: BaseException) -> str:
@@ -1473,15 +1478,6 @@ def _was_sent(exc: Exception, preview_id: str, before: Any) -> bool | str:
     return True if after.deal_reference else "maybe"
 
 
-async def _ambiguous(call: Any) -> Any:
-    """Run a close/cancel/amend; an SDK error is marked as possibly processed by the broker."""
-    try:
-        return await call()
-    except CapitalCLIError as exc:
-        setattr(exc, _AMBIGUOUS_MARK, True)
-        raise
-
-
 def _execute_lock() -> asyncio.Lock:
     """The one lock that serialises executes in this process, made for the running loop.
 
@@ -1573,10 +1569,8 @@ async def cap_trade_positions_close(
     cap_trade_positions_list before retrying. The result names the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    result = await _ambiguous(
-        lambda: app.trading.close_position(
-            deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
-        )
+    result = await app.trading.close_position(
+        deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
     return _marked(result, placed=True)
 
@@ -1595,10 +1589,8 @@ async def cap_trade_orders_cancel(
     the account (demo/live)."""
     app = get_app()
     await app.session.ensure_logged_in()
-    result = await _ambiguous(
-        lambda: app.trading.cancel_order(
-            deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
-        )
+    result = await app.trading.cancel_order(
+        deal_id, confirm=confirm, wait=wait_for_confirm, timeout_s=timeout_s
     )
     return _marked(result, placed=True)
 
@@ -1694,16 +1686,14 @@ async def cap_trade_positions_amend(
         body["guaranteedStop"] = guaranteed_stop
     if trailing_stop is not None:
         body["trailingStop"] = trailing_stop
-    result = await _ambiguous(
-        lambda: app.trading.amend_position(
-            deal_id,
-            body=body,
-            confirm=confirm,
-            wait=wait_for_confirm,
-            timeout_s=timeout_s,
-            remove_stop=remove_stop,
-            remove_profit=remove_profit,
-        )
+    result = await app.trading.amend_position(
+        deal_id,
+        body=body,
+        confirm=confirm,
+        wait=wait_for_confirm,
+        timeout_s=timeout_s,
+        remove_stop=remove_stop,
+        remove_profit=remove_profit,
     )
     return _marked(result, placed=True)
 
@@ -1826,16 +1816,14 @@ async def cap_trade_orders_amend(
     await _refuse_dropped_order_distances(
         app, deal_id, body=body, confirm=confirm, remove_stop=remove_stop, remove_profit=remove_profit
     )
-    result = await _ambiguous(
-        lambda: app.trading.amend_order(
-            deal_id,
-            body=body,
-            confirm=confirm,
-            wait=wait_for_confirm,
-            timeout_s=timeout_s,
-            remove_stop=remove_stop,
-            remove_profit=remove_profit,
-        )
+    result = await app.trading.amend_order(
+        deal_id,
+        body=body,
+        confirm=confirm,
+        wait=wait_for_confirm,
+        timeout_s=timeout_s,
+        remove_stop=remove_stop,
+        remove_profit=remove_profit,
     )
     return _marked(result, placed=True)
 

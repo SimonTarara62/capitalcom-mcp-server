@@ -268,24 +268,6 @@ async def test_with_preview_reuse_allow_a_429_on_the_poll_returns_the_order_unco
         reset_risk_engine()
 
 
-_AMBIGUOUS = [
-    ("cap_trade_positions_close", {"deal_id": "d1", "confirm": True}, "close_position"),
-    ("cap_trade_orders_cancel", {"deal_id": "o1", "confirm": True}, "cancel_order"),
-    ("cap_trade_positions_amend", {"deal_id": "d1", "stop_level": 1.0, "confirm": True}, "amend_position"),
-    ("cap_trade_orders_amend", {"deal_id": "o1", "level": 2.0, "confirm": True}, "amend_order"),
-]
-
-
-@pytest.mark.parametrize(("tool", "args", "method"), _AMBIGUOUS)
-async def test_rate_limit_on_a_mutation_says_it_may_have_been_processed(
-    client, fake_app, tool, args, method
-):
-    getattr(fake_app.trading, method).side_effect = await real_sdk_error(_429())
-    with pytest.raises(ToolError) as exc:
-        await client.call_tool(tool, args)
-    assert str(exc.value) == f"RATE_LIMITED: {LIMITED} {PROCESSED}"
-
-
 # --- other errors after or around the order POST ----------------------------------------
 
 

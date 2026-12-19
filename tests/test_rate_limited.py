@@ -1,4 +1,4 @@
-"""SDK 0.8.1: the broker's rate limit (RATE_LIMITED) and the invalid-key login failure."""
+"""SDK 0.8.2: the broker's rate limit (RATE_LIMITED) and the invalid-key login failure."""
 
 import pytest
 from capital_cli.core.config import Config, reset_config, set_config
@@ -9,7 +9,7 @@ from fastmcp.exceptions import ToolError
 pytestmark = pytest.mark.asyncio
 
 SENTENCE = "The broker's rate limit was reached. Nothing was sent again; wait before trying again."
-# The real SDK 0.8.1 text of a broker 429 as a client receives it from a read tool.
+# The real SDK 0.8.2 text of a broker 429 as a client receives it from a read tool.
 REAL = (
     "RATE_LIMITED: HTTP 429: error.too-many.requests. The broker's rate limit was reached. "
     "Nothing was sent again; wait before trying again."
