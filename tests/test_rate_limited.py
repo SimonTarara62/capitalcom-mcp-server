@@ -14,10 +14,6 @@ REAL = (
     "RATE_LIMITED: HTTP 429: error.too-many.requests. The broker's rate limit was reached. "
     "Nothing was sent again; wait before trying again."
 )
-MAYBE_SENT = (
-    "The order may have been sent before this error. Do not send it again before checking "
-    "cap_trade_positions_list and cap_trade_orders_list."
-)
 KEY_MESSAGE = (
     "Authentication failed: 401 (error.invalid.api.key). The API key does not exist or is "
     "paused. A rejected key is not checked again for up to a minute, so wait before logging "
@@ -52,11 +48,9 @@ async def test_execute_position_rate_limited_awaits_the_sdk_once(client, fake_ap
     fake_app.trading.execute_position.side_effect = _limited()
     with pytest.raises(ToolError) as exc:
         await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
-    # No stored preview to read (fake SDK): an upstream error may have followed the order, so
-    # the may-have-been-sent sentence replaces the nothing-was-sent one.
-    assert str(exc.value) == (
-        f"RATE_LIMITED: Too many requests: 429. The broker's rate limit was reached. {MAYBE_SENT}"
-    )
+    # A 429 is a refusal the broker certainly did not take (the SDK's own rule), so nothing was
+    # sent, even with no stored preview to read (fake SDK).
+    assert str(exc.value) == f"RATE_LIMITED: Too many requests: 429. {SENTENCE}"
     assert fake_app.trading.execute_position.await_count == 1
 
 

@@ -15,13 +15,13 @@ from capital_cli.core.errors import ErrorCode
 from capital_cli.core.http_client import CapitalClient
 from capital_cli.core.models import PreviewResult, RiskCheck, SessionTokens
 from capital_cli.core.rate_limit import reset_rate_limiter
-from capital_cli.core.risk import RiskEngine, reset_risk_engine
+from capital_cli.core.risk import RiskEngine, order_day, reset_risk_engine
 from capital_cli.services import confirmations, trading
 from fastmcp.exceptions import ToolError
 
 pytestmark = pytest.mark.asyncio
 
-# The SDK 0.8.1 text of a broker 429, without its trailing "Wait before sending the request
+# The SDK 0.8.2 text of a broker 429, without its trailing "Wait before sending the request
 # again." (the server replaces it with the sentence that fits the call).
 LIMITED = "HTTP 429: error.too-many.requests. The broker's rate limit was reached."
 NOT_SENT = "Nothing was sent again; wait before trying again."
@@ -32,6 +32,10 @@ SENT = (
 MAYBE_SENT = (
     "The order may have been sent before this error. Do not send it again before checking "
     "cap_trade_positions_list and cap_trade_orders_list."
+)
+# The SDK's own closing sentence for a request without a clear answer; the server replaces it.
+SDK_SENTENCE = (
+    "The broker may have processed this request: check the current state before repeating it."
 )
 PROCESSED = (
     "The request may already have been processed; check cap_trade_positions_list and "
@@ -138,6 +142,32 @@ async def _execute(client, working_order, pid):
     return str(exc.value)
 
 
+async def _executed(client, working_order, pid):
+    """The result of an execute that returns (no tool error)."""
+    result = await client.call_tool(
+        TOOLS[working_order][0], {"preview_id": pid, "confirm": True, "timeout_s": 2.0}
+    )
+    return result.data
+
+
+def _assert_unconfirmed(data, code, reference="o_1"):
+    """A result whose confirmation could not be read: TIMEOUT with the SDK's error."""
+    if reference is None:
+        assert "dealReference" not in data
+    else:
+        assert data["dealReference"] == reference
+    assert data["confirmation"]["status"] == "TIMEOUT"
+    assert data["confirmation"]["error"]["code"] == code
+    assert "account" in data
+
+
+def _assert_claimed(engine, pid, reference="o_1"):
+    stored = engine.state.load_preview(pid)
+    assert stored.executed_at is not None
+    assert stored.deal_reference == reference
+    assert engine.state.get_order_count(order_day()) == 1
+
+
 def _json_error(body):
     try:
         jsonlib.loads(body)
@@ -166,28 +196,29 @@ async def real_sdk_error(response_or_exc):
 
 
 @pytest.mark.parametrize("working_order", [False, True])
-async def test_429_on_the_confirmation_poll_says_the_order_was_sent(
+async def test_429_on_the_confirmation_poll_returns_the_order_unconfirmed(
     client, fake_app, engine, monkeypatch, working_order
 ):
     broker = _Broker(**{"GET_/confirms/o_1": _429()})
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, working_order)
-    text = await _execute(client, working_order, pid)
-    assert text == f"RATE_LIMITED: {LIMITED} {SENT}"
+    data = await _executed(client, working_order, pid)
+    _assert_unconfirmed(data, "RATE_LIMITED")
     assert broker.count(f"POST {TOOLS[working_order][1]}") == 1
-    assert engine.get_preview(pid).executed_at is not None  # consumed
+    _assert_claimed(engine, pid)
 
 
 @pytest.mark.parametrize("working_order", [False, True])
-async def test_401_on_the_confirmation_poll_says_the_order_was_sent(
+async def test_401_on_the_confirmation_poll_returns_the_order_unconfirmed(
     client, fake_app, engine, monkeypatch, working_order
 ):
     broker = _Broker(**{"GET_/confirms/o_1": httpx.Response(401, json={})})
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, working_order)
-    text = await _execute(client, working_order, pid)
-    assert text == f"AUTH_FAILED: Authentication failed: 401. {SENT}"
+    data = await _executed(client, working_order, pid)
+    _assert_unconfirmed(data, "AUTH_FAILED")
     assert broker.count(f"POST {TOOLS[working_order][1]}") == 1
+    _assert_claimed(engine, pid)
 
 
 @pytest.mark.parametrize("working_order", [False, True])
@@ -217,7 +248,7 @@ async def test_429_on_the_pre_send_positions_read_adds_no_sent_sentence(
 
 
 @pytest.mark.parametrize("working_order", [False, True])
-async def test_with_preview_reuse_allow_a_429_says_may_have_been_sent(
+async def test_with_preview_reuse_allow_a_429_on_the_poll_returns_the_order_unconfirmed(
     client, fake_app, monkeypatch, working_order
 ):
     set_config(
@@ -230,8 +261,8 @@ async def test_with_preview_reuse_allow_a_429_says_may_have_been_sent(
         broker = _Broker(**{"GET_/confirms/o_1": _429()})
         _wire(monkeypatch, fake_app, engine, broker)
         pid = _store(engine, working_order)
-        text = await _execute(client, working_order, pid)
-        assert text == f"RATE_LIMITED: {LIMITED} {MAYBE_SENT}"
+        data = await _executed(client, working_order, pid)
+        _assert_unconfirmed(data, "RATE_LIMITED")
     finally:
         reset_config()
         reset_risk_engine()
@@ -267,6 +298,7 @@ async def test_order_post_timeout_says_the_order_may_have_been_sent(
     pid = _store(engine, working_order)
     text = await _execute(client, working_order, pid)
     assert text == f"UPSTREAM_ERROR: Request failed after 1 attempts: timed out. {MAYBE_SENT}"
+    assert SDK_SENTENCE not in text
     stored = engine.state.load_preview(pid)
     assert stored.executed_at is not None and stored.deal_reference is None  # claim kept
 
@@ -279,31 +311,72 @@ async def test_a_raw_read_error_on_the_order_post_says_may_have_been_sent(
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, working_order)
     text = await _execute(client, working_order, pid)
-    assert text == f"INTERNAL_ERROR: connection reset. {MAYBE_SENT}"
+    assert text == (
+        f"UPSTREAM_ERROR: Request failed after 1 attempts: connection reset. {MAYBE_SENT}"
+    )
+    assert SDK_SENTENCE not in text
     assert broker.count(f"POST {TOOLS[working_order][1]}") == 1
     assert engine.state.load_preview(pid).executed_at is not None  # claim kept
 
 
 @pytest.mark.parametrize("working_order", [False, True])
-async def test_a_non_json_200_on_the_order_post_says_may_have_been_sent(
+async def test_a_non_json_200_on_the_order_post_returns_it_without_a_deal_reference(
     client, fake_app, engine, monkeypatch, working_order
 ):
     broker = _Broker(**{f"POST_{TOOLS[working_order][1]}": httpx.Response(200, text="<html>")})
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, working_order)
+    data = await _executed(client, working_order, pid)
+    _assert_unconfirmed(data, "UPSTREAM_ERROR", reference=None)
+    _assert_claimed(engine, pid, reference=None)
+
+
+@pytest.mark.parametrize("working_order", [False, True])
+async def test_http_500_on_the_order_post_says_may_have_been_sent_once(
+    client, fake_app, engine, monkeypatch, working_order
+):
+    broker = _Broker(
+        **{f"POST_{TOOLS[working_order][1]}": httpx.Response(500, json={"errorCode": "error.internal"})}
+    )
+    _wire(monkeypatch, fake_app, engine, broker)
+    pid = _store(engine, working_order)
     text = await _execute(client, working_order, pid)
-    assert text == f"INTERNAL_ERROR: {_json_error('<html>')}. {MAYBE_SENT}"
+    assert text == f"UPSTREAM_ERROR: HTTP 500: error.internal. {MAYBE_SENT}"
+    stored = engine.state.load_preview(pid)
+    assert stored.executed_at is not None and stored.deal_reference is None  # claim kept
 
 
-async def test_a_non_json_confirmation_says_the_order_was_sent(
+async def test_http_400_on_the_order_post_adds_no_sentence_and_frees_the_preview(
     client, fake_app, engine, monkeypatch
 ):
-    # The SDK's poll retries transport errors until TIMEOUT; a non-JSON answer propagates.
-    broker = _Broker(**{"GET_/confirms/o_1": httpx.Response(200, text="<html>")})
+    broker = _Broker(
+        **{"POST_/positions": httpx.Response(400, json={"errorCode": "error.invalid.size"})}
+    )
     _wire(monkeypatch, fake_app, engine, broker)
     pid = _store(engine, False)
     text = await _execute(client, False, pid)
-    assert text == f"INTERNAL_ERROR: {_json_error('<html>')}. {SENT}"
+    assert text == "UPSTREAM_ERROR: HTTP 400: error.invalid.size"
+    assert engine.state.load_preview(pid).executed_at is None
+    assert engine.state.get_order_count(order_day()) == 0
+
+
+async def test_a_non_json_confirmation_returns_the_order_unconfirmed(
+    client, fake_app, engine, monkeypatch
+):
+    broker = _Broker(**{"GET_/confirms/o_1": httpx.Response(200, text="<html>")})
+    _wire(monkeypatch, fake_app, engine, broker)
+    pid = _store(engine, False)
+    data = await _executed(client, False, pid)
+    _assert_unconfirmed(data, "INTERNAL_ERROR")
+    _assert_claimed(engine, pid)
+
+
+async def test_the_sdk_sentence_is_the_one_this_server_replaces():
+    from capital_cli.core.http_client import _MAY_BE_PROCESSED
+
+    from capital_mcp import server
+
+    assert server._SDK_MAY_BE_PROCESSED == _MAY_BE_PROCESSED == SDK_SENTENCE
 
 
 async def test_a_raw_error_before_the_claim_is_re_raised_unchanged(
@@ -333,12 +406,11 @@ async def test_cancellation_is_never_swallowed(fake_app, engine, monkeypatch):
         await _execute_marked(cancelled, pid)
 
 
-async def test_unreadable_preview_with_an_upstream_error_says_may_have_been_sent(
-    client, fake_app
-):
+async def test_unreadable_preview_with_a_429_says_nothing_was_sent(client, fake_app):
+    # A 4xx certainly did not reach the broker as an order, whatever the store says.
     fake_app.trading.execute_position.side_effect = await real_sdk_error(_429())
     text = await _execute(client, False, "no-such-preview")
-    assert text == f"RATE_LIMITED: {LIMITED} {MAYBE_SENT}"
+    assert text == f"RATE_LIMITED: {LIMITED} {NOT_SENT}"
 
 
 async def test_unreadable_preview_with_another_error_adds_nothing(client, fake_app):
@@ -390,7 +462,7 @@ def allow_engine():
     reset_rate_limiter()
 
 
-async def test_allow_mode_a_state_lock_after_the_post_says_may_have_been_sent(
+async def test_allow_mode_a_state_lock_before_the_post_adds_no_sent_sentence(
     client, fake_app, allow_engine, monkeypatch
 ):
     from capital_cli.core.errors import CapitalCLIError
@@ -399,13 +471,34 @@ async def test_allow_mode_a_state_lock_after_the_post_says_may_have_been_sent(
     _wire(monkeypatch, fake_app, allow_engine, broker)
     pid = _store(allow_engine, False)
 
-    def locked():
+    def locked(*args, **kwargs):
         raise CapitalCLIError(ErrorCode.INTERNAL_ERROR, "State file is locked: x.lock.")
 
-    monkeypatch.setattr(allow_engine, "increment_order_count", locked)
+    # SDK 0.8.2 counts the order right before the POST; a count that fails sends nothing.
+    monkeypatch.setattr(allow_engine.state, "increment_order_count", locked)
     text = await _execute(client, False, pid)
-    assert text == f"INTERNAL_ERROR: State file is locked: x.lock. {MAYBE_SENT}"
-    assert broker.count("POST /positions") == 1
+    assert text == "INTERNAL_ERROR: State file is locked: x.lock."
+    assert broker.count("POST /positions") == 0
+
+
+async def test_allow_mode_order_post_timeout_says_may_have_been_sent_once(
+    client, fake_app, allow_engine, monkeypatch
+):
+    broker = _Broker(**{"POST_/positions": httpx.ReadTimeout("timed out")})
+    _wire(monkeypatch, fake_app, allow_engine, broker)
+    pid = _store(allow_engine, False)
+    text = await _execute(client, False, pid)
+    assert text.endswith(MAYBE_SENT)
+    assert SDK_SENTENCE not in text
+
+
+async def test_allow_mode_a_non_sdk_exception_says_may_have_been_sent(
+    client, fake_app, allow_engine
+):
+    fake_app.risk_engine = allow_engine
+    fake_app.trading.execute_position.side_effect = RuntimeError("boom")
+    text = await _execute(client, False, _store(allow_engine, False))
+    assert text == f"INTERNAL_ERROR: boom. {MAYBE_SENT}"
 
 
 async def test_allow_mode_a_pre_send_refusal_adds_nothing_confirm(
@@ -432,11 +525,11 @@ async def test_allow_mode_a_pre_send_refusal_adds_nothing_preview_not_found(
     assert broker.count("POST /positions") == 0
 
 
-async def test_allow_mode_after_a_block_mode_claim_still_says_may_have_been_sent(
+async def test_allow_mode_after_a_block_mode_claim_returns_the_order_unconfirmed(
     client, fake_app, allow_engine, monkeypatch
 ):
     """B2: a preview claimed under block (executed_at set), executed after a restart under
-    allow: the SDK sends it again, so an error after the POST may follow a sent order."""
+    allow: the SDK sends it again; an unreadable confirmation is a TIMEOUT result."""
     broker = _Broker(**{"GET_/confirms/o_1": _429()})
     _wire(monkeypatch, fake_app, allow_engine, broker)
     pid = _store(allow_engine, False)
@@ -444,9 +537,9 @@ async def test_allow_mode_after_a_block_mode_claim_still_says_may_have_been_sent
     claimed = stored.model_copy(update={"executed_at": stored.created_at})
     allow_engine.state.save_preview(claimed)
     allow_engine._preview_cache.clear()
-    text = await _execute(client, False, pid)
+    data = await _executed(client, False, pid)
     assert broker.count("POST /positions") == 1
-    assert text == f"RATE_LIMITED: {LIMITED} {MAYBE_SENT}"
+    _assert_unconfirmed(data, "RATE_LIMITED")
 
 
 # --- B7: the account rule on a 401 at the order POST ------------------------------------

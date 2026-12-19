@@ -180,6 +180,11 @@ _ORDER_MAYBE_SENT_SENTENCE = (
     "The order may have been sent before this error. Do not send it again before checking "
     "cap_trade_positions_list and cap_trade_orders_list."
 )
+# The SDK's closing sentence on a request that changes something and got no clear answer
+# (timeout, dropped connection, HTTP 5xx). The server says its own sentence instead.
+_SDK_MAY_BE_PROCESSED = (
+    "The broker may have processed this request: check the current state before repeating it."
+)
 _SENT_MARK = "mcp_order_sent"  # True: proven by a consumed preview; "maybe": cannot be known
 _AMBIGUOUS_MARK = "mcp_request_may_be_processed"
 
@@ -204,11 +209,20 @@ def _sdk_error_message(exc: BaseException) -> str:
     text = _sdk_text(exc)
     sent = getattr(exc, _SENT_MARK, False)
     if sent:
+        text, _ = _strip_sdk_may_be_processed(text)
         return _append(text, _ORDER_SENT_SENTENCE if sent is True else _ORDER_MAYBE_SENT_SENTENCE)
     if isinstance(exc, CapitalCLIError) and exc.code == ErrorCode.RATE_LIMITED:
         processed = getattr(exc, _AMBIGUOUS_MARK, False)
         return _append(text, _MAY_BE_PROCESSED_SENTENCE if processed else _RATE_LIMITED_SENTENCE)
     return text
+
+
+def _strip_sdk_may_be_processed(text: str) -> tuple[str, bool]:
+    """`text` without the SDK's closing "may have processed" sentence, and whether it was there."""
+    stripped = text.rstrip()
+    if not stripped.endswith(_SDK_MAY_BE_PROCESSED):
+        return text, False
+    return stripped[: -len(_SDK_MAY_BE_PROCESSED)].rstrip(), True
 
 
 def _append(text: str, sentence: str) -> str:
@@ -1372,19 +1386,17 @@ def _stored_preview(preview_id: str) -> Any:
 async def _execute_marked(call: Any, preview_id: str) -> Any:
     """Run an SDK execute; an error that may have come after the order was sent says so.
 
-    The SDK claims the preview right before the order POST and releases the claim only when
-    the broker certainly did not take the order; it stores the deal reference only after the
-    POST succeeded. So a free preview that is claimed with a deal reference afterwards means
-    the broker accepted the order (the error came from the confirmation poll): the message says
-    it was sent. Claimed without a deal reference means the POST failed ambiguously (timeout,
-    network, 5xx): it "may have been sent". Where the preview cannot tell (not readable before
-    the call) an upstream or session error is also "may have been sent"; with
-    CAP_PREVIEW_REUSE=allow (no claim recorded) every error except a known pre-send refusal
-    is. PREVIEW_ALREADY_USED never gets a sentence.
+    Right before the order POST the SDK counts the order (and, in block mode, claims the
+    preview); it undoes both only when the broker certainly did not take the order, and it
+    stores the deal reference once the POST is answered. An order whose answer or confirmation
+    could not be read is a result (confirmation TIMEOUT), not an error. A POST without a clear
+    answer (timeout, dropped connection, HTTP 5xx) raises UPSTREAM_ERROR ending with the SDK's
+    "may have processed" sentence: the message then says, once and in this server's words, that
+    the order may have been sent. See `_was_sent` for the full rule. PREVIEW_ALREADY_USED
+    never gets a sentence.
 
-    An exception that is not an SDK error (a raw network error or a non-JSON body on the POST)
-    becomes INTERNAL_ERROR with the sentence, unless the order was certainly not sent; then it
-    propagates unchanged. Cancellation is never caught.
+    An exception that is not an SDK error becomes INTERNAL_ERROR with the sentence, unless the
+    order was certainly not sent; then it propagates unchanged. Cancellation is never caught.
     """
     before = _stored_preview(preview_id)
     try:
@@ -1424,17 +1436,30 @@ def _preview_reuse_allowed() -> bool:
 
 
 def _was_sent(exc: Exception, preview_id: str, before: Any) -> bool | str:
-    """True: the broker accepted the order; "maybe": it may have; False: not sent / unknown."""
+    """True: the broker accepted the order; "maybe": it may have; False: not sent / unknown.
+
+    In order: PREVIEW_ALREADY_USED is never "sent"; an SDK error carrying the SDK's "may have
+    processed" sentence is "maybe"; a refusal the broker certainly did not take (the SDK's
+    `order_definitely_not_accepted`, or a pre-send code) is not sent; with
+    CAP_PREVIEW_REUSE=allow (no claim recorded) a non-SDK exception is "maybe" and any other SDK
+    error not sent (the SDK counts the order before the POST, so a state-file error comes
+    first); in block mode the stored preview tells.
+    """
     from capital_cli.core.errors import SessionError, UpstreamError
+    from capital_cli.core.risk import order_definitely_not_accepted
 
     code = _error_code(exc)
     if code == ErrorCode.PREVIEW_ALREADY_USED:
         return False
+    sdk = isinstance(exc, CapitalCLIError)
+    if isinstance(exc, CapitalCLIError) and _strip_sdk_may_be_processed(exc.message)[1]:
+        return "maybe"
+    if order_definitely_not_accepted(exc) or code in _PRE_SEND_CODES:
+        return False
     if _preview_reuse_allowed():
         # No claim tells: before the stored-preview rules, since a preview claimed under block
         # is sent again under allow (after a restart with the other setting).
-        return False if code in _PRE_SEND_CODES else "maybe"
-    sdk = isinstance(exc, CapitalCLIError)
+        return False if sdk else "maybe"
     transport = "maybe" if not sdk or isinstance(exc, UpstreamError | SessionError) else False
     if before is None:
         return transport
@@ -1460,10 +1485,12 @@ async def _ambiguous(call: Any) -> Any:
 def _execute_lock() -> asyncio.Lock:
     """The one lock that serialises executes in this process, made for the running loop.
 
-    The SDK counts an order only after its network calls, so two executes re-checked side by
-    side would both see room under the daily limit. Holding this lock across the re-check and
-    the SDK execute (through the confirmation wait) makes them run one at a time. Positions and
-    working orders share it. Separate server processes are not coordinated.
+    The SDK counts an order (and claims its preview) right before the order POST, after its own
+    reads, so two executes re-checked side by side by this server would both see room under the
+    daily limit. Holding this lock across the server's re-check and the SDK execute (through
+    the confirmation wait) keeps the re-check and the SDK's count together and makes executes
+    run one at a time. Positions and working orders share it. Separate server processes are not
+    coordinated.
     """
     global _EXECUTE_LOCK
     loop = asyncio.get_running_loop()
