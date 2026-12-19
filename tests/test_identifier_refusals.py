@@ -52,13 +52,15 @@ _ORDERS = {
 
 
 class _Broker:
-    """Records every request (method, raw path with query) and answers 200 with {}."""
+    """Records every request (method, raw path; its query apart) and answers 200 with {}."""
 
     def __init__(self):
-        self.requests: list[tuple[str, str]] = []
+        self.requests: list[tuple[str, str]] = []  # method, path without the query
+        self.queries: list[str] = []
 
     def handler(self, request: httpx.Request) -> httpx.Response:
-        self.requests.append((request.method, request.url.raw_path.decode()))
+        self.requests.append((request.method, request.url.raw_path.decode().split("?")[0]))
+        self.queries.append(request.url.query.decode())
         if request.method == "GET" and request.url.path == "/workingorders":
             return httpx.Response(200, json=_ORDERS)
         return httpx.Response(200, json={})
@@ -129,6 +131,7 @@ CASES = {
         ("GET", "/clientsentiment/"),
         False,
     ),
+    "market_prices": ("cap_market_prices", lambda v: {"epic": v}, ("GET", "/prices/"), False),
     "positions_get": (
         "cap_trade_positions_get",
         lambda v: {"deal_id": v},
@@ -205,7 +208,7 @@ CASES = {
 }
 IDS = list(CASES)
 # EPIC parameters are upper-cased by the tool before use.
-UPPER_CASED = {"market_get", "watchlists_remove_market_epic", "fetch"}
+UPPER_CASED = {"market_get", "market_prices", "watchlists_remove_market_epic", "fetch"}
 # What follows the identifier in the path of the request that carries it.
 SUFFIX = {"watchlists_remove_market_id": "/GOLD"}
 # A read of a fixed route (no identifier in it) the tool makes before the SDK refuses.
@@ -247,8 +250,8 @@ async def test_a_question_mark_or_hash_is_encoded_into_one_path_segment(
     sent = value.upper() if case in UPPER_CASED else value
     expected = (method, prefix + quote(sent, safe="") + SUFFIX.get(case, ""))
     assert expected in broker.requests
-    assert all("?" not in path for _, path in broker.requests)
     assert all("#" not in path for _, path in broker.requests)
+    assert not any("x=1" in query or "A#" in query for query in broker.queries)
 
 
 PREVIEWS = {
@@ -270,6 +273,48 @@ async def test_a_crafted_epic_is_refused_by_a_preview_and_nothing_is_sent(
     text = await _call(client, tool, {"epic": value, **PREVIEWS[tool]})
     assert text is not None and text.startswith("INVALID_REQUEST: "), text
     assert broker.requests == []
+
+
+async def _read(client, uri):
+    try:
+        await client.read_resource(uri)
+    except Exception as exc:  # noqa: BLE001 - FastMCP's MCPError; the text is what is asserted
+        return str(exc)
+    return None
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["..", "../positions/D1", "%2e%2e%2Fsession", "%2e%2e", "..%2Fx"],
+)
+async def test_the_market_cache_resource_does_not_match_a_path_like_epic(client, broker, value):
+    """The URI is normalised or does not fit the template: the tool code is not reached."""
+    text = await _read(client, f"cap://market-cache/{value}")
+    assert text is not None and text.startswith("Resource not found"), text
+    assert broker.requests == []
+
+
+async def test_the_market_cache_resource_refuses_an_encoded_backslash_in_the_sdk(client, broker):
+    text = await _read(client, "cap://market-cache/a%5Cb")
+    assert text is not None and "epic must not contain a slash or backslash" in text
+    assert broker.requests == []
+
+
+@pytest.mark.parametrize("value", ["A?x=1", "A#b"])
+async def test_the_market_cache_resource_cuts_a_query_or_fragment_off_as_the_uri_does(
+    client, broker, value
+):
+    """In a URI, ? and # start the query / fragment: the epic is `A`, one path segment."""
+    assert await _read(client, f"cap://market-cache/{value}") is None
+    assert broker.requests == [("GET", "/markets/A")]
+
+
+async def test_the_epic_of_a_watchlist_add_goes_into_the_body_not_the_path(client, broker):
+    await client.call_tool(
+        "cap_watchlists_add_market",
+        {"watchlist_id": "W1", "epic": "../positions/D1", "confirm": True},
+    )
+    assert broker.requests == [("PUT", "/watchlists/W1")]
 
 
 async def test_a_normal_epic_is_sent_as_it_is(client, broker):
