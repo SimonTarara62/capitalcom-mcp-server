@@ -21,7 +21,7 @@ Windsurf · ChatGPT — any MCP client.
 [![VerifyMCP score](https://verifymcp.io/badge/simontarara62-capitalcom-mcp-server/capitalcom-mcp.svg)](https://verifymcp.io/servers/simontarara62-capitalcom-mcp-server/capitalcom-mcp)
 [![PyPI downloads](https://img.shields.io/pypi/dm/capitalcom-mcp.svg?cacheSeconds=3600)](https://pypi.org/project/capitalcom-mcp/)
 
-Automated third-party scan of the published package; not a security audit or an endorsement.
+VerifyMCP score: automated third-party scan of the published package; not a security audit or an endorsement.
 
 > ⚠️ **Unofficial & educational.** Not affiliated with Capital.com. Trading is
 > risky and this is not financial advice. Trading is **disabled by default**;

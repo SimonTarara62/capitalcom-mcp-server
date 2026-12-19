@@ -24,17 +24,22 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   "candidate"; before, anything else was handled as one of the two. No release
   was affected. `RELEASING.md` now says to open a draft pull request for a
   candidate, because a pushed branch alone starts no CI.
+- **A dropped connection on a request that changes something is now
+  `UPSTREAM_ERROR`** (on an execute it was `INTERNAL_ERROR`).
 
 ### Fixed
-- **Close, cancel, amend and watchlist changes now say the right thing once.**
-  A timeout, dropped connection or HTTP 5xx ends with "The request may already
-  have been processed; check cap_trade_positions_list and cap_trade_orders_list
-  before repeating it." A rate-limited close, cancel or amend (429) says
-  nothing was sent again, where it used to say it may have been processed. An execute error
-  says once whether the order may have been sent.
+- **Close, cancel, amend and the other changing tools now say the right thing
+  once.** On close, cancel and amend a timeout, dropped connection or HTTP 5xx
+  ends with "The request may already have been processed; check
+  cap_trade_positions_list and cap_trade_orders_list before repeating it."
+  Watchlist, preference and demo top-up changes keep the SDK's own sentence
+  ("The broker may have processed this request: check the current state
+  before repeating it."), said once. A rate-limited close, cancel or amend
+  (429) says nothing was sent again, where it used to say it may have been
+  processed. An execute error says once whether the order may have been sent.
 
 ### Security
-- **With `capitalcom-cli` 0.8.1, an identifier that contained path characters
+- **Before `capitalcom-cli` 0.8.2, an identifier that contained path characters
   could make a tool call a different broker endpoint than its own**, including
   with trading switched off. This is fixed in `capitalcom-cli` 0.8.2, which this version
   requires. If you installed with pip or uvx, update `capitalcom-cli` to 0.8.2

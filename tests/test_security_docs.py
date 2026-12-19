@@ -263,7 +263,7 @@ def test_readme_carries_the_verifymcp_badge_and_its_limits():
     )
     assert badge in readme
     assert (
-        "\nAutomated third-party scan of the published package; "
+        "\nVerifyMCP score: automated third-party scan of the published package; "
         "not a security audit or an endorsement.\n"
     ) in readme
 

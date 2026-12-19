@@ -133,8 +133,8 @@ real-money risk. The Claude Desktop bundle sets them from its form: see
 - **A stop or take-profit level with a distance on the same side** is refused
   by the amend tools with `INVALID_REQUEST`; give only one.
 - **Amending a pending order counts against the broker's hourly order limit**
-  (order creation: 1000 per hour). Over the limit you get `RATE_LIMITED`; the
-  amend may already have been processed, so check `cap_trade_orders_list`.
+  (order creation: 1000 per hour). Over the limit you get `RATE_LIMITED`: the
+  amend was refused and nothing was sent again, so wait before trying again.
 - **Amend keeps what you do not mention.** `cap_trade_positions_amend` and
   `cap_trade_orders_amend` now re-send the current stop, take-profit and
   expiry for fields you leave out, because the broker removes anything an
@@ -177,16 +177,19 @@ An execute that ends in an **error** is different. If the error ends with
 connection or an HTTP 5xx left the outcome unknown: check the same two lists
 first. Any other error means the order was not placed. A refusal by the broker
 (a 429 or other 4xx on the order request) leaves the preview usable and the
-order is not counted. Close, cancel, amend and watchlist changes follow the
-same rule: after a timeout, dropped connection or 5xx the message says the
-request may already have been processed; after a 429 it says nothing was sent
-again.
+order is not counted. Close, cancel and amend follow the same rule: after a
+timeout, dropped connection or 5xx the message says the request may already
+have been processed and names `cap_trade_positions_list` and
+`cap_trade_orders_list`; after a 429 it says nothing was sent again. Watchlist,
+preference and demo top-up changes keep the SDK's own sentence ("The broker
+may have processed this request"), said once.
 
 ## Sessions that end, and a bundle form problem
 
 A trade call whose broker session ended is retried **once**, and only after
-the same account is active again. If it is not (for example the account was
-switched meanwhile), the call ends with `AUTH_FAILED` and nothing is sent
+the same account is active again. If the session cannot be renewed on that
+account, the call ends with `AUTH_FAILED`; if another account was made active
+meanwhile, it ends with `PREVIEW_ACCOUNT_MISMATCH`. Either way nothing is sent
 again. If the Claude Desktop form holds a value that cannot be used, the
 stream tools report it as a tool error (`CONFIG_INVALID: ...`) like every
 other tool, not as stream data. See [[Bundle Settings]].
