@@ -178,14 +178,21 @@ addressed to that local address:
   that the proxy passes on. Set `FASTMCP_HTTP_ALLOWED_HOSTS='["mcp.example.com"]'`.
 - `403`: the `Origin` header names another site. Set
   `FASTMCP_HTTP_ALLOWED_ORIGINS='["https://client.example"]'` to the origin your
-  client sends.
+  client sends; your proxy's log can show it.
 
-Both values are JSON lists; with a plain host name the server does not start
-(`Input should be a valid list`). The server's log names each host it refused.
-The check protects the endpoint, which has no authentication, from web pages in
-your browser: leave it on. `uvx capitalcom-mcp` installs the newest FastMCP that
-the version allows, so this can appear without an update of the server. stdio
-(the default, also in the Claude Desktop extension) is not affected.
+Set them in the server's environment, not in the `CAP_ENV_FILE` file, which
+FastMCP does not read; [[Client Setup]] shows the command.
+Both values are JSON lists: without the brackets and quotes the server does not
+start (`Input should be a valid list`). Write the host without `https://` and
+the origin with it. The server logs a warning that names the first `Host` it
+refuses; it logs nothing about a refused `Origin`.
+
+The check is meant to stop other websites open in your browser from calling the
+endpoint, which has no authentication: leave it on. The allowed list is not
+authentication either: the proxy or tunnel must still authenticate callers. A
+fresh install takes the newest FastMCP the server allows, even with a pinned
+server version, so this can appear without a new server release. stdio (the
+default, also in the Claude Desktop extension) is not affected.
 
 ## How does version pinning work?
 

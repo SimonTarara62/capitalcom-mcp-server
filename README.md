@@ -286,18 +286,28 @@ callers, and never expose it directly to the internet.
 listens on `127.0.0.1` or `localhost`, FastMCP 4.2.9 and later answers only
 requests addressed to that local address. A request whose `Host` header names
 another host gets `421 Misdirected Request`; one whose `Origin` header names
-another site gets `403 Forbidden Origin`. This keeps a web page in your browser
-from reaching the endpoint, which has no authentication. A proxy or tunnel
-that passes your public host name on needs it in the allowed list:
+another site gets `403 Forbidden Origin`. The check is meant to stop other
+websites open in your browser from calling the endpoint. A proxy or tunnel that
+passes your public host name on needs that name in the allowed list. Set it in
+the server's environment (in a systemd unit: an `Environment=` line), not in the
+`CAP_ENV_FILE` file, which FastMCP does not read:
 
 ```bash
-FASTMCP_HTTP_ALLOWED_HOSTS='["mcp.example.com"]'
-# only if the client sends an Origin header and is answered with 403:
-FASTMCP_HTTP_ALLOWED_ORIGINS='["https://client.example"]'
+CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \
+FASTMCP_HTTP_ALLOWED_HOSTS='["mcp.example.com"]' \
+  uvx capitalcom-mcp run --transport http --host 127.0.0.1 --port 8000
 ```
 
-Both values are JSON lists; with a plain host name the server does not start.
-The server's log names each host it refused. Leave the check on.
+If the client sends an `Origin` header and is answered with 403, add
+`FASTMCP_HTTP_ALLOWED_ORIGINS='["https://client.example"]'` the same way. Both
+values are JSON lists: without the brackets and quotes the server does not
+start. Write the host without `https://` and the origin with it. The server
+logs a warning that names the first `Host` it refuses; it logs nothing about a
+refused `Origin`.
+
+The allowed list is not authentication: the proxy or tunnel must still
+authenticate callers, or anyone who learns the address can use your account.
+Leave the check on.
 
 ## What's inside — tools, resources & prompts
 
