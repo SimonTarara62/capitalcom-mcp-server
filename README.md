@@ -289,8 +289,9 @@ another host gets `421 Misdirected Request`; one whose `Origin` header names
 another site gets `403 Forbidden Origin`. The check is meant to stop other
 websites open in your browser from calling the endpoint. A proxy or tunnel that
 passes your public host name on needs that name in the allowed list. Set it in
-the server's environment (in a systemd unit: an `Environment=` line), not in the
-`CAP_ENV_FILE` file, which FastMCP does not read:
+the server's environment, as in the command below (in a systemd unit: an
+`Environment=` line). Putting it into the `CAP_ENV_FILE` file is not enough:
+FastMCP does not look at that setting.
 
 ```bash
 CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \

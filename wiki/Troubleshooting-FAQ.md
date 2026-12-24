@@ -178,10 +178,11 @@ addressed to that local address:
   that the proxy passes on. Set `FASTMCP_HTTP_ALLOWED_HOSTS='["mcp.example.com"]'`.
 - `403`: the `Origin` header names another site. Set
   `FASTMCP_HTTP_ALLOWED_ORIGINS='["https://client.example"]'` to the origin your
-  client sends; your proxy's log can show it.
+  client sends (your proxy can be set to log it).
 
-Set them in the server's environment, not in the `CAP_ENV_FILE` file, which
-FastMCP does not read; [[Client Setup]] shows the command.
+Set them in the server's environment; [[Client Setup]] shows the command.
+Putting them into the `CAP_ENV_FILE` file is not enough: FastMCP does not look
+at that setting.
 Both values are JSON lists: without the brackets and quotes the server does not
 start (`Input should be a valid list`). Write the host without `https://` and
 the origin with it. The server logs a warning that names the first `Host` it
