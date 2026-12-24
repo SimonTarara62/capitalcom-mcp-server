@@ -167,6 +167,26 @@ Instead, reconcile:
 Only decide on a next action (retry, adjust, or leave it) once you know what
 actually happened. See "Ambiguous confirmations" in [[Safety Model]].
 
+## `421 Misdirected Request` or `403 Forbidden Origin` over HTTP
+
+You run the server with `--transport http` on `127.0.0.1` behind a reverse proxy
+or a tunnel, and the client gets one of these two answers. With FastMCP 4.2.9 and
+later, a server that listens on `127.0.0.1` or `localhost` answers only requests
+addressed to that local address:
+
+- `421`: the `Host` header names another host, usually your public host name
+  that the proxy passes on. Set `FASTMCP_HTTP_ALLOWED_HOSTS='["mcp.example.com"]'`.
+- `403`: the `Origin` header names another site. Set
+  `FASTMCP_HTTP_ALLOWED_ORIGINS='["https://client.example"]'` to the origin your
+  client sends.
+
+Both values are JSON lists; with a plain host name the server does not start
+(`Input should be a valid list`). The server's log names each host it refused.
+The check protects the endpoint, which has no authentication, from web pages in
+your browser: leave it on. `uvx capitalcom-mcp` installs the newest FastMCP that
+the version allows, so this can appear without an update of the server. stdio
+(the default, also in the Claude Desktop extension) is not affected.
+
 ## How does version pinning work?
 
 `uvx capitalcom-mcp` (no version) reuses the release already in its cache, so

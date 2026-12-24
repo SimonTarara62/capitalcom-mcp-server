@@ -282,6 +282,23 @@ reach the port can use your account through the server. Bind it to `127.0.0.1`
 unless it sits behind a reverse proxy that terminates TLS **and** authenticates
 callers, and never expose it directly to the internet.
 
+**Behind a reverse proxy or tunnel, name your public host.** While the server
+listens on `127.0.0.1` or `localhost`, FastMCP 4.2.9 and later answers only
+requests addressed to that local address. A request whose `Host` header names
+another host gets `421 Misdirected Request`; one whose `Origin` header names
+another site gets `403 Forbidden Origin`. This keeps a web page in your browser
+from reaching the endpoint, which has no authentication. A proxy or tunnel
+that passes your public host name on needs it in the allowed list:
+
+```bash
+FASTMCP_HTTP_ALLOWED_HOSTS='["mcp.example.com"]'
+# only if the client sends an Origin header and is answered with 403:
+FASTMCP_HTTP_ALLOWED_ORIGINS='["https://client.example"]'
+```
+
+Both values are JSON lists; with a plain host name the server does not start.
+The server's log names each host it refused. Leave the check on.
+
 ## What's inside — tools, resources & prompts
 
 This server exposes **42 tools**, **4 resources**, and **7 guided prompts**. All
