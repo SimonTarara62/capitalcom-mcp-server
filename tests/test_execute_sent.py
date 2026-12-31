@@ -672,7 +672,7 @@ async def test_allow_mode_an_sdk_error_after_the_count_says_may_have_been_sent(
     pid = _store(allow_engine, False)
     text = await _execute(client, False, pid)
     assert text.startswith(f"{code}: ")
-    assert SDK_SENTENCE not in text  # the SDK did not add its sentence to this one
+    assert SDK_SENTENCE not in text  # the server's own sentence is the only one
     assert text.endswith(MAYBE_SENT) and text.count(MAYBE_SENT) == 1
     assert NOT_SENT not in text
     assert allow_engine.state.get_order_count(order_day()) == 1  # counted, not undone

@@ -127,6 +127,16 @@ async def test_risk_policy_stays_readable_with_a_malformed_state_file(client, co
     assert payload["effective_limits"]["max_orders_per_day"]["value"] == 20
 
 
+async def test_risk_policy_stays_readable_with_a_state_file_that_is_no_utf_8(client):
+    """A file saved as UTF-16 (a Windows editor): the SDK's read ends with a Python error."""
+    from capital_cli.core.state import get_state_store
+
+    get_state_store().path.write_bytes(b"\xff\xfe{}")
+    payload = await _risk_policy(client)
+    assert payload["orders_today"] is None
+    assert payload["effective_limits"]["max_orders_per_day"]["value"] == 20
+
+
 async def test_risk_policy_stays_readable_when_the_state_file_cannot_be_opened(client):
     import os
 

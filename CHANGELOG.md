@@ -12,13 +12,17 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Requires `capitalcom-cli` 0.8.3** (`>=0.8.3,<0.9`). What you see:
   - **A redirect is an error, not a result.** An answer with an HTTP 3xx
     status, for example from a proxy or a sign-in page between you and the
-    broker, now ends every tool with `UPSTREAM_ERROR`, naming the status and
-    the host the redirect points to. Before, close, cancel, amend and
+    broker, now ends a tool with `UPSTREAM_ERROR`, naming the status and the
+    host the redirect points to. Before, close, cancel, amend and
     `cap_watchlists_delete` returned a result as if the request had gone
     through, and an order returned a `TIMEOUT` confirmation. For a request
     that changes something the text says that it may have been processed:
     check before repeating it. An order answered this way stays counted and
-    its preview stays used.
+    its preview stays used. Two cases stay as they were: when only the
+    confirmation of a request the broker already took is answered with a
+    redirect, the result has a `TIMEOUT` confirmation with the reason in
+    `confirmation.error`; and `cap_session_logout` still ends the local
+    session.
   - **A damaged order count stops an order.** When the `order_counter` entry
     of the state file cannot be read (a hand-edited file, for example), a
     preview and an order end with an error that names the file; nothing is
@@ -27,7 +31,11 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     count**, which could let `CAP_MAX_ORDERS_PER_DAY` be exceeded when several
     processes share the state file.
   - **A saved login is used only with the API key it was made with.** The
-    first call after the update logs in once more.
+    first call after the update logs in once more. An install that still
+    runs `capitalcom-cli` 0.8.2 or older and shares the state file ignores
+    this: it still uses a login made with another key, and the newer one logs
+    in again after each run of the older one that logs in or switches the
+    account.
   - **A rate limit answered with an HTTP 5xx on a request that changes
     something** now ends with the sentence that it may have been processed,
     like other 5xx answers.

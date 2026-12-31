@@ -120,6 +120,21 @@ async def test_a_500_on_the_changing_request_says_it_may_have_been_processed_onc
     assert broker.count(route) == 1
 
 
+@pytest.mark.parametrize("case", IDS)
+async def test_a_rate_limit_answered_with_a_503_says_it_may_have_been_processed_once(
+    client, fake_app, engine, monkeypatch, case  # noqa: F811
+):
+    """SDK 0.8.3: the broker's rate-limit code on a 5xx is no refusal."""
+    answer = httpx.Response(503, json={"errorCode": "error.too-many.requests"})
+    tool, args, route, broker = _setup((monkeypatch, fake_app, engine), case, answer)
+    text = await _error(client, tool, args)
+    assert text.startswith("RATE_LIMITED: HTTP 503")
+    assert text.endswith(PROCESSED)
+    assert text.count(PROCESSED) == 1
+    assert SDK_SENTENCE not in text and NOT_SENT not in text
+    assert broker.count(route) == 1
+
+
 _REDIRECT = httpx.Response(302, headers={"Location": "https://signin.example/login"})
 
 

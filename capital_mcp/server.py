@@ -186,7 +186,7 @@ _ORDER_MAYBE_SENT_SENTENCE = (
     "cap_trade_positions_list and cap_trade_orders_list."
 )
 # The SDK's closing sentence on a request that changes something and got no clear answer
-# (timeout, dropped connection, HTTP 5xx). Execute, close, cancel and amend say the server's own
+# (timeout, dropped connection, HTTP 3xx or 5xx). Execute, close, cancel and amend say the server's own
 # sentence instead; every other tool keeps this one, said once, at the end of the text.
 _SDK_MAY_BE_PROCESSED = (
     "The broker may have processed this request: check the current state before repeating it."
@@ -1410,7 +1410,7 @@ async def _execute_marked(call: Any, preview_id: str) -> Any:
     preview); it undoes both only when the broker certainly did not take the order, and it
     stores the deal reference once the POST is answered. An order whose answer or confirmation
     could not be read is a result (confirmation TIMEOUT), not an error. A POST without a clear
-    answer (timeout, dropped connection, HTTP 5xx) raises UPSTREAM_ERROR ending with the SDK's
+    answer (timeout, dropped connection, HTTP 3xx or 5xx) raises UPSTREAM_ERROR ending with the SDK's
     "may have processed" sentence: the message then says, once and in this server's words, that
     the order may have been sent. See `_was_sent` for the full rule. PREVIEW_ALREADY_USED
     never gets a sentence.
@@ -2305,16 +2305,17 @@ def _orders_today(now: datetime) -> int | None:
     """Orders counted today (UTC) in the SDK state file: the counter the daily limit checks.
 
     One counter per state file, shared by demo and live; a count stored for another day is 0.
-    None when the count cannot be read: the file cannot be opened, is no JSON object, or holds
-    an order count the SDK refuses. The policy stays readable; a preview or an order then ends
-    with the SDK's error, which names the file.
+    None when the count cannot be read: the file cannot be opened or decoded, is no JSON
+    object, or holds an order count the SDK refuses. The policy stays readable. For a file that
+    cannot be opened and for a refused count, a preview or an order ends with the SDK's error,
+    which names the file.
     """
     from capital_cli.core.state import get_state_store
 
     store = get_state_store()
     try:
         count = store.get_order_count(now.date().isoformat())
-    except (AttributeError, TypeError, CapitalCLIError):  # unknown, not 0
+    except Exception:  # noqa: BLE001 - whatever the read raises: unknown, not 0
         return None
     if not isinstance(count, int) or isinstance(count, bool) or _holds_no_object(store.path):
         return None
@@ -2327,7 +2328,7 @@ def _holds_no_object(path: Path) -> bool:
     and stay 0 here."""
     try:
         return not isinstance(json.loads(path.read_text()), dict)
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return False
 
 

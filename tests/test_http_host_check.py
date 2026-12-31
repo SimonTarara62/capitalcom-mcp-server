@@ -58,6 +58,7 @@ def _server(tmp_path: Path, host: str = "127.0.0.1", **settings: str):
         "USERPROFILE": str(home),
         "PATH": os.environ.get("PATH", ""),
         "PYTHONPATH": str(ROOT),
+        "FASTMCP_CHECK_FOR_UPDATES": "off",  # no request to PyPI at start
         **settings,
     }
     with log.open("w") as out:

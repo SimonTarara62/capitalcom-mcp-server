@@ -425,8 +425,8 @@ their own.
   (`CAP_PREVIEW_REUSE=block`). A repeat is refused with `PREVIEW_ALREADY_USED`.
   `allow` restores the old behaviour (repeat until the preview expires); `ask`
   is reserved for a later release and behaves like `block` today. If the
-  outcome of an execute call is unknown (timeout, network error, broker 5xx),
-  the preview stays used: check positions and orders, then create a new
+  outcome of an execute call is unknown (timeout, network error, a redirect or
+  a broker 5xx), the preview stays used: check positions and orders, then create a new
   preview. If the broker rejected the order (4xx), the preview can be executed
   again. A `REJECTED` deal confirmation (the broker accepted the request and
   then rejected the deal) still uses the preview: create a new one. Tool errors from the broker layer start with their error code, as in
