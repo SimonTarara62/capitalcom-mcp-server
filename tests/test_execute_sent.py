@@ -612,9 +612,8 @@ async def test_401_on_the_order_post_and_the_same_account_confirmed_sends_it_aga
 async def test_a_302_on_the_order_post_is_never_said_to_have_sent_nothing(
     client, fake_app, monkeypatch, request, mode, working_order
 ):
-    """SDK 0.8.2 returns a TIMEOUT result for a 3xx on the order POST; a later SDK may raise
-    UPSTREAM_ERROR with its "may have processed" sentence. Either is careful; a text without
-    a careful sentence is not."""
+    """SDK 0.8.3 takes a 3xx on the order POST for an error (UPSTREAM_ERROR) that the broker
+    may have processed: the text names the status and ends with the order sentence, once."""
     eng = request.getfixturevalue("engine" if mode == "block" else "allow_engine")
     route = TOOLS[working_order][1]
     broker = _Broker(
@@ -622,14 +621,10 @@ async def test_a_302_on_the_order_post_is_never_said_to_have_sent_nothing(
     )
     _wire(monkeypatch, fake_app, eng, broker)
     pid = _store(eng, working_order)
-    try:
-        data = await _executed(client, working_order, pid)
-    except ToolError as exc:
-        text = str(exc)
-        assert text.endswith(MAYBE_SENT) and text.count(MAYBE_SENT) == 1
-        assert SDK_SENTENCE not in text
-    else:
-        assert data["confirmation"]["status"] == "TIMEOUT"
+    text = await _execute(client, working_order, pid)
+    assert "302" in text and "x.test" in text
+    assert text.endswith(MAYBE_SENT) and text.count(MAYBE_SENT) == 1
+    assert SDK_SENTENCE not in text
     assert broker.count(f"POST {route}") == 1
     assert eng.state.get_order_count(order_day()) == 1  # counted, not undone
     if mode == "block":

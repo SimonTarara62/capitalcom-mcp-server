@@ -23,7 +23,7 @@ def test_build_backend_supports_pep_639():
 
 
 def test_sdk_pin():
-    assert '"capitalcom-cli>=0.8.2,<0.9"' in PYPROJECT
+    assert '"capitalcom-cli>=0.8.3,<0.9"' in PYPROJECT
 
 
 def test_python_range():
@@ -33,4 +33,4 @@ def test_python_range():
 
 
 def test_fastmcp_pin():
-    assert '"fastmcp>=4.2,<5"' in PYPROJECT
+    assert '"fastmcp>=4.2.9,<5"' in PYPROJECT

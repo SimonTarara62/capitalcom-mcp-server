@@ -12,6 +12,7 @@ import math
 import os
 import re
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
 from capital_cli.core.errors import CapitalCLIError, ErrorCode
@@ -2304,15 +2305,30 @@ def _orders_today(now: datetime) -> int | None:
     """Orders counted today (UTC) in the SDK state file: the counter the daily limit checks.
 
     One counter per state file, shared by demo and live; a count stored for another day is 0.
-    None when the file does not have the shape the SDK writes, so the policy stays readable.
+    None when the count cannot be read: the file cannot be opened, is no JSON object, or holds
+    an order count the SDK refuses. The policy stays readable; a preview or an order then ends
+    with the SDK's error, which names the file.
     """
     from capital_cli.core.state import get_state_store
 
+    store = get_state_store()
     try:
-        count = get_state_store().get_order_count(now.date().isoformat())
-    except (AttributeError, TypeError):  # a state file of the wrong shape: unknown, not 0
+        count = store.get_order_count(now.date().isoformat())
+    except (AttributeError, TypeError, CapitalCLIError):  # unknown, not 0
         return None
-    return count if isinstance(count, int) and not isinstance(count, bool) else None
+    if not isinstance(count, int) or isinstance(count, bool) or _holds_no_object(store.path):
+        return None
+    return count
+
+
+def _holds_no_object(path: Path) -> bool:
+    """True when `path` holds JSON that is no object. The SDK reads such a state file as one
+    without an order count; a missing file and one that is no JSON count as empty there too,
+    and stay 0 here."""
+    try:
+        return not isinstance(json.loads(path.read_text()), dict)
+    except (OSError, ValueError):
+        return False
 
 
 def _next_utc_midnight(now: datetime) -> str:
