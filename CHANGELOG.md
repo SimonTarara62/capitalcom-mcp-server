@@ -6,6 +6,71 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-31
+
+### Changed
+- **Requires `capitalcom-cli` 0.8.3** (`>=0.8.3,<0.9`). What you see:
+  - **A redirect is an error, not a result.** An answer with an HTTP 3xx
+    status, for example from a proxy or a sign-in page between you and the
+    broker, now ends a tool with `UPSTREAM_ERROR`, naming the status and the
+    host the redirect points to. Before, close, cancel, amend and
+    `cap_watchlists_delete` returned a result as if the request had gone
+    through, and an order returned a `TIMEOUT` confirmation. For a request
+    that changes something the text says that it may have been processed:
+    check before repeating it. An order answered this way stays counted and
+    its preview stays used. Three cases stay as they were: when only the
+    confirmation of a request the broker already took is answered with a
+    redirect, the result has a `TIMEOUT` confirmation with the reason in
+    `confirmation.error`; a preview whose read of the market is answered
+    with one reports a failed `market_details` check; and
+    `cap_session_logout` still ends the local session.
+  - **A damaged order count stops an order.** When the `order_counter` entry
+    of the state file cannot be read (a hand-edited file, for example), a
+    preview and an order end with an error that names the file; nothing is
+    sent. Before, some such entries were read as "no orders today".
+  - **An order sent around midnight UTC no longer resets the day's order
+    count**, which could let `CAP_MAX_ORDERS_PER_DAY` be exceeded when several
+    processes share the state file.
+  - **A saved login is used only with the API key it was made with.** The
+    first call after the update logs in once more. An install that still
+    runs `capitalcom-cli` 0.8.2 and shares the state file ignores
+    this: it still uses a login made with another key, and the newer one logs
+    in again after each run of the older one that logs in or switches the
+    account.
+  - **A rate limit answered with an HTTP 5xx on a request that changes
+    something** now ends with the sentence that it may have been processed,
+    like other 5xx answers.
+- **Requires `fastmcp` 4.2.9** (`>=4.2.9,<5`). From that version on, the HTTP
+  transport on `127.0.0.1` or `localhost` answers only requests addressed to
+  that local address: another `Host` gets `421 Misdirected Request`, another
+  `Origin` gets `403 Forbidden Origin`. Behind a reverse proxy or tunnel, set
+  `FASTMCP_HTTP_ALLOWED_HOSTS` (and, if the client sends an `Origin`,
+  `FASTMCP_HTTP_ALLOWED_ORIGINS`) to JSON lists in the server's environment,
+  as "Remote / VPS hosting" in the README describes. A fresh install of 0.9.3
+  already got a FastMCP with this check. stdio, also in the Claude Desktop
+  extension, is not affected.
+- The Claude Desktop bundle ships `capitalcom-cli` 0.8.3 and `fastmcp` 4.2.11.
+
+### Fixed
+- **`cap://risk-policy` stays readable when the order count cannot be read.**
+  With `capitalcom-cli` 0.8.3, which a fresh install of 0.9.3 already
+  resolved, a damaged `order_counter` entry made the resource fail. It now
+  shows `orders_today: null`. A running server shows the same when the state
+  file can no longer be read at all; a server that is started with such a
+  file still fails while it loads the saved login.
+
+### Security
+- **Before `capitalcom-cli` 0.8.3, the connection of the streaming tools
+  could follow a redirect, also to another host, and the session tokens went
+  along** (with recent versions of `websockets`). The connection now fails
+  with `UPSTREAM_ERROR`. Requests to the REST API never followed a redirect.
+  This is fixed in `capitalcom-cli` 0.8.3, which this version requires. If
+  you installed with pip or uvx, update `capitalcom-cli` to 0.8.3 to get the
+  fix, even on 0.9.3; the Claude Desktop bundle gets it with this release.
+- **After a new API key for the same login, the saved login of the old key
+  was still used until it ended**, up to 10 minutes after its last use. Fixed
+  in `capitalcom-cli` 0.8.3 as well.
+
 ## [0.9.3] - 2026-12-19
 
 ### Changed

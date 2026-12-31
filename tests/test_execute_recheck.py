@@ -106,6 +106,29 @@ async def test_daily_limit_reached_is_refused(client, fake_app, working_order):
     _sdk(fake_app, working_order).assert_not_awaited()
 
 
+@pytest.mark.parametrize("working_order", [False, True])
+@pytest.mark.parametrize("count", ['"3"', "null", "[3]"])
+async def test_an_order_count_that_cannot_be_read_sends_nothing(
+    client, fake_app, working_order, count
+):
+    """SDK 0.8.3 refuses to count from zero: the error names the state file."""
+    fake_app.risk_engine = engine = _engine(cap_max_orders_per_day=2)
+    pid = _store(engine, working_order=working_order)
+    today = datetime.now(UTC).date().isoformat()
+    path = Path(engine.state.path)
+    text = path.read_text()
+    assert text.endswith("}")
+    path.write_text(f'{text[:-1]}, "order_counter": {{"date": "{today}", "count": {count}}}}}')
+    with pytest.raises(ToolError) as exc:
+        await _call(client, working_order, pid)
+    message = str(exc.value)
+    assert message.startswith("INTERNAL_ERROR: The order count in the state file cannot be read")
+    assert str(path) in message
+    assert "may have been sent" not in message
+    _sdk(fake_app, working_order).assert_not_awaited()
+    assert engine.state.load_preview(pid).executed_at is None  # not claimed
+
+
 async def test_three_advance_previews_cannot_pass_a_daily_limit_of_two(client, fake_app):
     """Re-test N1: previews made in advance used to all execute."""
     fake_app.risk_engine = engine = _engine(cap_max_orders_per_day=2)

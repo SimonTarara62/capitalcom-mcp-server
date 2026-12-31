@@ -57,8 +57,8 @@ refused with `PREVIEW_ALREADY_USED`, and no order is sent. The setting
 | `allow` | A preview can be executed repeatedly until it expires (the behaviour before 0.5.0). |
 | `ask` | Reserved for a later release. It behaves like `block` today. |
 
-If the outcome of an execute call is unknown (timeout, network error, broker
-5xx), the preview stays used. Check `cap_trade_positions_list` and
+If the outcome of an execute call is unknown (timeout, network error, a
+redirect or a broker 5xx), the preview stays used. Check `cap_trade_positions_list` and
 `cap_trade_orders_list`, then create a new preview. If the broker rejected the
 order (HTTP 4xx), the preview can be executed again. A `REJECTED` deal
 confirmation (the broker accepted the request and then rejected the deal) still
@@ -174,11 +174,11 @@ reference) to see what actually happened before deciding on a next action.
 
 An execute that ends in an **error** is different. If the error ends with
 "The order may have been sent before this error", a timeout, a dropped
-connection or an HTTP 5xx left the outcome unknown: check the same two lists
-first. Any other error means the order was not placed. A refusal by the broker
+connection, a redirect (HTTP 3xx) or an HTTP 5xx left the outcome unknown:
+check the same two lists first. Any other error means the order was not placed. A refusal by the broker
 (a 429 or other 4xx on the order request) leaves the preview usable and the
 order is not counted. Close, cancel and amend follow the same rule: after a
-timeout, dropped connection or 5xx the message says the request may already
+timeout, dropped connection, redirect or 5xx the message says the request may already
 have been processed and names `cap_trade_positions_list` and
 `cap_trade_orders_list`; after a 429 it says nothing was sent again. Watchlist,
 preference and demo top-up changes keep the SDK's own sentence ("The broker

@@ -121,6 +121,39 @@ async def test_a_500_on_the_changing_request_says_it_may_have_been_processed_onc
 
 
 @pytest.mark.parametrize("case", IDS)
+async def test_a_rate_limit_answered_with_a_503_says_it_may_have_been_processed_once(
+    client, fake_app, engine, monkeypatch, case  # noqa: F811
+):
+    """SDK 0.8.3: the broker's rate-limit code on a 5xx is no refusal."""
+    answer = httpx.Response(503, json={"errorCode": "error.too-many.requests"})
+    tool, args, route, broker = _setup((monkeypatch, fake_app, engine), case, answer)
+    text = await _error(client, tool, args)
+    assert text.startswith("RATE_LIMITED: HTTP 503")
+    assert text.endswith(PROCESSED)
+    assert text.count(PROCESSED) == 1
+    assert SDK_SENTENCE not in text and NOT_SENT not in text
+    assert broker.count(route) == 1
+
+
+_REDIRECT = httpx.Response(302, headers={"Location": "https://signin.example/login"})
+
+
+@pytest.mark.parametrize("case", IDS)
+async def test_a_redirect_on_the_changing_request_is_an_error_that_may_have_been_processed(
+    client, fake_app, engine, monkeypatch, case  # noqa: F811
+):
+    """SDK 0.8.3: a 3xx (a proxy or sign-in page before the broker) is no result."""
+    tool, args, route, broker = _setup((monkeypatch, fake_app, engine), case, _REDIRECT)
+    text = await _error(client, tool, args)
+    assert text.startswith("UPSTREAM_ERROR: ")
+    assert "302" in text and "signin.example" in text
+    assert text.endswith(PROCESSED)
+    assert text.count(PROCESSED) == 1
+    assert SDK_SENTENCE not in text
+    assert broker.count(route) == 1
+
+
+@pytest.mark.parametrize("case", IDS)
 async def test_a_429_on_the_confirmation_poll_returns_the_result_unconfirmed(
     client, fake_app, engine, monkeypatch, case  # noqa: F811
 ):
@@ -172,6 +205,23 @@ async def test_a_timeout_on_a_watchlist_delete_keeps_the_sdk_sentence_once(
     )
     text = await _error(client, "cap_watchlists_delete", {"watchlist_id": "w1", "confirm": True})
     assert text.startswith("UPSTREAM_ERROR: ")
+    assert text.endswith(SDK_SENTENCE) and text.count(SDK_SENTENCE) == 1
+    assert PROCESSED not in text
+    assert broker.count("DELETE /watchlists/w1") == 1
+
+
+async def test_a_redirect_on_a_watchlist_delete_is_an_error_and_not_a_deletion(
+    client, fake_app, engine, monkeypatch  # noqa: F811
+):
+    """Before SDK 0.8.3 a 3xx here was reported as "deleted"."""
+    broker = _Broker()
+    broker.routes["DELETE /watchlists/w1"] = _REDIRECT
+    _wire_service(
+        monkeypatch, fake_app, engine, broker, watchlists, "watchlists", watchlists.WatchlistService
+    )
+    text = await _error(client, "cap_watchlists_delete", {"watchlist_id": "w1", "confirm": True})
+    assert text.startswith("UPSTREAM_ERROR: ")
+    assert "302" in text and "signin.example" in text
     assert text.endswith(SDK_SENTENCE) and text.count(SDK_SENTENCE) == 1
     assert PROCESSED not in text
     assert broker.count("DELETE /watchlists/w1") == 1

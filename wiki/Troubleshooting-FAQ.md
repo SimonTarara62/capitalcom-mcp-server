@@ -73,7 +73,7 @@ of `uvx` in the entry's `command`: run `which uvx` in a terminal (for example
 
 The first launch of the bundle or of a `uvx` entry downloads Python packages,
 which can take longer than the client waits. Start it once in a terminal so the
-download is cached: `uvx capitalcom-mcp==0.9.3 doctor` (use the version your
+download is cached: `uvx capitalcom-mcp==0.9.4 doctor` (use the version your
 entry pins).
 
 ## "Trading is disabled" / `TradingDisabledError` or `EpicNotAllowedError`
@@ -131,7 +131,10 @@ client, a script, a second copy of the server). Order creation is limited to
 1000 per hour, and amending a pending order counts. Otherwise the limit is 10
 requests per second per endpoint. Wait, then try again. After a close, cancel
 or amend, a message ending "Nothing was sent again; wait before trying again."
-means the request was refused: wait and repeat it. If the broker rate-limited
+means the request was refused: wait and repeat it. A message saying "The
+request may already have been processed" (the limit came with an HTTP 5xx)
+means the outcome is unknown: check `cap_trade_positions_list` /
+`cap_trade_orders_list` before repeating it. If the broker rate-limited
 only the confirmation, you get a `TIMEOUT` result instead (see below): check
 `cap_trade_positions_list` / `cap_trade_orders_list` first. After an execute,
 read the end of the message: if it says the order was or may have been sent, do
@@ -148,6 +151,19 @@ there only a second copy of the extension can hold it. The SDK waits about 10 se
 over a lock older than about 5 seconds, so wait a moment and retry. If no
 other process is running and it persists, remove the lock file named in the
 message.
+
+## `INTERNAL_ERROR: The order count in the state file cannot be read`
+
+The `order_counter` entry of the SDK state file is damaged, for example after
+an edit by hand. A preview and an order stop with this error and nothing is
+sent: counted from zero, the entry would lift the daily order limit.
+`cap://risk-policy` shows `orders_today: null` meanwhile. The message names
+the file (the Claude Desktop extension has its own,
+`~/.config/capital-mcp/bundle-state.json`). Correct the entry to
+`{"date": "YYYY-MM-DD", "count": N}` with today's date in UTC and the number
+of orders sent today, and save the file as valid JSON in UTF-8 without a byte
+order mark. If you remove the entry instead, orders already sent today are no
+longer counted.
 
 ## A trade returned `TIMEOUT` — what do I do?
 
@@ -201,7 +217,7 @@ default, also in the Claude Desktop extension) is not affected.
 it neither tracks the latest release nor stays fixed: what you get depends on
 what was cached. Use `uvx capitalcom-mcp@latest …` to refresh. For production
 or real-money use, pin the exact version in your client config, e.g.
-`"args": ["capitalcom-mcp==0.9.3"]` (CLI: `uvx capitalcom-mcp==0.9.3 run …`).
+`"args": ["capitalcom-mcp==0.9.4"]` (CLI: `uvx capitalcom-mcp==0.9.4 run …`).
 Pin to a version you've reviewed and bump deliberately after reading the
 CHANGELOG.
 

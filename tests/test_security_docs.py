@@ -309,6 +309,7 @@ def test_current_notes_are_the_version_section_after_the_release_step():
 
 def test_unreleased_changelog_names_the_sdk_it_requires():
     section = _current_notes(_read("CHANGELOG.md"), _base_version())
-    assert "capitalcom-cli` 0.8.2" in section
+    assert "capitalcom-cli` 0.8.3" in section
+    assert "fastmcp` 4.2.9" in section
     assert "### Fixed" in section
-    assert "INVALID_REQUEST" in section
+    assert "FASTMCP_HTTP_ALLOWED_HOSTS" in section
