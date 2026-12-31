@@ -17,7 +17,7 @@ The server surfaces these error types. The **safety-refusal** errors (`TradingDi
 | `EpicNotAllowedError` | Epic is not in the allowlist. |
 | `PreviewError` | Preview-related error. |
 | `RateLimitError` | Rate limit exceeded. |
-| `RateLimitedError` | The broker refused the request because a rate limit was reached. |
+| `RateLimitedError` | The broker answered that a rate limit was reached. |
 | `RiskLimitError` | Risk limit exceeded. |
 | `SessionError` | Session-related error. |
 | `TradingDisabledError` | Trading is disabled. |

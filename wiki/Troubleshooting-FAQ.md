@@ -73,7 +73,7 @@ of `uvx` in the entry's `command`: run `which uvx` in a terminal (for example
 
 The first launch of the bundle or of a `uvx` entry downloads Python packages,
 which can take longer than the client waits. Start it once in a terminal so the
-download is cached: `uvx capitalcom-mcp==0.9.3 doctor` (use the version your
+download is cached: `uvx capitalcom-mcp==0.9.4 doctor` (use the version your
 entry pins).
 
 ## "Trading is disabled" / `TradingDisabledError` or `EpicNotAllowedError`
@@ -149,6 +149,18 @@ over a lock older than about 5 seconds, so wait a moment and retry. If no
 other process is running and it persists, remove the lock file named in the
 message.
 
+## `INTERNAL_ERROR: The order count in the state file cannot be read`
+
+The `order_counter` entry of the SDK state file is damaged, for example after
+an edit by hand. A preview and an order stop with this error and nothing is
+sent: counted from zero, the entry would lift the daily order limit.
+`cap://risk-policy` shows `orders_today: null` meanwhile. The message names
+the file (the Claude Desktop extension has its own,
+`~/.config/capital-mcp/bundle-state.json`). Correct the entry to
+`{"date": "YYYY-MM-DD", "count": N}` with today's date in UTC and the number
+of orders sent today. If you remove the entry instead, orders already sent
+today are no longer counted.
+
 ## A trade returned `TIMEOUT` — what do I do?
 
 A deal confirmation can come back `TIMEOUT` when the server could not read
@@ -201,7 +213,7 @@ default, also in the Claude Desktop extension) is not affected.
 it neither tracks the latest release nor stays fixed: what you get depends on
 what was cached. Use `uvx capitalcom-mcp@latest …` to refresh. For production
 or real-money use, pin the exact version in your client config, e.g.
-`"args": ["capitalcom-mcp==0.9.3"]` (CLI: `uvx capitalcom-mcp==0.9.3 run …`).
+`"args": ["capitalcom-mcp==0.9.4"]` (CLI: `uvx capitalcom-mcp==0.9.4 run …`).
 Pin to a version you've reviewed and bump deliberately after reading the
 CHANGELOG.
 
