@@ -282,6 +282,34 @@ reach the port can use your account through the server. Bind it to `127.0.0.1`
 unless it sits behind a reverse proxy that terminates TLS **and** authenticates
 callers, and never expose it directly to the internet.
 
+**Behind a reverse proxy or tunnel, name your public host.** While the server
+listens on `127.0.0.1` or `localhost`, FastMCP 4.2.9 and later answers only
+requests addressed to that local address. A request whose `Host` header names
+another host gets `421 Misdirected Request`; one whose `Origin` header names
+another site gets `403 Forbidden Origin`. The check is meant to stop other
+websites open in your browser from calling the endpoint. A proxy or tunnel that
+passes your public host name on needs that name in the allowed list. Set it in
+the server's environment, as in the command below (in a systemd unit: an
+`Environment=` line). Putting it into the `CAP_ENV_FILE` file is not enough:
+FastMCP does not look at that setting.
+
+```bash
+CAP_ENV_FILE=/home/you/.config/capital-mcp/.env \
+FASTMCP_HTTP_ALLOWED_HOSTS='["mcp.example.com"]' \
+  uvx capitalcom-mcp run --transport http --host 127.0.0.1 --port 8000
+```
+
+If the client sends an `Origin` header and is answered with 403, add
+`FASTMCP_HTTP_ALLOWED_ORIGINS='["https://client.example"]'` the same way. Both
+values are JSON lists: without the brackets and quotes the server does not
+start. Write the host without `https://` and the origin with it. The server
+logs a warning that names the first `Host` it refuses; it logs nothing about a
+refused `Origin`.
+
+The allowed list is not authentication: the proxy or tunnel must still
+authenticate callers, or anyone who learns the address can use your account.
+Leave the check on.
+
 ## What's inside — tools, resources & prompts
 
 This server exposes **42 tools**, **4 resources**, and **7 guided prompts**. All
