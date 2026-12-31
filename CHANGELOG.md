@@ -18,11 +18,12 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     through, and an order returned a `TIMEOUT` confirmation. For a request
     that changes something the text says that it may have been processed:
     check before repeating it. An order answered this way stays counted and
-    its preview stays used. Two cases stay as they were: when only the
+    its preview stays used. Three cases stay as they were: when only the
     confirmation of a request the broker already took is answered with a
     redirect, the result has a `TIMEOUT` confirmation with the reason in
-    `confirmation.error`; and `cap_session_logout` still ends the local
-    session.
+    `confirmation.error`; a preview whose read of the market is answered
+    with one reports a failed `market_details` check; and
+    `cap_session_logout` still ends the local session.
   - **A damaged order count stops an order.** When the `order_counter` entry
     of the state file cannot be read (a hand-edited file, for example), a
     preview and an order end with an error that names the file; nothing is
@@ -32,7 +33,7 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
     processes share the state file.
   - **A saved login is used only with the API key it was made with.** The
     first call after the update logs in once more. An install that still
-    runs `capitalcom-cli` 0.8.2 or older and shares the state file ignores
+    runs `capitalcom-cli` 0.8.2 and shares the state file ignores
     this: it still uses a login made with another key, and the newer one logs
     in again after each run of the older one that logs in or switches the
     account.
@@ -53,9 +54,10 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed
 - **`cap://risk-policy` stays readable when the order count cannot be read.**
   With `capitalcom-cli` 0.8.3, which a fresh install of 0.9.3 already
-  resolved, a damaged `order_counter` entry made the resource fail; so did,
-  with any version, a state file that could not be opened. The resource now
-  shows `orders_today: null` in both cases.
+  resolved, a damaged `order_counter` entry made the resource fail. It now
+  shows `orders_today: null`. A running server shows the same when the state
+  file can no longer be read at all; a server that is started with such a
+  file still fails while it loads the saved login.
 
 ### Security
 - **Before `capitalcom-cli` 0.8.3, the connection of the streaming tools

@@ -2306,9 +2306,10 @@ def _orders_today(now: datetime) -> int | None:
 
     One counter per state file, shared by demo and live; a count stored for another day is 0.
     None when the count cannot be read: the file cannot be opened or decoded, is no JSON
-    object, or holds an order count the SDK refuses. The policy stays readable. For a file that
-    cannot be opened and for a refused count, a preview or an order ends with the SDK's error,
-    which names the file.
+    object, or holds an order count the SDK refuses. The policy of a running server stays
+    readable (a server started with a state file it cannot read fails earlier, while the SDK
+    loads the saved login). For a file that cannot be opened and for a refused count, a preview
+    or an order ends with the SDK's error, which names the file.
     """
     from capital_cli.core.state import get_state_store
 

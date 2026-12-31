@@ -128,7 +128,10 @@ async def test_risk_policy_stays_readable_with_a_malformed_state_file(client, co
 
 
 async def test_risk_policy_stays_readable_with_a_state_file_that_is_no_utf_8(client):
-    """A file saved as UTF-16 (a Windows editor): the SDK's read ends with a Python error."""
+    """A file saved as UTF-16 (a Windows editor): the SDK's read ends with a Python error.
+
+    This is a server that is already running; one started with such a file fails earlier.
+    """
     from capital_cli.core.state import get_state_store
 
     get_state_store().path.write_bytes(b"\xff\xfe{}")

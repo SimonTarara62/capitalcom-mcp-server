@@ -131,7 +131,7 @@ client, a script, a second copy of the server). Order creation is limited to
 1000 per hour, and amending a pending order counts. Otherwise the limit is 10
 requests per second per endpoint. Wait, then try again. After a close, cancel
 or amend, a message ending "Nothing was sent again; wait before trying again."
-means the request was refused: wait and repeat it. A message ending "The
+means the request was refused: wait and repeat it. A message saying "The
 request may already have been processed" (the limit came with an HTTP 5xx)
 means the outcome is unknown: check `cap_trade_positions_list` /
 `cap_trade_orders_list` before repeating it. If the broker rate-limited
