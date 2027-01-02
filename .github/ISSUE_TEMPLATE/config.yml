@@ -3,6 +3,6 @@ contact_links:
   - name: Security vulnerability
     url: https://github.com/SimonTarara62/capitalcom-mcp-server/security/advisories/new
     about: Report security issues privately — do not open a public issue.
-  - name: Capital.com MCP on PyPI
+  - name: Capital.com MCP (unofficial) on PyPI
     url: https://pypi.org/project/capitalcom-mcp/
     about: Installation and release notes.

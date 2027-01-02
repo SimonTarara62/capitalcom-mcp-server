@@ -6,6 +6,38 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.5] - 2027-01-02
+
+### Changed
+- **The name says "unofficial" wherever it stands alone.** The title in the
+  MCP Registry entry (`server.json`), the heading of the README and of the wiki
+  home page are now "Capital.com MCP (unofficial)", the name the Claude Desktop
+  extension and the server itself already had. The same goes for the footer of
+  every prompt, the banner of `capitalcom-mcp init`, the first line of the
+  instructions the server sends to a client, and the issue templates.
+  `capitalcom-mcp --help` describes itself as "Unofficial Capital.com MCP
+  server". This project is not
+  made or endorsed by Capital.com, and the name should not suggest otherwise.
+  Registry entries of earlier versions keep their old title; they cannot be
+  edited.
+
+### Fixed
+- **An id the broker does not know gets a plain sentence.** `UPSTREAM_ERROR`
+  for an unknown EPIC, deal id, deal reference or watchlist id, and for a
+  candle resolution the broker does not accept, still carries the broker's
+  code (`HTTP 404: error.not-found.epic`, for example) and now ends with what
+  to do, such as "Find the exact EPIC with cap_market_search." Other broker
+  answers are unchanged.
+- **A refused call is one line in the server log.** Every error from the SDK
+  under a tool, resource or prompt (a missing `confirm`, a limit, a broker
+  answer) wrote a full traceback to the log the client shows. It is now one
+  line with the tool, the error code and the message. An unexpected error and
+  every `INTERNAL_ERROR` keep their traceback.
+- **The descriptions of `cap_session_switch_account` and `cap_session_login`**
+  said a switched account falls back to the broker's default when the session
+  is renewed. Since 0.9.0 the chosen account is kept; the descriptions now say
+  so.
+
 ## [0.9.4] - 2026-12-31
 
 ### Changed

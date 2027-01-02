@@ -67,7 +67,7 @@ logger = logging.getLogger(__name__)
 # The `instructions` are sent to the client/agent as the server's usage guide:
 # how to pick the right tool and the mandatory order of operations.
 INSTRUCTIONS = """\
-Capital.com trading + market-data server (built on the capitalcom-cli SDK).
+Unofficial Capital.com trading + market-data server (built on the capitalcom-cli SDK).
 
 WHAT YOU CAN DO
 - Markets: cap_market_search (find an EPIC by name) -> cap_market_get (dealing
@@ -169,6 +169,31 @@ _SDK_RATE_LIMIT_WAIT = "Wait before sending the request again."
 # Read tools, and any call known not to have been sent.
 _RATE_LIMITED_SENTENCE = "Nothing was sent again; wait before trying again."
 
+# The broker's answers for an id it does not know (HTTP 4xx, the whole error code), and what a
+# caller can do about each. The broker's code stays in the message; the sentence follows it.
+_BROKER_CODE_SENTENCES = {
+    "error.not-found.epic": (
+        "The broker does not know this EPIC. Find the exact EPIC with cap_market_search."
+    ),
+    "error.not-found.dealId": (
+        "The broker found no open position (position tools) or working order (order tools) with "
+        "this deal id on the active account. A confirmation's dealId is not always the position's "
+        "id. List both with cap_trade_positions_list and cap_trade_orders_list."
+    ),
+    "error.invalid.dealReference": (
+        "The broker does not know this deal reference. Pass the dealReference that the execute, "
+        "close, cancel or amend call returned."
+    ),
+    "error.invalid.watchlist": (
+        "The broker has no watchlist with this id. List them with cap_watchlists_list."
+    ),
+    "error.invalid.resolution": (
+        "The broker does not accept this resolution. Use MINUTE, MINUTE_5, MINUTE_15, MINUTE_30, "
+        "HOUR, HOUR_4, DAY or WEEK."
+    ),
+}
+_BROKER_ANSWER = re.compile(r"HTTP 4[0-9]{2}: (\S+)", re.ASCII)
+
 # Appended when the execute error arrived after the order had been sent to the broker.
 _ORDER_SENT_SENTENCE = (
     "The order was sent before this error. Do not send it again; check "
@@ -216,7 +241,8 @@ def _sdk_error_message(exc: BaseException) -> str:
     In order: an execute error marked sent or maybe sent ends with the order sentence; an error
     that carried the SDK's "may have processed" sentence ends with this server's sentence on
     close, cancel and amend, and with the SDK's own sentence on every other tool (also when the
-    code is RATE_LIMITED); a RATE_LIMITED error without it says nothing was sent again.
+    code is RATE_LIMITED); a RATE_LIMITED error without it says nothing was sent again; a
+    broker answer for an unknown id (_BROKER_CODE_SENTENCES) says what to do.
     """
     # The appended sentences come after _sdk_text, so they are never scanned for a hint.
     text = _sdk_text(exc)
@@ -230,6 +256,10 @@ def _sdk_error_message(exc: BaseException) -> str:
             return _append(text, _MAY_BE_PROCESSED_SENTENCE if trading else _SDK_MAY_BE_PROCESSED)
         if exc.code == ErrorCode.RATE_LIMITED:
             return _append(text, _RATE_LIMITED_SENTENCE)
+        if exc.code == ErrorCode.UPSTREAM_ERROR and (answer := _BROKER_ANSWER.fullmatch(text)):
+            sentence = _BROKER_CODE_SENTENCES.get(answer[1])
+            if sentence is not None:
+                return _append(text, sentence)
     return text
 
 
@@ -364,6 +394,31 @@ class _PromptNumberErrors(Middleware):
                 f"INVALID_REQUEST: {name} must be a number, for example {example}."
             ) from None
 
+
+class _OneLineRefusals(logging.Filter):
+    """Log an SDK error under a tool, resource or prompt as one line with its code, without a
+    traceback.
+
+    FastMCP logs every exception a tool raises with a traceback before the middleware above
+    turns it into a coded error. An SDK error is a refusal or a broker answer, not a crash: a
+    traceback for each filled the client's log. Any other exception keeps its traceback, and
+    so does INTERNAL_ERROR, which the execute path also uses to wrap a crash after an order
+    may have been sent.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        if isinstance(exc, CapitalCLIError) and exc.code != ErrorCode.INTERNAL_ERROR:
+            text = " ".join(str(exc.message).split())
+            record.msg = f"{record.getMessage()}: {exc.code}: {text}"
+            record.args = None
+            record.exc_info = None
+            record.exc_text = None
+        return True
+
+
+# The logger FastMCP's server logs a failed tool call with.
+logging.getLogger("fastmcp.server.server").addFilter(_OneLineRefusals())
 
 mcp.add_middleware(_SdkErrorCodes())
 mcp.add_middleware(_PromptNumberErrors())
@@ -610,8 +665,8 @@ async def cap_session_login(
     """Log in to Capital.com with the credentials configured on the server, or confirm that the
     current session is still valid. Rarely needed: the other tools log in on demand. With
     account_id the session ends on that account, whether it is a new login or a reused session
-    (cap_session_switch_account does the same switch alone); this lasts until the session is
-    re-created, then the broker's default account returns unless CAP_DEFAULT_ACCOUNT_ID is set.
+    (cap_session_switch_account does the same switch alone) and stays on it when the session
+    is renewed later; an account set with CAP_DEFAULT_ACCOUNT_ID takes precedence.
     Refused when the server is pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns
     the broker's login response plus active_account_id."""
     app = get_app()
@@ -655,11 +710,12 @@ async def cap_session_switch_account(
     account_id: Annotated[str, Field(description="Target account id, as listed by cap_account_list.")],
 ) -> dict[str, Any]:
     """Make another account on the same login the active one (balances, positions and trades
-    then refer to it). It lasts until the session is re-created (a new login after about 10
-    minutes idle or on expiry), which falls back to the broker's default account; set
-    CAP_DEFAULT_ACCOUNT_ID to keep one account for good. Trade results carry an account marker
-    to check. Find ids with cap_account_list; cap_session_login with account_id does the same. Refused when the server is pinned to a different
-    account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response plus active_account_id."""
+    then refer to it). A switch to another account is kept when the session is renewed (a new
+    login after about 10 minutes idle or on expiry); set CAP_DEFAULT_ACCOUNT_ID to fix one
+    account in the configuration. Trade results carry an account marker to check. Find ids with
+    cap_account_list; cap_session_login with account_id does the same. Refused when the server
+    is pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response
+    plus active_account_id."""
     app = get_app()
     account_id = account_id.strip()
     if not account_id:
@@ -2433,7 +2489,7 @@ _BAD_LOOKBACK = (
     "# Lookback needed\n\n"
     f"lookback_periods must be between 1 and {_MAX_CANDLES}. "
     "Call this prompt again with a value such as `lookback_periods=24`.\n\n---\n"
-    "_Capital.com MCP — demo account recommended; this is not financial advice._"
+    "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
 )
 
 
@@ -2480,7 +2536,7 @@ async def market_scan(
             f"- Lookback periods: {lookback_periods}\n\n"
             "After you have a watchlist ID, use this prompt again with the watchlist_id parameter."
             "\n\n---\n"
-            "_Capital.com MCP — demo account recommended; this is not financial advice._"
+            "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
         )
 
     return (
@@ -2512,7 +2568,7 @@ async def market_scan(
         "- Brief rationale\n\n"
         "Focus on actionable insights and clear opportunity identification."
         "\n\n---\n"
-        "_Capital.com MCP — demo account recommended; this is not financial advice._"
+        "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
     )
 
 
@@ -2552,7 +2608,7 @@ async def trade_proposal(
             f"# Trade Proposal Error\n\n"
             f"Invalid direction: '{direction}'. Must be 'BUY' or 'SELL'."
             "\n\n---\n"
-            "_Capital.com MCP — demo account recommended; this is not financial advice._"
+            "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
         )
 
     thesis_section = f"\n**Trading Thesis:**\n{thesis}\n" if thesis else ""
@@ -2623,7 +2679,7 @@ async def trade_proposal(
         "Risk Checks: [✅/❌ per check, all_checks_passed]\n"
         "```"
         "\n\n---\n"
-        "_Capital.com MCP — demo account recommended; this is not financial advice._"
+        "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
     )
 
 
@@ -2673,7 +2729,7 @@ async def execute_trade(preview_id: str = "") -> str:
             "Assistant: [uses execute_trade prompt with preview_id='abc-123']\n"
             "```"
             "\n\n---\n"
-            "_Capital.com MCP — demo account recommended; this is not financial advice._"
+            "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
         )
 
     return (
@@ -2771,7 +2827,7 @@ async def execute_trade(preview_id: str = "") -> str:
         "Status: REJECTED\n"
         "```"
         "\n\n---\n"
-        "_Capital.com MCP — demo account recommended; this is not financial advice._"
+        "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
     )
 
 
@@ -2899,7 +2955,7 @@ async def position_review() -> str:
         "- All suggestions require user approval before execution\n"
         "- Use appropriate tools (cap_trade_positions_close, etc.) to act on suggestions"
         "\n\n---\n"
-        "_Capital.com MCP — demo account recommended; this is not financial advice._"
+        "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
     )
 
 
@@ -2907,7 +2963,7 @@ _NON_POSITIVE_DURATION = (
     "# Duration needed\n\n"
     "duration_minutes must be a positive number (maximum 10 minutes). "
     "Call this prompt again with a duration such as `duration_minutes=1.0`.\n\n---\n"
-    "_Capital.com MCP — demo account recommended; this is not financial advice._"
+    "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
 )
 
 
@@ -3092,7 +3148,7 @@ async def live_price_monitor(
             "Example: `live_price_monitor(epics=\"GOLD, SILVER\", duration_minutes=2.0)` "
             '(a JSON list such as `["GOLD", "SILVER"]` works too).'
             "\n\n---\n"
-            "_Capital.com MCP — demo account recommended; this is not financial advice._"
+            "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
         )
 
     return (
@@ -3150,7 +3206,7 @@ async def live_price_monitor(
         "- 🚫 Requires CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming)\n"
         "- 📊 Capital.com sends updates when prices change (not on a fixed interval)\n"
         "\n\n---\n"
-        "_Capital.com MCP — demo account recommended; this is not financial advice._"
+        "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
     )
 
 
@@ -3237,7 +3293,7 @@ async def real_time_alerts(
             "Then call this prompt again with the alert_config parameter.\n"
             'Example: `real_time_alerts(alert_config="GOLD:2050", duration_minutes=5.0)`'
             "\n\n---\n"
-            "_Capital.com MCP — demo account recommended; this is not financial advice._"
+            "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
         )
 
     return (
@@ -3312,7 +3368,7 @@ async def real_time_alerts(
         "- 🚫 Requires CAP_WS_ENABLED=true (in the Claude Desktop extension: Live streaming)\n"
         f"- ⏱️ Max duration: {duration_minutes} minutes (Capital.com limit: 10 min)\n"
         "\n\n---\n"
-        "_Capital.com MCP — demo account recommended; this is not financial advice._"
+        "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
     )
 
 
@@ -3418,7 +3474,7 @@ async def live_portfolio_monitor(
         "and active positions\n"
         f"- ⏱️ The stream stops after {duration_minutes} minutes\n"
         "\n\n---\n"
-        "_Capital.com MCP — demo account recommended; this is not financial advice._"
+        "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
     )
 
 

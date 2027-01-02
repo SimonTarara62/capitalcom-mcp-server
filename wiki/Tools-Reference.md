@@ -223,8 +223,8 @@ Read-only.
 Log in to Capital.com with the credentials configured on the server, or confirm that the
 current session is still valid. Rarely needed: the other tools log in on demand. With
 account_id the session ends on that account, whether it is a new login or a reused session
-(cap_session_switch_account does the same switch alone); this lasts until the session is
-re-created, then the broker's default account returns unless CAP_DEFAULT_ACCOUNT_ID is set.
+(cap_session_switch_account does the same switch alone) and stays on it when the session
+is renewed later; an account set with CAP_DEFAULT_ACCOUNT_ID takes precedence.
 Refused when the server is pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns
 the broker's login response plus active_account_id.
 
@@ -269,11 +269,12 @@ _No parameters._
 **Switch account** · Changes state
 
 Make another account on the same login the active one (balances, positions and trades
-then refer to it). It lasts until the session is re-created (a new login after about 10
-minutes idle or on expiry), which falls back to the broker's default account; set
-CAP_DEFAULT_ACCOUNT_ID to keep one account for good. Trade results carry an account marker
-to check. Find ids with cap_account_list; cap_session_login with account_id does the same. Refused when the server is pinned to a different
-account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response plus active_account_id.
+then refer to it). A switch to another account is kept when the session is renewed (a new
+login after about 10 minutes idle or on expiry); set CAP_DEFAULT_ACCOUNT_ID to fix one
+account in the configuration. Trade results carry an account marker to check. Find ids with
+cap_account_list; cap_session_login with account_id does the same. Refused when the server
+is pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response
+plus active_account_id.
 
 | Parameter | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

@@ -1,4 +1,4 @@
-# Capital.com MCP Server
+# Capital.com MCP (unofficial)
 
 **capitalcom-mcp** is an unofficial, community-built [Model Context
 Protocol](https://modelcontextprotocol.io) server for the **Capital.com Open

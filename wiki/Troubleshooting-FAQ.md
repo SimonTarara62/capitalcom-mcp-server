@@ -73,7 +73,7 @@ of `uvx` in the entry's `command`: run `which uvx` in a terminal (for example
 
 The first launch of the bundle or of a `uvx` entry downloads Python packages,
 which can take longer than the client waits. Start it once in a terminal so the
-download is cached: `uvx capitalcom-mcp==0.9.4 doctor` (use the version your
+download is cached: `uvx capitalcom-mcp==0.9.5 doctor` (use the version your
 entry pins).
 
 ## "Trading is disabled" / `TradingDisabledError` or `EpicNotAllowedError`
@@ -165,6 +165,26 @@ of orders sent today, and save the file as valid JSON in UTF-8 without a byte
 order mark. If you remove the entry instead, orders already sent today are no
 longer counted.
 
+## `UPSTREAM_ERROR: HTTP 404: error.not-found.epic` (or `dealId`)
+
+The broker does not know the id it was given. The message keeps the broker's
+code and ends with what to do:
+
+- `error.not-found.epic` — the EPIC is not an instrument on this account's
+  platform. Find the exact EPIC with `cap_market_search`.
+- `error.not-found.dealId` — the broker found no open position (for a position
+  tool) or no working order (for an order tool) with this deal id on the active
+  account. It may be closed already, belong to another account, or be an id of
+  the other kind; a confirmation's `dealId` is not always the position's id.
+  List both with `cap_trade_positions_list` and `cap_trade_orders_list`.
+- `error.invalid.dealReference` — pass the `dealReference` that the execute,
+  close, cancel or amend call returned.
+- `error.invalid.watchlist` — list the watchlists with `cap_watchlists_list`.
+- `error.invalid.resolution` — use MINUTE, MINUTE_5, MINUTE_15, MINUTE_30,
+  HOUR, HOUR_4, DAY or WEEK.
+
+Nothing was changed by such a call.
+
 ## A trade returned `TIMEOUT` — what do I do?
 
 A deal confirmation can come back `TIMEOUT` when the server could not read
@@ -217,7 +237,7 @@ default, also in the Claude Desktop extension) is not affected.
 it neither tracks the latest release nor stays fixed: what you get depends on
 what was cached. Use `uvx capitalcom-mcp@latest …` to refresh. For production
 or real-money use, pin the exact version in your client config, e.g.
-`"args": ["capitalcom-mcp==0.9.4"]` (CLI: `uvx capitalcom-mcp==0.9.4 run …`).
+`"args": ["capitalcom-mcp==0.9.5"]` (CLI: `uvx capitalcom-mcp==0.9.5 run …`).
 Pin to a version you've reviewed and bump deliberately after reading the
 CHANGELOG.
 
