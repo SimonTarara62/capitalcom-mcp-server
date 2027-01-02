@@ -30,7 +30,7 @@ PROMPT_NAMES = [
 
 TRADE_PROMPTS = ["trade_proposal", "execute_trade", "position_review"]
 
-FOOTER = "_Capital.com MCP — demo account recommended; this is not financial advice._"
+FOOTER = "_Capital.com MCP (unofficial) — demo account recommended; this is not financial advice._"
 
 
 async def test_trade_proposal_error_branch_has_footer(client):

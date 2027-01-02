@@ -7,6 +7,8 @@ else. Without the word there, the project can be taken for Capital.com's own.
 import json
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 NAME = "Capital.com MCP (unofficial)"
 
@@ -38,14 +40,11 @@ def test_the_readme_and_the_wiki_home_page_are_headed_with_the_unofficial_name()
 
 
 def test_the_command_line_help_says_unofficial(capsys):
-    import pytest
-
     from capital_mcp import cli
 
     with pytest.raises(SystemExit):
         cli.main(["--help"])
-    first = capsys.readouterr().out.split("\n\n")[1]
-    assert "unofficial" in first.lower()
+    assert "Unofficial Capital.com MCP server" in capsys.readouterr().out
 
 
 def test_the_package_description_says_unofficial():
@@ -53,3 +52,35 @@ def test_the_package_description_says_unofficial():
 
     project = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))["project"]
     assert "unofficial" in project["description"].lower()
+
+
+def test_no_source_or_project_file_shows_the_bare_name():
+    """Wherever the name stands alone (a banner, a prompt footer, a template), it is the
+    unofficial one. Sentences that describe the project say "unofficial" in their own words."""
+    bare = []
+    paths = [
+        *sorted((ROOT / "capital_mcp").glob("*.py")),
+        *sorted((ROOT / ".github" / "ISSUE_TEMPLATE").glob("*.yml")),
+        ROOT / "CONTRIBUTING.md",
+    ]
+    for path in paths:
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            rest = line.replace(NAME, "").replace("nofficial Capital.com MCP", "")
+            if "Capital.com MCP" in rest:
+                bare.append(f"{path.relative_to(ROOT)}:{number}: {line.strip()}")
+    assert bare == []
+
+
+def test_the_instructions_sent_to_clients_start_with_unofficial():
+    from capital_mcp.server import INSTRUCTIONS
+
+    assert INSTRUCTIONS.startswith("Unofficial Capital.com ")
+
+
+@pytest.mark.asyncio
+async def test_the_account_descriptions_no_longer_promise_a_fall_back(client):
+    tools = {tool.name: tool.description for tool in await client.list_tools()}
+    for name in ("cap_session_switch_account", "cap_session_login"):
+        assert "falls back" not in tools[name]
+        assert "default account returns" not in tools[name]
+        assert "renewed" in tools[name]

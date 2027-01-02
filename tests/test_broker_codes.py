@@ -11,11 +11,12 @@ pytestmark = pytest.mark.asyncio
 
 EPIC = "The broker does not know this EPIC. Find the exact EPIC with cap_market_search."
 DEAL_ID = (
-    "The broker has no open position or working order with this deal id on the active "
-    "account. List them with cap_trade_positions_list and cap_trade_orders_list."
+    "The broker found no open position (position tools) or working order (order tools) with "
+    "this deal id on the active account. A confirmation's dealId is not always the position's "
+    "id. List both with cap_trade_positions_list and cap_trade_orders_list."
 )
 DEAL_REFERENCE = (
-    "The broker does not know this deal reference. Use the deal_reference that the execute, "
+    "The broker does not know this deal reference. Pass the dealReference that the execute, "
     "close, cancel or amend call returned."
 )
 WATCHLIST = "The broker has no watchlist with this id. List them with cap_watchlists_list."
@@ -113,5 +114,18 @@ async def test_a_refused_call_is_logged_as_one_line_without_a_traceback(
 async def test_an_unexpected_error_keeps_its_traceback(client, fake_app, fastmcp_log):
     await _error(client, fake_app, RuntimeError("boom"))
     mine = [r for r in fastmcp_log if "cap_market_get" in r.getMessage()]
+    assert len(mine) == 1
+    assert mine[0].exc_info is not None
+
+
+async def test_a_crash_wrapped_as_an_internal_error_keeps_its_traceback(
+    client, fake_app, fastmcp_log
+):
+    # The execute path wraps any crash after a possibly sent order as INTERNAL_ERROR: the
+    # traceback is the only record of what broke.
+    fake_app.trading.execute_position.side_effect = RuntimeError("boom")
+    with pytest.raises(ToolError):
+        await client.call_tool("cap_trade_execute_position", {"preview_id": "pv-1", "confirm": True})
+    mine = [r for r in fastmcp_log if "cap_trade_execute_position" in r.getMessage()]
     assert len(mine) == 1
     assert mine[0].exc_info is not None

@@ -1,4 +1,4 @@
-"""Console entry point for the Capital.com MCP server.
+"""Console entry point for the unofficial Capital.com MCP server.
 
 Subcommands:
   run     — start the server (stdio default, or streamable-HTTP)
@@ -241,7 +241,7 @@ def write_env_file(
 
 def cmd_init(args: argparse.Namespace) -> int:
     target = Path(args.path) if args.path else DEFAULT_ENV_PATH
-    print("Capital.com MCP - credential setup")
+    print("Capital.com MCP (unofficial) - credential setup")
     print("Get your API key at: Settings > API integrations (use a DEMO key first).\n")
     env = _prompt("Environment (demo/live)", "demo")
     api_key = _prompt_secret("CAP_API_KEY")

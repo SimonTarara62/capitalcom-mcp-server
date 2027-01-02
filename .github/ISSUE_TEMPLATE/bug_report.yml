@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a problem with the Capital.com MCP server
+description: Report a problem with the unofficial Capital.com MCP server
 labels: ["bug"]
 body:
   - type: markdown

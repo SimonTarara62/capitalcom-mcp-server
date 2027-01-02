@@ -172,11 +172,12 @@ code and ends with what to do:
 
 - `error.not-found.epic` — the EPIC is not an instrument on this account's
   platform. Find the exact EPIC with `cap_market_search`.
-- `error.not-found.dealId` — no open position or working order has this deal
-  id on the active account (it may be closed already, or belong to another
-  account). List them with `cap_trade_positions_list` and
-  `cap_trade_orders_list`.
-- `error.invalid.dealReference` — use the `deal_reference` that the execute,
+- `error.not-found.dealId` — the broker found no open position (for a position
+  tool) or no working order (for an order tool) with this deal id on the active
+  account. It may be closed already, belong to another account, or be an id of
+  the other kind; a confirmation's `dealId` is not always the position's id.
+  List both with `cap_trade_positions_list` and `cap_trade_orders_list`.
+- `error.invalid.dealReference` — pass the `dealReference` that the execute,
   close, cancel or amend call returned.
 - `error.invalid.watchlist` — list the watchlists with `cap_watchlists_list`.
 - `error.invalid.resolution` — use MINUTE, MINUTE_5, MINUTE_15, MINUTE_30,
