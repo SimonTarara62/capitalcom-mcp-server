@@ -6,6 +6,8 @@ to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [0.9.5] - 2027-01-02
+
 ### Changed
 - **The name says "unofficial" wherever it stands alone.** The title in the
   MCP Registry entry (`server.json`), the heading of the README and of the wiki
