@@ -268,13 +268,6 @@ def test_readme_carries_the_verifymcp_badge_and_its_limits():
     ) in readme
 
 
-def _base_version() -> str:
-    """The version in pyproject.toml without an ``rcN`` suffix."""
-    match = re.search(r'^version = "([^"]+)"', _read("pyproject.toml"), re.M)
-    assert match, "no version in pyproject.toml"
-    return re.sub(r"rc\d+$", "", match.group(1))
-
-
 def _current_notes(changelog: str, base_version: str) -> str:
     """``[Unreleased]`` when it has entries, otherwise the section of ``base_version``.
 
@@ -307,8 +300,11 @@ def test_current_notes_are_the_version_section_after_the_release_step():
     assert _current_notes(changelog, "0.9.3").strip() == _NOTES.strip()
 
 
-def test_unreleased_changelog_names_the_sdk_it_requires():
-    section = _current_notes(_read("CHANGELOG.md"), _base_version())
+def test_the_0_9_4_notes_name_the_sdk_and_fastmcp_it_requires():
+    # Facts of 0.9.4: they stay in its section when the notes of a later version are written.
+    match = re.search(r"^## \[0\.9\.4\][^\n]*\n(.*?)(?=^## |\Z)", _read("CHANGELOG.md"), re.M | re.S)
+    assert match, "no section [0.9.4]"
+    section = match.group(1)
     assert "capitalcom-cli` 0.8.3" in section
     assert "fastmcp` 4.2.9" in section
     assert "### Fixed" in section

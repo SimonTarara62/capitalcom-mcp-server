@@ -1,6 +1,6 @@
 <!-- mcp-name: io.github.SimonTarara62/capitalcom-mcp-server -->
 
-# Capital.com MCP Server
+# Capital.com MCP (unofficial)
 
 Self-hosted **Model Context Protocol (MCP)** server for the **Capital.com Open
 API**, written in Python on [FastMCP](https://github.com/jlowin/fastmcp). It

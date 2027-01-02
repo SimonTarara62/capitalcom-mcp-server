@@ -169,6 +169,30 @@ _SDK_RATE_LIMIT_WAIT = "Wait before sending the request again."
 # Read tools, and any call known not to have been sent.
 _RATE_LIMITED_SENTENCE = "Nothing was sent again; wait before trying again."
 
+# The broker's answers for an id it does not know (HTTP 4xx, the whole error code), and what a
+# caller can do about each. The broker's code stays in the message; the sentence follows it.
+_BROKER_CODE_SENTENCES = {
+    "error.not-found.epic": (
+        "The broker does not know this EPIC. Find the exact EPIC with cap_market_search."
+    ),
+    "error.not-found.dealId": (
+        "The broker has no open position or working order with this deal id on the active "
+        "account. List them with cap_trade_positions_list and cap_trade_orders_list."
+    ),
+    "error.invalid.dealReference": (
+        "The broker does not know this deal reference. Use the deal_reference that the execute, "
+        "close, cancel or amend call returned."
+    ),
+    "error.invalid.watchlist": (
+        "The broker has no watchlist with this id. List them with cap_watchlists_list."
+    ),
+    "error.invalid.resolution": (
+        "The broker does not accept this resolution. Use MINUTE, MINUTE_5, MINUTE_15, MINUTE_30, "
+        "HOUR, HOUR_4, DAY or WEEK."
+    ),
+}
+_BROKER_ANSWER = re.compile(r"HTTP 4[0-9]{2}: (\S+)", re.ASCII)
+
 # Appended when the execute error arrived after the order had been sent to the broker.
 _ORDER_SENT_SENTENCE = (
     "The order was sent before this error. Do not send it again; check "
@@ -216,7 +240,8 @@ def _sdk_error_message(exc: BaseException) -> str:
     In order: an execute error marked sent or maybe sent ends with the order sentence; an error
     that carried the SDK's "may have processed" sentence ends with this server's sentence on
     close, cancel and amend, and with the SDK's own sentence on every other tool (also when the
-    code is RATE_LIMITED); a RATE_LIMITED error without it says nothing was sent again.
+    code is RATE_LIMITED); a RATE_LIMITED error without it says nothing was sent again; a
+    broker answer for an unknown id (_BROKER_CODE_SENTENCES) says what to do.
     """
     # The appended sentences come after _sdk_text, so they are never scanned for a hint.
     text = _sdk_text(exc)
@@ -230,6 +255,10 @@ def _sdk_error_message(exc: BaseException) -> str:
             return _append(text, _MAY_BE_PROCESSED_SENTENCE if trading else _SDK_MAY_BE_PROCESSED)
         if exc.code == ErrorCode.RATE_LIMITED:
             return _append(text, _RATE_LIMITED_SENTENCE)
+        if exc.code == ErrorCode.UPSTREAM_ERROR and (answer := _BROKER_ANSWER.fullmatch(text)):
+            sentence = _BROKER_CODE_SENTENCES.get(answer[1])
+            if sentence is not None:
+                return _append(text, sentence)
     return text
 
 
@@ -364,6 +393,28 @@ class _PromptNumberErrors(Middleware):
                 f"INVALID_REQUEST: {name} must be a number, for example {example}."
             ) from None
 
+
+class _OneLineRefusals(logging.Filter):
+    """Log an SDK error under a tool as one line with its code, without a traceback.
+
+    FastMCP logs every exception a tool raises with a traceback before the middleware above
+    turns it into a coded error. An SDK error is a refusal or a broker answer, not a crash: a
+    traceback for each filled the client's log. Any other exception keeps its traceback.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        if isinstance(exc, CapitalCLIError):
+            text = " ".join(str(exc.message).split())
+            record.msg = f"{record.getMessage()}: {exc.code}: {text}"
+            record.args = None
+            record.exc_info = None
+            record.exc_text = None
+        return True
+
+
+# The logger FastMCP's server logs a failed tool call with.
+logging.getLogger("fastmcp.server.server").addFilter(_OneLineRefusals())
 
 mcp.add_middleware(_SdkErrorCodes())
 mcp.add_middleware(_PromptNumberErrors())
@@ -610,8 +661,8 @@ async def cap_session_login(
     """Log in to Capital.com with the credentials configured on the server, or confirm that the
     current session is still valid. Rarely needed: the other tools log in on demand. With
     account_id the session ends on that account, whether it is a new login or a reused session
-    (cap_session_switch_account does the same switch alone); this lasts until the session is
-    re-created, then the broker's default account returns unless CAP_DEFAULT_ACCOUNT_ID is set.
+    (cap_session_switch_account does the same switch alone) and stays on it when the session
+    is renewed later; an account set with CAP_DEFAULT_ACCOUNT_ID takes precedence.
     Refused when the server is pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns
     the broker's login response plus active_account_id."""
     app = get_app()
@@ -655,11 +706,12 @@ async def cap_session_switch_account(
     account_id: Annotated[str, Field(description="Target account id, as listed by cap_account_list.")],
 ) -> dict[str, Any]:
     """Make another account on the same login the active one (balances, positions and trades
-    then refer to it). It lasts until the session is re-created (a new login after about 10
-    minutes idle or on expiry), which falls back to the broker's default account; set
-    CAP_DEFAULT_ACCOUNT_ID to keep one account for good. Trade results carry an account marker
-    to check. Find ids with cap_account_list; cap_session_login with account_id does the same. Refused when the server is pinned to a different
-    account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response plus active_account_id."""
+    then refer to it). The choice is kept when the session is renewed (a new login after about
+    10 minutes idle or on expiry); set CAP_DEFAULT_ACCOUNT_ID to fix one account in the
+    configuration. Trade results carry an account marker to check. Find ids with
+    cap_account_list; cap_session_login with account_id does the same. Refused when the server
+    is pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response
+    plus active_account_id."""
     app = get_app()
     account_id = account_id.strip()
     if not account_id:

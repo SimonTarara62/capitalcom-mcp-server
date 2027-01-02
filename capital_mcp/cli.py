@@ -373,7 +373,7 @@ def cmd_setup(args: argparse.Namespace) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="capitalcom-mcp", description="Capital.com MCP server")
+    parser = argparse.ArgumentParser(prog="capitalcom-mcp", description="Unofficial Capital.com MCP server")
     from capital_mcp import __version__
 
     parser.add_argument("--version", action="version", version=f"capitalcom-mcp {__version__}")

@@ -165,6 +165,25 @@ of orders sent today, and save the file as valid JSON in UTF-8 without a byte
 order mark. If you remove the entry instead, orders already sent today are no
 longer counted.
 
+## `UPSTREAM_ERROR: HTTP 404: error.not-found.epic` (or `dealId`)
+
+The broker does not know the id it was given. The message keeps the broker's
+code and ends with what to do:
+
+- `error.not-found.epic` — the EPIC is not an instrument on this account's
+  platform. Find the exact EPIC with `cap_market_search`.
+- `error.not-found.dealId` — no open position or working order has this deal
+  id on the active account (it may be closed already, or belong to another
+  account). List them with `cap_trade_positions_list` and
+  `cap_trade_orders_list`.
+- `error.invalid.dealReference` — use the `deal_reference` that the execute,
+  close, cancel or amend call returned.
+- `error.invalid.watchlist` — list the watchlists with `cap_watchlists_list`.
+- `error.invalid.resolution` — use MINUTE, MINUTE_5, MINUTE_15, MINUTE_30,
+  HOUR, HOUR_4, DAY or WEEK.
+
+Nothing was changed by such a call.
+
 ## A trade returned `TIMEOUT` — what do I do?
 
 A deal confirmation can come back `TIMEOUT` when the server could not read
