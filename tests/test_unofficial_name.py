@@ -62,6 +62,7 @@ def test_no_source_or_project_file_shows_the_bare_name():
         *sorted((ROOT / "capital_mcp").glob("*.py")),
         *sorted((ROOT / ".github" / "ISSUE_TEMPLATE").glob("*.yml")),
         ROOT / "CONTRIBUTING.md",
+        ROOT / ".env.example",
     ]
     for path in paths:
         for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):

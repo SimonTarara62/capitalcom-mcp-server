@@ -710,9 +710,9 @@ async def cap_session_switch_account(
     account_id: Annotated[str, Field(description="Target account id, as listed by cap_account_list.")],
 ) -> dict[str, Any]:
     """Make another account on the same login the active one (balances, positions and trades
-    then refer to it). The choice is kept when the session is renewed (a new login after about
-    10 minutes idle or on expiry); set CAP_DEFAULT_ACCOUNT_ID to fix one account in the
-    configuration. Trade results carry an account marker to check. Find ids with
+    then refer to it). A switch to another account is kept when the session is renewed (a new
+    login after about 10 minutes idle or on expiry); set CAP_DEFAULT_ACCOUNT_ID to fix one
+    account in the configuration. Trade results carry an account marker to check. Find ids with
     cap_account_list; cap_session_login with account_id does the same. Refused when the server
     is pinned to a different account by CAP_DEFAULT_ACCOUNT_ID. Returns the broker response
     plus active_account_id."""
